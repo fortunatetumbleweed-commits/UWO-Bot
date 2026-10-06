@@ -95,9 +95,19 @@ def _refuse_if_blocked(frame, x: int, y: int, why: str) -> bool:
     overlay = detect_overlay(frame)
     if not overlay.blocks(x, y):
         return False
-    logger.warning(f"[ui] refusing to tap ({x},{y}) — a modal is up "
-                   f"({overlay.state}, bbox={overlay.bbox}) and this point is outside it; "
-                   f"the tap would dismiss it, not press the control — {why}")
+    # The two refusals are NOT the same thing and must not read the same. With a bbox the
+    # point is genuinely outside the dialog; without one the extent could not be measured and
+    # EVERY point is refused, including the dialog's own controls. Saying "outside it" in the
+    # second case sends the reader hunting for a mis-placed control when the fault is in the
+    # measurement (live 2026-10-06, the invest dialog's greyed row).
+    if overlay.bbox is None:
+        logger.warning(f"[ui] refusing to tap ({x},{y}) — a modal is up ({overlay.state}) but "
+                       f"its EXTENT COULD NOT BE MEASURED, so every point is refused, this "
+                       f"one included — {why}")
+    else:
+        logger.warning(f"[ui] refusing to tap ({x},{y}) — a modal is up "
+                       f"({overlay.state}, bbox={overlay.bbox}) and this point is outside it; "
+                       f"the tap would dismiss it, not press the control — {why}")
     return True
 
 

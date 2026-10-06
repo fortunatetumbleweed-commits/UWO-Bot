@@ -59,6 +59,22 @@ _PROFILE_FRAC = 0.02
 _PROFILE_GAP = 40
 _CENTRED_TOL = 0.05
 
+# A DISABLED ROW IS STILL THE DIALOG. The game greys out a choice it will not let you make —
+# the Silver Share Certificate row in the Bureau's invest dialog, when you hold none — and a
+# greyed row carries almost no pixel above `_SCRIM_HI`, so it splits the bright row-run and
+# the dialog is measured at half its height. Measured on that dialog, inside its own columns:
+#
+#     a disabled row        mean 64.6 / 65.3     (two frames, the row moved by a scroll)
+#     scrim above it        mean 27.9
+#     scrim below it        mean 26.7
+#     an active row         mean 202.5 / 214.5
+#
+# So the gap can be IDENTIFIED rather than merely tolerated: well above the scrim means
+# dimmed dialog and the run continues, scrim-level means the dialog has ended. This is why
+# the threshold is not simply lowered — the scrim dims by x1.98, so a bright panel BEHIND it
+# still reads ~111 and would flood in.
+_DIALOG_DIM_MIN = 45
+
 CLEAR, SCRIM, DARK = "clear", "scrim", "dark"
 
 
@@ -147,8 +163,22 @@ def _modal_bbox(frame: Image.Image, elements: Optional[Sequence]):
     h, w = a.shape
     bright = a > _SCRIM_HI
     cols = _longest_run(bright.sum(0), h * _PROFILE_FRAC, _PROFILE_GAP)
-    rows = _longest_run(bright.sum(1), w * _PROFILE_FRAC, _PROFILE_GAP)
-    if cols is None or rows is None:
+    if cols is None:
+        return None, None
+
+    # Rows may be bridged across a DISABLED row, which is dimmed but still inside the dialog.
+    # The test looks only within the dialog's own columns, where scrim and a greyed row are
+    # two and a half times apart. Columns get no such bridge: the defect is a full-width
+    # greyed ROW, and nothing has been seen to grey out a whole column.
+    col_span = slice(cols[0], cols[1] + 1)
+
+    def _is_dimmed_dialog(lo: int, hi: int) -> bool:
+        band = a[lo:hi, col_span]
+        return bool(band.size) and float(band.mean()) >= _DIALOG_DIM_MIN
+
+    rows = _longest_run(bright.sum(1), w * _PROFILE_FRAC, _PROFILE_GAP,
+                        bridge=_is_dimmed_dialog)
+    if rows is None:
         return None, None
     bbox = (cols[0], rows[0], cols[1], rows[1])
 
@@ -173,8 +203,14 @@ def _modal_bbox(frame: Image.Image, elements: Optional[Sequence]):
     return bbox, title
 
 
-def _longest_run(profile, thresh: float, gap: int):
-    """Longest stretch of `profile` at or above `thresh`, bridging gaps up to `gap`."""
+def _longest_run(profile, thresh: float, gap: int, bridge=None):
+    """Longest stretch of `profile` at or above `thresh`, bridging gaps up to `gap`.
+
+    `bridge(lo, hi)` optionally permits a LONGER gap when that stretch can be shown to still
+    be inside the thing being measured. It only ever joins two runs that are already above
+    `thresh`, so the outer boundary stays where the bright pixels put it and a permissive
+    predicate cannot grow the box past the dialog's edge.
+    """
     on = profile >= thresh
     n = len(on)
     best = None
@@ -188,12 +224,20 @@ def _longest_run(profile, thresh: float, gap: int):
         while k < n:
             if on[k]:
                 last = k
-            elif k - last > gap:
-                break
-            k += 1
+                k += 1
+                continue
+            nxt = k
+            while nxt < n and not on[nxt]:
+                nxt += 1
+            if nxt >= n:
+                break                      # trailing gap — the run ended at `last`
+            if (nxt - last - 1) <= gap or (bridge is not None and bridge(last + 1, nxt)):
+                k = nxt
+                continue
+            break
         if best is None or (last - start) > (best[1] - best[0]):
             best = (int(start), int(last))
-        i = k
+        i = max(k, last + 1)
     return best
 
 
