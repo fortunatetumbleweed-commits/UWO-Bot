@@ -72,6 +72,37 @@ that asks an activity to look, and reads the answer when it is consulted again.
 Enforced by `tests/test_the_layering_is_enforced.py`; the layers are declared in
 `brain/layers.py`.
 
+**8. A goal is a CONDITION, not a sequence.**
+Express what must be TRUE, never the steps to get there. Not *"tap Bureau, tap Invest, tap
+Industry, type the amount, confirm"* but *"this port holds at least 2000 investment points"*.
+Then every tick asks three questions and no more:
+
+  - **Where am I?**
+  - **Is the condition met?** If yes, the goal is done — because the WORLD says so (#2), not
+    because the last step reported success.
+  - **If not, what SINGLE action from here moves toward it?**
+
+**The sequence is never written down. It emerges, and it re-derives itself after every
+surprise.** A popup, a dropped tap, a screen nobody expected — none of them need a recovery
+path, because there was no path to lose. The next tick simply asks the three questions again
+against the world as it now is.
+
+**NAVIGATION ALREADY PROVES THIS, and it is the argument for the rest.** The heading model is
+wrong often — it reports 0.00 on a covered screen and swung 237° over two ticks when it
+re-acquired — and that does not matter, because NOTHING INTEGRATES ITS OUTPUT. One estimate,
+one steering decision, thrown away. A bad reading costs a tick. The same reasoning is what
+makes a slow, fallible model usable for *"which control serves this goal"*: ask for one step,
+act, look again, ask again. Errors that are never accumulated do not compound.
+
+**Corollaries.**
+  - *Done* is an observation, not a report (#2, `docs/the_plan_is_a_checklist.md`).
+  - A stall is three identical steps, not a failed step — the same guard either way.
+  - **Irreversible actions stay hardcoded.** Spending, confirming, discarding, departing. The
+    model proposes, `brain.game_rules` disposes — the split dialogs already use. A general
+    loop that can tap anything is a general loop that can sell the cargo.
+  - It costs TICKS, so it belongs to the business run (~8s a tick) and never to manual
+    navigation (<3s, no model on the path — `docs/navigation_is_not_a_business_run.md`).
+
 
 ## Project Overview
 A Python bot that plays **Uncharted Waters Origin (UWO)** autonomously
