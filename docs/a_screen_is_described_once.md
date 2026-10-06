@@ -114,14 +114,59 @@ reason to re-ask, not to trust the cache.
 **Not on the tick path.** Claude costs ~2-6s. This fires on confusion, which is rare, not per
 frame. Qwen against a cached description is the per-visit path and needs no image at all.
 
-## Detecting a dropped tap
+## Did it land? — nothing happened vs something unexpected
 
 Measured ~4.8% of taps land with zero effect (2026-09-02, 3 of 62 in one mission), and the
-game also goes unresponsive on its own. These are DIFFERENT and want different responses, and
-a whole-frame comparison cannot tell them apart.
+game also goes unresponsive on its own. Telling those apart, and telling both apart from a tap
+that did something nobody asked for, is what decides the response.
 
-**Scope the comparison to the region the action should have changed** — which the cached
-description is what tells you. Measured separations are enormous:
+**"NOTHING HAPPENED" CANNOT MEAN "NOTHING CHANGED"** (user, 2026-10-06). NPCs walk, water
+moves, a recommended button shimmers gold. Measured on a port doing nothing at all, the scene
+differed by 2.6-13.1 between consecutive ticks. And tapping ANY point on a port makes the
+player run there, so even a meaningless tap changes the screen. A frame diff cannot answer
+this question.
+
+**THE DISCRIMINATOR IS THE CONTEXT, WHICH IS ALREADY COMPUTED EVERY TICK:**
+
+| context | expected region | diagnosis | response |
+|---|---|---|---|
+| same | changed | it landed | carry on |
+| same | unchanged | **nothing happened** | RETRY — the same tap, the same point |
+| different | — | **something unexpected** | RE-PERCEIVE, and the context may have to change |
+
+Retrying is only ever sanctioned in the middle row, and that is not a new rule: a primitive may
+wait for its OWN effect on the SAME screen and never on a transition (CLAUDE.md, *the boundary
+is the screen*). Row two is the same screen by definition. Row three has already crossed a
+boundary, which is the dispatcher's business, and reissuing there is how one stray tap becomes
+two.
+
+A fourth outcome sits outside the table: **nothing animating ANYWHERE** — not the water, not
+the NPCs, not the button glow — is a frozen app rather than a quiet one, and wants waiting or
+`the_game_is_in_front()`, never a re-tap.
+
+## What "the expected region" means, per kind of change
+
+Only the middle row needs a pixel comparison, and only for changes that stay WITHIN a context.
+Everything that crosses a context boundary is answered by the classifier for free. Five kinds,
+four of which have a better signal than a diff, three of them already built:
+
+| expected change | signal | built? |
+|---|---|---|
+| enter/exit a building, a world switch | the family classifier's verdict | yes |
+| a dialog / panel / overlay / popup opens | the **scrim** — the gutter white point 255 -> 154 | `vision/overlay.scrim_state` |
+| a world-map swipe moves the view | translation in px | `vision/frame_shift.measure_frame_shift` |
+| a sub-menu's content swaps | region diff on the content area, chrome excluded | measured, not generalised |
+| a checkbox toggles | that one control's box | nothing scoped |
+
+The scrim is the strongest and the most underused: a dialog opening has a PHYSICAL signature
+none of the others produce, so "did a dialog open" never needs a diff.
+
+The checkbox is the one that breaks a generic test, and the bot already toggles them (`Put In
+Bulk`, Gijón and Bordeaux, 2026-09-27). It is perhaps 40px square against a background moving
+by 2.6-13.1, so any frame- or panel-scoped comparison is swamped. It needs the control's own
+box, which means the check depends on having LOCATED the control — not on comparing frames.
+
+Measured separations, where a region diff is the right tool:
 
     the tab strip, across a real switch        6.921
     the tab strip, across four dead ticks      0.109 - 0.113     (x60)
@@ -129,17 +174,11 @@ description is what tells you. Measured separations are enormous:
     the Barter Calculations card, 38s, 3 taps  0.000
     the scene behind it, same ticks            2.6 - 13.1
 
-Three outcomes, not two:
-
-| frame animating? | target region changed? | diagnosis |
-|---|---|---|
-| yes | yes | the tap landed |
-| yes | no  | the tap was DROPPED — reissue it |
-| no, anywhere | — | the GAME is unresponsive — waiting or relaunching, not re-tapping |
-
-The third row matters: the game's scenes always animate (water, NPCs, the gold shimmer on a
-recommended button), so a frame that is pixel-identical everywhere is a frozen app, not a
-quiet one. `adb_actions.the_game_is_in_front()` separates "frozen" from "gone".
+**The expectation names the scope.** A world switch is the whole frame, a sub-menu is the
+content region, a dialog is the scrim, a pan is a translation, a checkbox is one control. That
+argues for the activity DECLARING what it expects as it acts, rather than a generic verifier
+guessing afterwards — which is the perceive-act-verify substrate already sketched in
+`docs/perceive_act_verify_substrate.md`.
 
 ## Related
 
