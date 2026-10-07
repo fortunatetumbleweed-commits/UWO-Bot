@@ -158,3 +158,61 @@ class TestTheLeg(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheActionIsHeldToItsPromise(unittest.TestCase):
+    """Guiding Principle #9. Re-perceiving is not verifying.
+
+    This loop already perceived every tick and assumed nothing, and that was not enough:
+    live 2026-10-07 a Back meant to close the dialog took the game to the Android launcher,
+    and the next tick reported `cannot read what this port holds` — true, and about the
+    wrong thing. Nothing asked what the action had promised.
+    """
+
+    def test_a_failure_that_moves_the_world_is_caught(self):
+        """THE CASE THAT PROMPTED THIS. Both existing guards are negative — `_in_flight` and
+        the stall detector only notice that NOTHING changed — so an action that changed a
+        great deal was invisible to both."""
+        from brain.invest_leg import CLOSE_DIALOG, LOST, Seen, Step, verify
+        v, why = verify(Step(CLOSE_DIALOG), Seen(in_game=False, modal=False))
+        self.assertEqual(v, LOST)
+        self.assertIn("not in front", why)
+
+    def test_a_swallowed_tap_is_not_a_loss(self):
+        """The pair that matters. A dropped tap wants the SAME action again; a LOST wants
+        anything but, because repeating a Back that left the game presses Back on a
+        launcher."""
+        from brain.invest_leg import NO_CHANGE, OPEN_DIALOG, Seen, Step, verify
+        v, _ = verify(Step(OPEN_DIALOG), Seen(in_game=True, modal=False))
+        self.assertEqual(v, NO_CHANGE)
+
+    def test_the_dialog_opening_is_what_open_dialog_promised(self):
+        from brain.invest_leg import LANDED, OPEN_DIALOG, Seen, Step, verify
+        v, _ = verify(Step(OPEN_DIALOG), Seen(modal=True, dialog=_dialog()))
+        self.assertEqual(v, LANDED)
+
+    def test_some_other_modal_is_elsewhere_not_a_retry(self):
+        """A popup arrived instead. Tapping again would tap through it."""
+        from brain.invest_leg import ELSEWHERE, OPEN_DIALOG, Seen, Step, verify
+        v, _ = verify(Step(OPEN_DIALOG), Seen(modal=True, dialog=None))
+        self.assertEqual(v, ELSEWHERE)
+
+    def test_typing_promises_the_row_reads_the_amount(self):
+        from brain.invest_leg import LANDED, NO_CHANGE, SET_AMOUNT, Seen, Step, verify
+        step = Step(SET_AMOUNT, row="Bronze Share Certificate", amount=96)
+        ok, _ = verify(step, Seen(modal=True, dialog=_dialog(bronze_entered=96)))
+        self.assertEqual(ok, LANDED)
+        bad, why = verify(step, Seen(modal=True, dialog=_dialog(bronze_entered=9)))
+        self.assertEqual(bad, NO_CHANGE)
+        self.assertIn("wanted 96", why)
+
+    def test_the_commits_promise_is_the_goal_and_waits_for_a_readable_screen(self):
+        """The one action whose effect IS the goal, so it is checked from a screen where the
+        holding is readable — never from inside the dialog, which covers that panel."""
+        from brain.invest_leg import COMMIT, LANDED, NO_CHANGE, Seen, Step, verify
+        pending, _ = verify(Step(COMMIT), Seen(modal=True, held=None))
+        self.assertEqual(pending, NO_CHANGE)
+        done, _ = verify(Step(COMMIT), Seen(modal=False, held=2_006))
+        self.assertEqual(done, LANDED)
+        short, _ = verify(Step(COMMIT), Seen(modal=False, held=87))
+        self.assertEqual(short, NO_CHANGE)

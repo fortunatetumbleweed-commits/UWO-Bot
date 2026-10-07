@@ -24,7 +24,10 @@ from loguru import logger
 from PIL import Image
 
 from actions import ui
-from brain.invest_leg import (BLOCKED, COMMIT, DONE, OPEN_DIALOG, SET_AMOUNT, next_step)
+from actions.adb_actions import the_game_is_in_front
+from brain.invest_leg import (BLOCKED, CLOSE_DIALOG, COMMIT, DONE, ELSEWHERE, LANDED, LOST,
+                              NO_CHANGE, OPEN_DIALOG, SET_AMOUNT, Seen, Step, next_step,
+                              verify)
 from brain.investment import DEFAULT_TARGET, DUCAT_RESERVE, plan_payment
 from vision.omniparser import parse_fast_cached
 from vision.overlay import detect_overlay
@@ -122,6 +125,26 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
     held, _goal = read_point_goal(els)
     dialog = read_invest_dialog(els) if modal else None
 
+    # VERIFY LAST TICK'S ACTION BEFORE CHOOSING THIS ONE (Guiding Principle #9). The loop
+    # already re-perceived; what this adds is the comparison against what the action
+    # promised. Without it, 2026-10-07's Back-out-of-the-game read as an unrelated
+    # complaint about an unreadable panel.
+    last = state.get("last_step")
+    if last is not None:
+        verdict, why = verify(last, Seen(in_game=the_game_is_in_front(), modal=modal,
+                                         held=held, dialog=dialog), target=target)
+        logger.info(f"[verify] {last.action} -> {verdict}: {why}")
+        if verdict == LOST:
+            logger.error(f"[verify] LOST after {last.action} — not repeating it")
+            return BLOCKED
+        if verdict == NO_CHANGE:
+            state["stuck"] = state.get("stuck", 0) + 1
+            if state["stuck"] >= 3:
+                logger.error(f"[verify] {last.action} produced no change three times")
+                return BLOCKED
+        else:
+            state["stuck"] = 0
+
     # THE DIALOG COVERS THE PANEL THAT HOLDS THIS NUMBER, so the need is measured while
     # nothing is over it and carried through the dialog phase. After a commit it is dropped:
     # acting is what makes a reading stale, so the next read is the verification.
@@ -131,6 +154,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         _close_dialog(frame, els, overlay,
                       "invest: close the dialog to re-read what the port now holds")
         state["need"] = None
+        state["last_step"] = Step(CLOSE_DIALOG)
         return "acted"
 
     # A dialog nobody measured for — left open by an earlier run, or opened by someone else.
@@ -141,6 +165,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
                              "invest: a dialog nobody measured for — close it and read "
                              "the panel"):
             return BLOCKED
+        state["last_step"] = Step(CLOSE_DIALOG)
         return "acted"
     inventory = {}
     if dialog:
@@ -167,6 +192,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
             return BLOCKED
         box, el = buttons[0]                      # topmost category: Industry
         ui.tap_element(el, why="invest: open the category dialog", dwell="dialog", frame=frame)
+        state["last_step"] = step
         return "acted"
 
     if step.action == SET_AMOUNT:
@@ -183,6 +209,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         if not type_quantity_on_keypad(step.amount):
             logger.error(f"[invest] could not type {step.amount} — nothing committed")
             return BLOCKED
+        state["last_step"] = step
         return "acted"
 
     if step.action == COMMIT:
@@ -200,6 +227,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         ui.tap_element(el, why=f"invest: commit {step.expect:,} points",
                        dwell="dialog", frame=frame)
         state["committed"] = True
+        state["last_step"] = step
         return "acted"
     return "wait"
 

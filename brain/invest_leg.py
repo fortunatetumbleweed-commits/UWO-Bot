@@ -57,8 +57,74 @@ _ROW_FOR = {"bronze": "Bronze Share Certificate",
             "silver": "Silver Share Certificate",
             "gold": "Gold Share Certificate"}
 
-DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED = (
-    "done", "open_dialog", "set_amount", "commit", "blocked")
+DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED, CLOSE_DIALOG = (
+    "done", "open_dialog", "set_amount", "commit", "blocked", "close_dialog")
+
+# ── what an action promised, and whether the world delivered it (Principle #9) ──
+#
+# RE-PERCEIVING IS NOT VERIFYING. This loop already perceives every tick and assumes
+# nothing, and that was not enough: live 2026-10-07 a Back meant to close the dialog took
+# the game to the Android launcher, and the next tick reported `cannot read what this port
+# holds` — true, and about the wrong thing. Nothing asked what the action had promised.
+LANDED, NO_CHANGE, ELSEWHERE, LOST = "landed", "no_change", "elsewhere", "lost"
+
+
+@dataclass(frozen=True)
+class Seen:
+    """The fresh observation a verdict is read from. Built by the caller, which owns the
+    perceiving; this layer only compares (Guiding Principles #1 and #7)."""
+    in_game: bool = True
+    modal: bool = False
+    held: Optional[int] = None
+    dialog: object = None
+
+
+def verify(step: "Step", seen: Seen, *, target: int = DEFAULT_TARGET):
+    """`(verdict, why)` for the action taken last tick.
+
+    NO_CHANGE and LOST are the pair that matters. A swallowed tap — this game drops roughly
+    one in twenty-five — wants the same action again; a Back that left the game wants
+    anything but, because repeating it presses Back on a launcher.
+    """
+    if not seen.in_game:
+        return LOST, "the game is not in front"
+
+    has_dialog = bool(getattr(seen.dialog, "rows", None))
+
+    if step.action == OPEN_DIALOG:
+        if has_dialog:
+            return LANDED, "the invest dialog is open"
+        if seen.modal:
+            return ELSEWHERE, "a modal is up but it is not the invest dialog"
+        return NO_CHANGE, "no dialog opened"
+
+    if step.action == SET_AMOUNT:
+        if not has_dialog:
+            return ELSEWHERE, "the dialog closed while entering an amount"
+        row = seen.dialog.row(step.row)
+        if row is None:
+            return ELSEWHERE, f"the dialog no longer has a {step.row} row"
+        if row.entered == step.amount:
+            return LANDED, f"{step.row} reads {step.amount}"
+        return NO_CHANGE, f"{step.row} reads {row.entered}, wanted {step.amount}"
+
+    if step.action == CLOSE_DIALOG:
+        return (LANDED, "the dialog is closed") if not seen.modal else \
+               (NO_CHANGE, "the dialog is still up")
+
+    if step.action == COMMIT:
+        # THE ONE ACTION WHOSE EFFECT IS THE GOAL, so its promise is the goal's own condition
+        # and is checked from a screen where that is READABLE — not from inside the dialog,
+        # which covers the panel reporting it. What the dialog itself does in the instant
+        # after a commit has never been observed; when it has been, the cheaper promise
+        # belongs here and this becomes the heavy check behind it.
+        if seen.held is None:
+            return NO_CHANGE, "the holding is not readable from here yet"
+        if seen.held >= target:
+            return LANDED, f"the port now holds {seen.held:,}"
+        return NO_CHANGE, f"the port holds {seen.held:,}, short of {target:,}"
+
+    return ELSEWHERE, f"nothing is declared for {step.action!r}"
 
 
 @dataclass(frozen=True)

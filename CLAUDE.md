@@ -103,6 +103,44 @@ act, look again, ask again. Errors that are never accumulated do not compound.
   - It costs TICKS, so it belongs to the business run (~8s a tick) and never to manual
     navigation (<3s, no model on the path — `docs/navigation_is_not_a_business_run.md`).
 
+**9. An action DECLARES WHAT IT PROMISES, and the next tick holds it to that.**
+RE-PERCEIVING IS NOT VERIFYING, and the difference is the whole principle. This bot already
+perceives at the top of every tick and assumes nothing — and that is not enough, because
+"the next perceive says what happened" is only true IF SOMEONE ASKS THE QUESTION.
+
+Live 2026-10-07: the invest leg pressed Back to close a dialog; it took the game off-screen
+to the Android launcher. The next tick perceived correctly and reported `cannot read what
+this port holds` — a true sentence about the wrong thing. Nothing was wrong with the
+perception. What was missing was a COMPARISON against what the action had promised.
+
+The two guards that exist are both NEGATIVE — `_in_flight` and the three-identical-steps
+stall detector only notice that NOTHING CHANGED. The Back changed a great deal, so both were
+silent. **A failure that moves the world is invisible to a repeat-detector.**
+
+So the action is chosen together with the observable condition it should produce, and the
+next tick returns one of four verdicts:
+
+    LANDED      the promise holds                        -> decide the next action
+    NO_CHANGE   same context, promise unmet              -> the tap was swallowed; RETRY, bounded
+    ELSEWHERE   a different context we can name          -> not a failure; re-decide from here
+    LOST        a context nobody expected, or no game    -> escalate; NEVER repeat
+
+`NO_CHANGE` vs `LOST` is the distinction that matters: a swallowed tap wants the same action
+again, and a Back that left the game wants anything but — repeating it presses Back on a
+launcher.
+
+**Corollaries.**
+  - The ACTIVITY declares the promise (only it knows what the control means); the DISPATCHER
+    checks it (it owns the observation); the ACTION still never reports its own success (#2).
+  - The promise is the SMALLEST change the action itself produces — *the keypad is up*, not
+    *the amount is 96*; *the dialog's total changed*, not *the port holds 2,000*. The latter
+    is the GOAL's condition (#8) and is checked from a screen where it is readable, which in
+    the invest dialog's case is not this one.
+  - An action with NO promise is a defect, logged — the same shape as an undispatched work
+    order. Otherwise the field decays into one everybody fills with `True`.
+  - Full note, with the precondition mirror and what it supersedes:
+    `docs/an_action_declares_what_it_promises.md`.
+
 
 ## Project Overview
 A Python bot that plays **Uncharted Waters Origin (UWO)** autonomously
