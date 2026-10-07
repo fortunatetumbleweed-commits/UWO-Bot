@@ -1,4 +1,8 @@
-"""The Bureau's invest dialog — what it will buy, as the GAME computes it.
+"""The Bureau's Invest screens — the port's standing, and what a commit will buy.
+
+Two readings, both from the Invest sub-menu reached through a port's Bureau: the right
+panel's `Investment Point Goal`, which is what the port HOLDS, and the category dialog's
+bottom bar, which is what a commit WOULD BUY.
 
 Opened from Industry / Commerce / Military on the Bureau's Invest sub-menu. It holds one row
 per currency, each with `Min  -  <entered>/<available>  +  Max`, and a bottom bar that states
@@ -146,3 +150,67 @@ def _value_right_of(items, i: int) -> Optional[int]:
         if best is None or xx < best[0]:
             best = (xx, ll)
     return _digits(best[1]) if best else None
+
+
+# ── the right panel: what this port already holds ────────────────────────────
+
+_GOAL_LABEL = "stment point goal"
+
+
+def read_point_goal(elements: Sequence) -> Tuple[Optional[int], Optional[int]]:
+    """`(held, goal)` from the Invest sub-menu's right panel — `85 / 500`.
+
+    THIS IS THE PER-PORT CONDITION. The leg is done when `held` reaches its target, and the
+    target is 2,000 rather than this panel's 500: 500 is only the floor for receiving any
+    weekly reward at all, and a port left there goes red again the next week.
+
+    The panel splits two ways depending on the parse — one element reading `85 / 500`, or two
+    reading `85` and `500` — so both are handled. The numbers sit just BELOW the label, which
+    on some frames has a box that encloses them.
+
+    Returns (None, None) when it cannot be read, never a guess: a wrong `held` sizes the
+    payment wrongly, and the payment is the irreversible part.
+    """
+    try:
+        label = None
+        items = []
+        for e in elements or []:
+            lab = (getattr(e, "label", "") or "").strip()
+            try:
+                box = (int(e.x1), int(e.y1), int(e.x2), int(e.y2))
+            except (TypeError, ValueError):
+                continue
+            if not lab:
+                continue
+            if _GOAL_LABEL in lab.lower() or lab.lower().endswith("point goal"):
+                label = box
+            items.append((box, lab))
+        if label is None:
+            return None, None
+
+        below = []
+        for box, lab in items:
+            if _GOAL_LABEL in lab.lower() or lab.lower().endswith("point goal"):
+                continue
+            if not (label[1] - 8 <= box[1] <= label[1] + 90):
+                continue
+            if box[0] < label[0] - 20 or box[0] > label[0] + 400:
+                continue
+            below.append((box[0], lab))
+        below.sort()
+
+        for _, lab in below:
+            if "/" in lab:
+                a, b = lab.split("/", 1)
+                return _digits(a), _digits(b)
+        nums = [_digits(lab) for _, lab in below if _digits(lab) is not None]
+        if len(nums) >= 2:
+            return nums[0], nums[1]
+        # ONE NUMBER IS NOT AN ANSWER. The dialog is drawn over this panel's left edge, so
+        # `86 / 500` can arrive as a bare `500` — and returning that as the holding would
+        # report a port at 86 as a port at 500 and under-buy by 414 points. Which of the two
+        # survived cannot be told from one number, so neither is reported.
+        return None, None
+    except Exception as exc:              # noqa: BLE001
+        logger.debug(f"[invest-dialog] point goal read failed: {exc}")
+        return None, None
