@@ -53,6 +53,15 @@ _ROWS = ("Regular Investment", "Bronze Share Certificate",
          "Silver Share Certificate", "Gold Share Certificate")
 
 _POINT_LABEL = "investment point"
+
+# `2,088 (+2,001)` — the total this port WOULD HOLD after committing, and the gain. OmniParser
+# returns it as `2,088/+2,001`, so the bracket is matched loosely. Stripping non-digits and
+# reading it as one number yields 20,882,001, which is what happened live 2026-10-07.
+_TOTAL_GAIN = re.compile(r"^([\d,.]+)\s*[/(\s]*\+\s*([\d,.]+)\)?$")
+
+# The same figure read off a CROP, where the parse splits it in unpredictable places. Applied
+# to every fragment joined in x order, so it does not care where the splits fall.
+_JOINED_TOTAL_GAIN = re.compile(r"(\d[\d,.]*)\s*[/()\s]*\+\s*(\d[\d,.]*)")
 _TOTAL_LABEL = "total investment"
 
 
@@ -72,8 +81,14 @@ class InvestRow:
 
 @dataclass(frozen=True)
 class InvestDialog:
-    """What the dialog currently says it will do."""
-    points: Optional[int] = None        # `Investment Point` — the GAME's answer
+    """What the dialog currently says it will do.
+
+    `total_after` is the figure that matters: THE PORT'S TOTAL ONCE THIS IS COMMITTED, as the
+    game computes it. It answers the leg's condition directly and needs no holding read from
+    the right panel — which the dialog covers in half the device's rotations.
+    """
+    total_after: Optional[int] = None   # `Investment Point` — the resulting total
+    gain: Optional[int] = None          # the `(+N)` beside it
     ducats: Optional[int] = None        # `Total Investment`
     rows: Dict[str, InvestRow] = _field(default_factory=dict)
 
@@ -84,14 +99,21 @@ class InvestDialog:
                 return v
         return None
 
-    def buys(self, expected_points: int) -> bool:
-        """True only when the GAME agrees this will buy what was planned. An unreadable bar
-        is False — the whole point is to refuse rather than to assume."""
-        return self.points is not None and self.points == int(expected_points)
+    def reaches(self, target: int) -> bool:
+        """True only when the GAME says committing this leaves the port at or above `target`.
+        An unreadable bar is False — the whole point is to refuse rather than to assume."""
+        return self.total_after is not None and self.total_after >= int(target)
 
 
-def read_invest_dialog(elements: Sequence) -> InvestDialog:
-    """Read the dialog from a parse. Never raises; an unreadable dialog reads as empty."""
+def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
+    """Read the dialog from a parse. Never raises; an unreadable dialog reads as empty.
+
+    `frame` enables the CROP fallback for the resulting total. The whole-frame parse returns
+    `Investment Point` and `Total Investment` reliably and the figure BETWEEN them only
+    sometimes — live 2026-10-07 it was missing on every tick of one run and present minutes
+    earlier. CLAUDE.md's standing rule covers exactly this: a whole-frame parse answers
+    coarse questions, and CONTENT a decision is made from is cropped and read at full size.
+    """
     try:
         items: List[tuple] = []
         for e in elements or []:
@@ -118,21 +140,29 @@ def read_invest_dialog(elements: Sequence) -> InvestDialog:
                                              available=_digits(m.group(2)),
                                              field_box=box)
 
-        points = ducats = None
+        total_after = gain = ducats = None
         for i, (y, x, lab, box) in enumerate(items):
             low = lab.lower()
-            if low.startswith(_POINT_LABEL) and points is None:
-                points = _value_right_of(items, i)
+            if low.startswith(_POINT_LABEL) and total_after is None:
+                raw = _label_right_of(items, i)
+                m = _TOTAL_GAIN.match(raw or "")
+                if m:
+                    total_after, gain = _digits(m.group(1)), _digits(m.group(2))
+                # A BARE NUMBER IS REFUSED. Total and gain cannot be told apart from one
+                # figure, and mistaking the gain for the total under-reads the result by the
+                # port's whole existing holding.
             elif low.startswith(_TOTAL_LABEL) and ducats is None:
-                ducats = _value_right_of(items, i)
-        return InvestDialog(points=points, ducats=ducats, rows=rows)
+                ducats = _digits(_label_right_of(items, i) or "")
+        if total_after is None and frame is not None:
+            total_after, gain = _total_from_crop(frame, items)
+        return InvestDialog(total_after=total_after, gain=gain, ducats=ducats, rows=rows)
     except Exception as exc:              # noqa: BLE001 — a detector must not raise
         logger.debug(f"[invest-dialog] read failed: {exc}")
         return InvestDialog()
 
 
-def _value_right_of(items, i: int) -> Optional[int]:
-    """The number in the IMMEDIATE next element to the right on the same row.
+def _label_right_of(items, i: int) -> Optional[str]:
+    """The IMMEDIATE next element's label, to the right on the same row.
 
     Immediate matters. The bar reads `Investment Point  1  Total Investment  50,000`, and on
     one real frame OmniParser did not emit the `1` at all. Scanning rightwards for the first
@@ -149,7 +179,7 @@ def _value_right_of(items, i: int) -> Optional[int]:
             continue                      # not on this row
         if best is None or xx < best[0]:
             best = (xx, ll)
-    return _digits(best[1]) if best else None
+    return best[1] if best else None
 
 
 # ── the right panel: what this port already holds ────────────────────────────
@@ -213,4 +243,64 @@ def read_point_goal(elements: Sequence) -> Tuple[Optional[int], Optional[int]]:
         return None, None
     except Exception as exc:              # noqa: BLE001
         logger.debug(f"[invest-dialog] point goal read failed: {exc}")
+        return None, None
+
+
+def _total_from_crop(frame, items):
+    """Re-read the resulting total from a CROP between the bar's two labels, enlarged.
+
+    The figure sits in the gap between `Investment Point` and `Total Investment`, which the
+    parse does return. So the region is located by what surrounds it rather than by a
+    remembered coordinate, and only that region is magnified.
+    """
+    try:
+        # ANCHOR ON `Total Investment`, WHICH IS UNAMBIGUOUS, AND PAIR ON ITS ROW.
+        # `Investment Point` as a prefix also matches the footer sentence `Investment points
+        # will fall by 5 points...`, and live 2026-10-07 that footer won — the crop then
+        # spanned half the dialog and the figure came back in pieces. The two labels of the
+        # bar share a row; the footer does not.
+        right = None
+        for (_, _, lab, box) in items:
+            if lab.lower().startswith(_TOTAL_LABEL):
+                right = box
+                break
+        if right is None:
+            return None, None
+        row_mid = (right[1] + right[3]) // 2
+        left = None
+        for (_, _, lab, box) in items:
+            if not lab.lower().startswith(_POINT_LABEL):
+                continue
+            if abs(((box[1] + box[3]) // 2) - row_mid) > 24:
+                continue                       # a different row — the footer, not the bar
+            if box[2] < right[0]:
+                left = box
+                break
+        if left is None:
+            return None, None
+        pad = 6
+        crop = frame.crop((left[2] + pad, min(left[1], right[1]) - pad,
+                           right[0] - pad, max(left[3], right[3]) + pad))
+        if crop.width < 10 or crop.height < 10:
+            return None, None
+        crop = crop.resize((crop.width * 3, crop.height * 3))
+        # JOIN THE FRAGMENTS, THEN READ THE WHOLE STRING. Enlarged, the parse splits this
+        # figure differently every time — `Y2,008` + `+1,921` on one tick, `Y2,008` + `+1,`
+        # + `921` on the next — so matching per element reads the gain as 1. Concatenating
+        # in x order and matching once is indifferent to where the splits fall.
+        from vision.omniparser import parse_fast_cached
+        frags = []
+        for e in parse_fast_cached(crop):
+            lab = (getattr(e, "label", "") or "").strip()
+            if lab and lab.lower() != "icon":
+                frags.append((int(getattr(e, "x1", 0)), lab))
+        frags.sort()
+        joined = "".join(f for _, f in frags)
+        m = _JOINED_TOTAL_GAIN.search(joined)
+        if not m:
+            return None, None
+        total, gain = _digits(m.group(1)), _digits(m.group(2))
+        return (total, gain) if (total is not None and gain is not None) else (None, None)
+    except Exception as exc:              # noqa: BLE001
+        logger.debug(f"[invest-dialog] crop read failed: {exc}")
         return None, None

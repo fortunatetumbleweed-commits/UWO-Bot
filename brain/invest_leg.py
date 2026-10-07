@@ -11,7 +11,7 @@ needs no recovery path. There is no path to lose.
     else, the dialog's own total reaches it  ->  commit
     else                                     ->  blocked, and say why
 
-## THE DIALOG COVERS THE NUMBER THAT SAYS WHETHER THE WORK IS NEEDED
+## THE DIALOG COVERS THE NUMBER THAT SAYS WHETHER THE WORK IS NEEDED — AND SUPPLIES ITS OWN
 
 The port's holding is read from the right panel's `Investment Point Goal`, and the category
 dialog is drawn OVER its left edge — live 2026-10-07 the panel read `stment Point Goal` and
@@ -22,8 +22,9 @@ about.
 So the need is measured BEFORE the dialog opens and handed in. That is not a cached
 conclusion: a port's holding is PLACE data that changes only when we commit, and the commit
 is exactly when it is re-read (Data has an owner, and ACTING kills what the action changed).
-The dialog phase therefore asks only "does this buy at least `need`?", which needs no holding
-at all.
+The dialog phase therefore asks only its own question: the bar reads `2,088 (+2,001)` — THE
+TOTAL THIS PORT WOULD HOLD ONCE COMMITTED — so the condition is answered from inside the
+dialog without the covered panel at all. The holding is read only to decide whether to start.
 
 ## The gate is the GAME's arithmetic, not ours
 
@@ -57,8 +58,14 @@ _ROW_FOR = {"bronze": "Bronze Share Certificate",
             "silver": "Silver Share Certificate",
             "gold": "Gold Share Certificate"}
 
-DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED, CLOSE_DIALOG = (
-    "done", "open_dialog", "set_amount", "commit", "blocked", "close_dialog")
+DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED, CLOSE_DIALOG, UNREADABLE = (
+    "done", "open_dialog", "set_amount", "commit", "blocked", "close_dialog", "unreadable")
+
+# A REFUSAL AND A FAILED LOOK ARE NOT THE SAME ANSWER. `BLOCKED` means the world said no and
+# the leg should stop; `UNREADABLE` means the number is on the screen and this parse did not
+# return it, which is a reason to look again. Live 2026-10-07 OmniParser emitted
+# `Investment Point` and `Total Investment` either side of the figure and not the figure
+# itself, on a tick where it had returned it minutes earlier.
 
 # ── what an action promised, and whether the world delivered it (Principle #9) ──
 #
@@ -144,8 +151,10 @@ def next_step(*, held: Optional[int],
               need: Optional[int] = None) -> Step:
     """What to do about this port, right now.
 
-    `held` is the port's current points, readable only while NO dialog covers the panel.
-    `need` is what was measured at that moment and carries through the dialog phase.
+    `held` is the port's current points, readable only while NO dialog covers the panel —
+    which is why it is used to decide whether to START, and never to decide whether to
+    commit. The commit is gated on the dialog's own `total_after`. `need` is accepted for
+    callers that size a payment and is not consulted here.
     """
     if dialog is None or not dialog.rows:
         # Nothing is covering the panel, so this is where the holding is READ and the need
@@ -161,10 +170,6 @@ def next_step(*, held: Optional[int],
                         why=f"needs {target - held:,} points and nothing can pay for them")
         return Step(OPEN_DIALOG, why=f"holds {held:,}, needs {target - held:,} more")
 
-    if need is None:
-        return Step(BLOCKED, why="the dialog covers the port's holding and the need was "
-                                 "not measured before it opened")
-
     # Set each row the plan asks for. One row per tick — the screen is re-read in between,
     # so a row that did not take is simply chosen again.
     for key, count in payment.certificates.items():
@@ -179,19 +184,20 @@ def next_step(*, held: Optional[int],
             return Step(SET_AMOUNT, row=row_name, amount=count,
                         why=f"{key}: {row.entered} entered, {count} planned")
 
-    # Every row is set. Now the game says what that buys.
-    if dialog.points is None:
-        return Step(BLOCKED, why="the dialog's point total could not be read")
+    # Every row is set. THE DIALOG NOW STATES THE RESULTING TOTAL, which answers the leg's
+    # condition directly — so nothing here needs the holding that the dialog covers.
+    if dialog.total_after is None:
+        return Step(UNREADABLE, why="the dialog's resulting total was not in this parse")
 
-    if dialog.points < need:
+    if dialog.total_after < target:
         return Step(BLOCKED,
-                    why=f"rows are set but the dialog only buys {dialog.points:,}, "
-                        f"short of the {need:,} needed")
+                    why=f"rows are set but committing would only reach "
+                        f"{dialog.total_after:,} of {target:,}")
 
-    if dialog.points > need + MAX_OVERSHOOT:
+    if dialog.total_after > target + MAX_OVERSHOOT:
         return Step(BLOCKED,
-                    why=f"the dialog buys {dialog.points:,} against a need of {need:,} — "
-                        f"refusing an overshoot that large")
+                    why=f"committing would reach {dialog.total_after:,} against a target of "
+                        f"{target:,} — refusing an overshoot that large")
 
-    return Step(COMMIT, expect=dialog.points,
-                why=f"the dialog buys {dialog.points:,} against a need of {need:,}")
+    return Step(COMMIT, expect=dialog.total_after,
+                why=f"committing leaves the port at {dialog.total_after:,}")

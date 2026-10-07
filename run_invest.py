@@ -26,14 +26,15 @@ from PIL import Image
 from actions import ui
 from actions.adb_actions import the_game_is_in_front
 from brain.invest_leg import (BLOCKED, CLOSE_DIALOG, COMMIT, DONE, ELSEWHERE, LANDED, LOST,
-                              NO_CHANGE, OPEN_DIALOG, SET_AMOUNT, Seen, Step, next_step,
-                              verify)
+                              NO_CHANGE, OPEN_DIALOG, SET_AMOUNT, UNREADABLE, Seen, Step,
+                              next_step, verify)
 from brain.investment import DEFAULT_TARGET, DUCAT_RESERVE, plan_payment
 from vision.omniparser import parse_fast_cached
 from vision.overlay import detect_overlay
 from vision.region_detectors.invest_dialog import read_invest_dialog, read_point_goal
 
 _GOLD_MIN = 0.15          # a gold control; the category buttons measure 35%, the commit 28%
+_CATEGORIES = ("Industry", "Commerce", "Military")   # the panel's order, top to bottom
 _DIGITS = re.compile(r"^[\d,.]+$")
 
 
@@ -42,12 +43,53 @@ def _capture():
         ["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout))
 
 
+def _is_gold(p):
+    """Gold by RED-MINUS-BLUE, not by an absolute blue ceiling.
+
+    The dialog's commit button fills rgb(243,213,67) and the category buttons a much paler
+    rgb(231,204,149) — a `b < 120` test passes the first and rejects the second entirely,
+    which is why a pixel scan found no buttons at all on 2026-10-07. Against the panel they
+    sit on, r-b is 82 for a pale button and 5 for white and for grey, so one test covers both
+    renderings. Same discriminator the investment pills use.
+    """
+    return (p[:, 0] - p[:, 2] > 40) & (p[:, 0] > 180)
+
+
 def _gold_fraction(arr, box):
     x1, y1, x2, y2 = box
     p = arr[y1:y2, x1:x2].reshape(-1, 3)
-    if not p.size:
-        return 0.0
-    return float(((p[:, 0] > 200) & (p[:, 1] > 150) & (p[:, 2] < 120)).mean())
+    return float(_is_gold(p).mean()) if p.size else 0.0
+
+
+def _gold_bands(frame, x_lo=None, x_hi=None, min_frac: float = 0.55, min_h: int = 40):
+    """The panel's gold buttons found by PIXELS, for when the parse emits nothing there.
+
+    Live 2026-10-07 OmniParser returned the right panel's dev numbers and chevrons but
+    neither `Industry LV 10` nor any `Invest` — repeatedly, not as a flake — while all three
+    buttons were plainly on screen. An element that is not in the parse cannot be tapped
+    through the parse.
+
+    Returns (x1, y1, x2, y2) per band, top to bottom.
+    """
+    arr = np.asarray(frame.convert("RGB")).astype(int)
+    h, w = arr.shape[:2]
+    lo = int(w * 0.70) if x_lo is None else max(0, int(x_lo))
+    hi = int(w * 0.98) if x_hi is None else min(w, int(x_hi))
+    strip = arr[:, lo:hi]
+    frac = _is_gold(strip.reshape(-1, 3)).reshape(strip.shape[:2]).mean(1)
+    out, start = [], None
+    for y in range(h):
+        on = frac[y] >= min_frac
+        if on and start is None:
+            start = y
+        elif not on and start is not None:
+            if y - start >= min_h:
+                row = _is_gold(arr[(start + y) // 2, lo:hi])
+                xs = np.flatnonzero(row)
+                if xs.size:
+                    out.append((lo + int(xs[0]), start, lo + int(xs[-1]), y - 1))
+            start = None
+    return out
 
 
 def _invest_buttons(frame, elements):
@@ -85,16 +127,47 @@ def _close_dialog(frame, elements, overlay, why: str) -> bool:
         w, h = b[2] - b[0], b[3] - b[1]
         if not (20 <= w <= 90 and 20 <= h <= 90):
             continue                                  # the X is a small square icon
-        if not (x2 - 140 <= b[0] <= x2 and y1 - 20 <= b[1] <= y1 + 90):
+        # THE X OVERHANGS THE CARD. It is drawn ON the top border, so it sits ABOVE the
+        # measured extent — live 2026-10-07 the X was at y=77 against a bbox top of y=98 and
+        # a 20px allowance missed it by one pixel, leaving the dialog open.
+        if not (x2 - 160 <= b[0] <= x2 and y1 - 60 <= b[1] <= y1 + 90):
             continue                                  # top-right corner of THIS dialog
-        if best is None or b[0] > best[0]:
-            best = b
+        # NEAREST THE CORNER, not right-most. Right-most picked a candidate beyond the card's
+        # own edge, which `_refuse_if_blocked` then correctly refused as outside the modal —
+        # a tap there would have dismissed the dialog rather than pressed its control.
+        d = (b[0] - x2) ** 2 + (b[1] - y1) ** 2
+        if best is None or d < best[0]:
+            best = (d, b)
+    best = best[1] if best else None
     if best is None:
         logger.warning("[invest] no close X on this dialog — leaving it open")
         return False
     import types
     el = types.SimpleNamespace(label="close X", x1=best[0], y1=best[1], x2=best[2], y2=best[3])
     return ui.tap_element(el, why=why, dwell="dialog", frame=frame)
+
+
+def _category_button(frame, elements, name: str):
+    """The gold `Invest` belonging to a NAMED category, not the topmost one.
+
+    Live 2026-10-07 taking the first button by position opened Commerce while the log said
+    Industry: in this rotation the panel sits at different heights. Identify by association —
+    what the row says — never by where it happens to be (`identify-by-association`).
+    """
+    # THE MEASURED BAND WINS OVER THE PARSE. OmniParser is generic about BOUNDARIES
+    # (docs/game_element_detection.md), and live 2026-10-07 it offered an `Invest` box centred
+    # at y383 while the button ran y398-458 — the tap landed on the row's `>` chevron and
+    # opened `Development LV Perks` instead. The gold band is the button itself.
+    #
+    # ONLY WHEN ALL THREE ARE VISIBLE, because that is what makes their order mean anything:
+    # two bands could be Industry+Commerce or Commerce+Military, and taking the first is the
+    # guess that silently opened Commerce when Industry was asked for.
+    bands = _gold_bands(frame)
+    if len(bands) != len(_CATEGORIES) or name not in _CATEGORIES:
+        return None
+    b = bands[_CATEGORIES.index(name)]
+    import types
+    return b, types.SimpleNamespace(label=f"{name} Invest", x1=b[0], y1=b[1], x2=b[2], y2=b[3])
 
 
 def _read_ducats(elements):
@@ -123,7 +196,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
     modal = overlay.kind == "modal" and overlay.bbox is not None
 
     held, _goal = read_point_goal(els)
-    dialog = read_invest_dialog(els) if modal else None
+    dialog = read_invest_dialog(els, frame=frame) if modal else None
 
     # VERIFY LAST TICK'S ACTION BEFORE CHOOSING THIS ONE (Guiding Principle #9). The loop
     # already re-perceived; what this adds is the comparison against what the action
@@ -149,6 +222,7 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
     # nothing is over it and carried through the dialog phase. After a commit it is dropped:
     # acting is what makes a reading stale, so the next read is the verification.
     if not modal and held is not None:
+        state["held"] = held
         state["need"] = max(0, target - held)
     if modal and state.pop("committed", False):
         _close_dialog(frame, els, overlay,
@@ -174,10 +248,17 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
             if row and row.available is not None:
                 inventory[key] = row.available
 
-    payment = plan_payment(held or 0, inventory, ducats=_read_ducats(els), target=target)
+    # Size the payment from the last holding read with NOTHING covering the panel. Inside the
+    # dialog that number is not visible, and `0` would over-buy by the port's whole holding.
+    sizing = held if held is not None else state.get("held", 0)
+    payment = plan_payment(sizing, inventory, ducats=_read_ducats(els), target=target)
     step = next_step(held=held, payment=payment, dialog=dialog, target=target,
                      need=state.get("need"))
     logger.info(f"[invest] held={held} modal={modal} → {step.action}: {step.why}")
+
+    if step.action == UNREADABLE:
+        logger.warning(f"[invest] {step.why} — looking again")
+        return "wait"
 
     if step.action in (DONE, BLOCKED):
         return step.action
@@ -186,11 +267,15 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         if modal:
             logger.warning("[invest] a modal is up but no invest dialog was read — waiting")
             return "wait"
-        buttons = _invest_buttons(frame, els)
-        if not buttons:
-            logger.warning("[invest] no gold Invest button on this screen")
-            return BLOCKED
-        box, el = buttons[0]                      # topmost category: Industry
+        found = _category_button(frame, els, "Industry")
+        if found is None:
+            # A FAILED LOOK IS NOT A CONCLUSION. OmniParser returns the three category rows
+            # inconsistently — one tick had all of them, the next had none while the holding
+            # read fine — so "no Industry button" means look again, not "there isn't one".
+            # Guessing the topmost instead is what silently opened Commerce on 2026-10-07.
+            logger.warning("[invest] Industry's button was not in this parse — looking again")
+            return "wait"
+        box, el = found
         ui.tap_element(el, why="invest: open the category dialog", dwell="dialog", frame=frame)
         state["last_step"] = step
         return "acted"
@@ -213,13 +298,23 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         return "acted"
 
     if step.action == COMMIT:
-        buttons = [(b, e) for b, e in _invest_buttons(frame, els)
-                   if overlay.bbox[0] <= b[0] and b[2] <= overlay.bbox[2]
-                   and overlay.bbox[1] <= b[1] and b[3] <= overlay.bbox[3]]
-        if not buttons:
+        # INSIDE THE DIALOG, ALWAYS — the rule being that while a dialog is up the bot
+        # operates its controls and nothing else. Found by pixels for the same reason the
+        # category buttons are: the parse does not reliably emit it.
+        x1, y1, x2, y2 = overlay.bbox
+        # A lower coverage floor here: measured on this card the `Total Investment` strip
+        # fills 48% of the dialog's width and the commit button only 25%, because the button
+        # is narrower than the card. The commit is the LOWEST gold band — it sits at the
+        # foot, under the totals, which is structural and does not depend on the threshold.
+        bands = [b for b in _gold_bands(frame, x_lo=x1, x_hi=x2, min_frac=0.15)
+                 if b[1] >= y1 and b[3] <= y2]
+        if not bands:
             logger.error("[invest] no commit button INSIDE the dialog — refusing")
             return BLOCKED
-        box, el = buttons[-1]                     # the dialog's own action, at its foot
+        box = bands[-1]                           # the dialog's own action, at its foot
+        import types
+        el = types.SimpleNamespace(label="Invest (commit)", x1=box[0], y1=box[1],
+                                   x2=box[2], y2=box[3])
         if dry_run:
             logger.info(f"[invest] DRY RUN — would commit {step.expect:,} points "
                         f"by tapping {box}")
@@ -240,6 +335,7 @@ def main() -> int:
     a = ap.parse_args()
 
     state: dict = {}
+    waits = 0
     for n in range(a.max_ticks):
         logger.info(f"--- tick {n + 1} ---")
         r = tick(a.target, a.dry_run, state)
@@ -248,6 +344,10 @@ def main() -> int:
             return 0
         if r == BLOCKED:
             logger.error("[invest] blocked")
+            return 1
+        waits = waits + 1 if r == "wait" else 0
+        if waits >= 4:
+            logger.error("[invest] four ticks in a row could not see what they needed")
             return 1
     logger.error("[invest] out of ticks")
     return 1

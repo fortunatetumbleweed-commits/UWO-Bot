@@ -28,7 +28,7 @@ class FakeRow:
 
 @dataclass
 class FakeDialog:
-    points: Optional[int] = None
+    total_after: Optional[int] = None
     rows: Dict[str, FakeRow] = field(default_factory=dict)
 
     def row(self, name):
@@ -38,8 +38,8 @@ class FakeDialog:
         return None
 
 
-def _dialog(bronze_entered=0, bronze_available=1651, points=1):
-    return FakeDialog(points=points,
+def _dialog(bronze_entered=0, bronze_available=1651, total_after=87):
+    return FakeDialog(total_after=total_after,
                       rows={"Bronze Share Certificate": FakeRow(bronze_entered, bronze_available),
                             "Silver Share Certificate": FakeRow(0, 0),
                             "Gold Share Certificate": FakeRow(0, 8)})
@@ -75,16 +75,17 @@ class TestTheLeg(unittest.TestCase):
     def test_a_row_already_set_is_not_typed_again(self):
         """The screen is re-read every tick, so a set row must not loop."""
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=1_921))
+                      dialog=_dialog(bronze_entered=96, total_after=2_006))
         self.assertEqual(s.action, COMMIT)
 
     def test_the_pre_filled_minimum_does_not_block_the_commit(self):
-        """1,920 planned + 1 from the pre-filled 50,000 = 1,921. An equality gate would
-        refuse this forever; a condition accepts it."""
+        """87 + 1,920 planned + 1 from the pre-filled 50,000 = 2,008-ish. An equality gate
+        against the plan would refuse this forever over one point worth 50,000 ducats; a
+        condition on the RESULTING TOTAL accepts it."""
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=1_921))
+                      dialog=_dialog(bronze_entered=96, total_after=2_006))
         self.assertEqual(s.action, COMMIT)
-        self.assertEqual(s.expect, 1_921)
+        self.assertEqual(s.expect, 2_006)
 
     def test_a_mis_typed_row_is_retyped_rather_than_refused(self):
         """96 typed as 9,600. The row comparison catches it BEFORE the gate and simply
@@ -99,33 +100,32 @@ class TestTheLeg(unittest.TestCase):
         game says they buy 192,000 — so our model of what a certificate is worth is wrong,
         and the plan cannot be trusted to have sized anything. Refuse."""
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=192_000))
+                      dialog=_dialog(bronze_entered=96, total_after=192_000))
         self.assertEqual(s.action, BLOCKED)
         self.assertIn("overshoot", s.why)
 
     def test_a_commit_that_falls_short_is_refused(self):
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=400))
+                      dialog=_dialog(bronze_entered=96, total_after=400))
         self.assertEqual(s.action, BLOCKED)
-        self.assertIn("short", s.why)
+        self.assertIn("only reach", s.why)
 
-    def test_an_unread_total_refuses_rather_than_committing(self):
+    def test_an_unread_total_is_a_failed_look_not_a_refusal(self):
+        """A refusal and a failed look are not the same answer. BLOCKED means the world said
+        no and the leg should stop; UNREADABLE means the figure is on the screen and this
+        parse did not return it. Live 2026-10-07 OmniParser emitted `Investment Point` and
+        `Total Investment` either side of the number and not the number itself, having
+        returned it minutes earlier — stopping there would have been wrong."""
+        from brain.invest_leg import UNREADABLE
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=None))
-        self.assertEqual(s.action, BLOCKED)
-
-    def test_the_need_must_have_been_measured_before_the_dialog_opened(self):
-        """The dialog is drawn OVER the panel holding the port's points, so `held` is not
-        readable from here. Arriving in the dialog phase without a need is a refusal, never
-        an assumption about how much to buy."""
-        s = next_step(held=None, payment=_plan(86), dialog=_dialog(bronze_entered=96))
-        self.assertEqual(s.action, BLOCKED)
-        self.assertIn("not measured", s.why)
+                      dialog=_dialog(bronze_entered=96, total_after=None))
+        self.assertEqual(s.action, UNREADABLE)
+        self.assertNotEqual(s.action, BLOCKED)
 
     def test_the_dialog_phase_needs_no_holding(self):
-        """With the need in hand, the covered panel costs nothing."""
-        s = next_step(held=None, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, points=1_921))
+        """The dialog states the RESULTING TOTAL, so the covered panel costs nothing."""
+        s = next_step(held=None, payment=_plan(86),
+                      dialog=_dialog(bronze_entered=96, total_after=2_006))
         self.assertEqual(s.action, COMMIT)
 
     def test_an_unread_holding_refuses(self):
@@ -149,10 +149,10 @@ class TestTheLeg(unittest.TestCase):
     def test_the_overshoot_bound_is_one_targets_worth(self):
         need = 2_000 - 86
         ok = next_step(held=86, payment=_plan(86), need=1_914,
-                       dialog=_dialog(bronze_entered=96, points=need + MAX_OVERSHOOT))
+                       dialog=_dialog(bronze_entered=96, total_after=2_000 + MAX_OVERSHOOT))
         self.assertEqual(ok.action, COMMIT)
         bad = next_step(held=86, payment=_plan(86), need=1_914,
-                        dialog=_dialog(bronze_entered=96, points=need + MAX_OVERSHOOT + 1))
+                        dialog=_dialog(bronze_entered=96, total_after=2_000 + MAX_OVERSHOOT + 1))
         self.assertEqual(bad.action, BLOCKED)
 
 
