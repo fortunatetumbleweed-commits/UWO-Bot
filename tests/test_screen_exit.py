@@ -115,7 +115,18 @@ class ExitCurrentScreenTests(unittest.TestCase):
 
     # ── Priority 4: system press_back fallback ────────────────────
 
-    def test_press_back_fallback_when_nothing_else_detected(self):
+    def test_it_REFUSES_when_nothing_else_is_detected(self):
+        """THERE IS NO BACK FALLBACK ANY MORE.
+
+        Android Back kills the game — measured 2026-10-10 on four screen kinds (world map,
+        port overworld, a full-screen popup, a chromed sub_menu), every one dead inside a
+        second with no `Exit Game?` confirmation. That dialog existed before the 2026-10-08
+        client patch and is gone, so the guard that made a stray Back merely annoying went
+        with it. This exact fallback ended the Box of Nutmeg run on 2026-10-09.
+
+        An exit we cannot find is a screen we do not understand, and REPORTING that is
+        strictly better than an action that ends the session.
+        """
         with mock.patch(
             "vision.region_detectors.dialog.detect_dialog",
             return_value=None,
@@ -130,9 +141,9 @@ class ExitCurrentScreenTests(unittest.TestCase):
                     perc.return_value = mock.MagicMock(state="sea")
                     result = exit_current_screen(frame=_blank_frame())
 
-        self.assertEqual(result.method, "press_back")
-        self.assertTrue(result.ok)
-        self.press_back.assert_called_once()
+        self.assertEqual(result.method, "refused")
+        self.assertFalse(result.ok)
+        self.press_back.assert_not_called()
 
     # ── Refusals ─────────────────────────────────────────────────
 

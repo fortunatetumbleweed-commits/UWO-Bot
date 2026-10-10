@@ -55,9 +55,19 @@ class OneTapOut(unittest.TestCase):
         self.assertFalse(res["tapped"])
         self.assertEqual(taps, [])
 
-    def test_it_never_presses_android_back(self):
-        """The whole point: the game's controls cannot leave the app."""
-        with mock.patch.object(sail_actions, "press_back") as back:
+    def test_a_known_control_is_tapped_directly_not_via_the_generic_exit(self):
+        """When this screen's own control is known, use IT — do not fall through.
+
+        The test used to be called `test_it_never_presses_android_back`, and that is no
+        longer something a test can fail: `adb_actions.press_back` raises, so nothing in
+        the bot can send the key at all (measured 2026-10-10 — Back kills the game on
+        every screen kind, with no `Exit Game?` confirmation since the 2026-10-08 patch).
+
+        What is still worth pinning is the preference: a known Home position is tapped
+        directly rather than handed to the generic ladder, which would re-detect what the
+        caller already knows.
+        """
+        with mock.patch.object(sail_actions, "leave_screen") as back:
             self._tap_exit({"home": (2219, 44)})
         back.assert_not_called()
 

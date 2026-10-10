@@ -66,12 +66,18 @@ class ExitBuildingDispatchTests(unittest.TestCase):
         self.assertEqual(taps, [(110, 40)])
         self.assertEqual(backs, [])
 
-    def test_system_back_only_as_last_resort(self):
-        """When neither home nor back-arrow are detected, fall back to
-        system Back.  Acceptable but suboptimal."""
+    def test_neither_control_detected_is_a_REFUSAL(self):
+        """There is no system-Back fallback any more.
+
+        This branch used to press Back and warn it "may trigger the 'Exit Game?' dialog".
+        That dialog is gone since the 2026-10-08 client patch, and Back now kills the game
+        on every screen kind tested — world map, port overworld, popup, chromed sub_menu.
+        Neither control detected means we do not understand this screen, and a tick spent
+        saying so is cheaper than a run spent recovering from a kill.
+        """
         taps, backs = self._run(_chrome(home=False, back=False))
         self.assertEqual(taps, [])
-        self.assertEqual(backs, [True])
+        self.assertEqual(backs, [], "system Back must not be reachable from here")
 
 
 if __name__ == "__main__":

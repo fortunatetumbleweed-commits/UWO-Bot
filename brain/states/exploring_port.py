@@ -273,10 +273,10 @@ def exit_building() -> bool:
     animation still playing, etc.) a second press is issued at the halfway
     point so the player doesn't have to retry manually.
     """
-    from actions.adb_actions import press_back
+    from actions.leave import leave_screen
 
     logger.info("Exiting building — pressing back")
-    press_back()
+    leave_screen()
     time.sleep(1.5)  # let transition animation start
 
     deadline = time.monotonic() + ENTRY_TIMEOUT
@@ -293,7 +293,7 @@ def exit_building() -> bool:
         # first press was eaten by a dialog or didn't register
         if not retried and time.monotonic() >= retry_at:
             logger.info("Still inside building — pressing back again")
-            press_back()
+            leave_screen()
             retried = True
 
         logger.debug("Waiting to return to overworld…")

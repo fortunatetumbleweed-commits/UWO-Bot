@@ -92,7 +92,7 @@ class WhereTheBotIsBelongsToTheTask(unittest.TestCase):
         with patch.object(sa, "capture_screen", return_value=object()), \
              patch.object(sa, "harbor_panel_open", return_value=False), \
              patch("brain.perceive.perceive") as perceive, \
-             patch.object(sa, "press_back") as back, \
+             patch.object(sa, "leave_screen") as back, \
              patch.object(pp, "tap_building_entry") as entry, \
              patch("brain.unexpected_dialog.clear_blockers", return_value={"cleared": False}):
             perceive.return_value.to_location_dict.return_value = loc

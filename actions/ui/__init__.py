@@ -169,13 +169,35 @@ def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll") -> 
     settle(dwell)
 
 
-def back(*, why: str = "", dwell: str = "panel") -> None:
-    """Android BACK. Remember it is context-dependent — on an overworld or the main
-    menu it can open 'Exit game?'. Know the state before calling."""
-    from actions.adb_actions import press_back
-    logger.info(f"[ui] back — {why}")
-    press_back()
+def back(frame=None, *, why: str = "", dwell: str = "panel") -> bool:
+    """Leave the current screen by ITS OWN control — never Android BACK.
+
+    ANDROID BACK KILLS THE GAME. Measured 2026-10-10 on four screen kinds — world map,
+    port overworld, a full-screen event popup, and a chromed sub_menu — a single Back
+    ends the process inside a second, with no "Exit Game?" confirmation. That
+    confirmation existed before the 2026-10-08 client patch and is gone, and nothing
+    brings the game back by itself, so every stray Back ends the run. It cost the Box of
+    Nutmeg mission on 2026-10-09 with the recipe read and the plan already built.
+
+    So this taps what the screen itself offers — a dialog's X, the Home slot, the chromed
+    title's back arrow — and RETURNS FALSE when it can find none. A screen whose exit
+    cannot be found is one the bot does not understand, and saying so beats an action
+    that ends the session.
+
+    `frame` is optional only so existing callers keep working; pass one when you have it,
+    since without it this has to capture its own.
+    """
+    from actions.screen_exit import exit_current_screen
+    if frame is None:
+        from capture.adb_capture import capture_screen
+        frame = capture_screen()
+    res = exit_current_screen(frame)
+    if not res.ok:
+        logger.warning(f"[ui] back: no on-screen exit found — refusing — {why}")
+        return False
+    logger.info(f"[ui] back via {res.method} — {why}")
     settle(dwell)
+    return True
 
 
 def find_menu_icon(frame, *, band_y: int = 120, search_pad: int = 260):

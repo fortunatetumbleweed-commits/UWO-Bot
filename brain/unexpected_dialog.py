@@ -171,7 +171,8 @@ def clear_blockers(frame=None, *, llm_fn: Optional[Callable[[str], str]] = None,
     {cleared, kind}. Safe — never taps a purchase. Call this before perceiving or
     when a flow is stuck. Primitives are injectable for tests; real ones default.
     """
-    from actions.adb_actions import tap as _tap, press_back as _back, swipe as _swipe, wake as _wake
+    from actions.adb_actions import tap as _tap, swipe as _swipe, wake as _wake
+    from actions.leave import leave_screen as _back
     tap_fn = tap_fn or _tap
     back_fn = back_fn or _back
     swipe_fn = swipe_fn or _swipe

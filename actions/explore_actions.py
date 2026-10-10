@@ -45,7 +45,8 @@ from typing import Optional
 
 from loguru import logger
 
-from actions.adb_actions import tap, press_back
+from actions.adb_actions import tap
+from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
 from vision.element_postprocess import (
     ROLE_APPELLATION,
@@ -231,7 +232,7 @@ def _back_to_state(
     from brain.perceive import perceive
     expected_depth = _NAV_DEPTH.get(expected_nav)
     for attempt in range(max_backs):
-        press_back()
+        leave_screen()
         time.sleep(settle_s)
         loc = perceive(capture_screen()).to_location_dict()
         current = loc.get("location")

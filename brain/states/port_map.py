@@ -163,7 +163,7 @@ def open_port_map() -> bool:
 
     Returns True when the port map is confirmed open.
     """
-    from actions.adb_actions import press_back as _press_back
+    from actions.leave import leave_screen
 
     for attempt in range(2):
         logger.info(f"Tapping mini map centre (attempt {attempt + 1})")
@@ -180,7 +180,7 @@ def open_port_map() -> bool:
             "mini map was likely hidden; cancelling any navigation"
         )
         # Cancel any building-list navigation that the tap triggered.
-        _press_back()
+        leave_screen()
         time.sleep(random.uniform(1.0, 1.5))
 
         # Toggle the Location tab to show the mini map.

@@ -72,7 +72,7 @@ class UnrecognizedChromedActivity:
         if tap is None:
             from actions.adb_actions import tap as tap                  # type: ignore[no-redef]
         if back is None:
-            from actions.adb_actions import press_back as back          # type: ignore[no-redef]
+            from actions.leave import leave_screen as back     # type: ignore[no-redef]
         if chrome is None:
             from vision.chrome_detector import ChromeDetector
             chrome = ChromeDetector().detect

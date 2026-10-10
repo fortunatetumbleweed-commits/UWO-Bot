@@ -61,12 +61,20 @@ class ConsultDispatchTests(unittest.TestCase):
             P._dismiss_interruptor("_consult:tap_accept", _fake_frame())
             mock_ok.assert_called_once()
 
-    def test_press_back_calls_press_back(self):
+    def test_press_back_leaves_by_the_screens_own_exit(self):
+        """A consulted or learned `press_back` now means "get this out of the way" — and
+        the way to do that is the screen's own control.
+
+        Android Back kills the game outright (measured 2026-10-10 on four screen kinds, no
+        `Exit Game?` confirmation), and these entries were learned back when it merely risked
+        that dialog. The method name on disk is kept so existing entries still dispatch; what
+        it DOES is the thing that changed.
+        """
         from brain import perceive as P
         with patch("brain.perceive.time.sleep"), \
-             patch("actions.sail_actions.press_back") as mock_back:
+             patch("actions.screen_exit.exit_current_screen") as mock_exit:
             P._dismiss_interruptor("_consult:press_back", _fake_frame())
-            mock_back.assert_called_once()
+            mock_exit.assert_called_once()
 
     def test_unknown_consult_method_warns_and_returns(self):
         """Unknown method must NOT crash; just logs warning."""

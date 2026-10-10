@@ -1,9 +1,16 @@
 """Canonical 'exit / close the current screen' helper.
 
-CLAUDE.md "back-press hygiene" rule:
-    press_back() is a last-resort fallback.  When an on-screen close
-    indicator (Home button / dialog X / in-game Back arrow) is
-    detected, tap that instead.
+SYSTEM BACK IS NOT A FALLBACK ANY MORE — IT IS NOT USABLE AT ALL.
+Measured 2026-10-10 on four screen kinds (world map, port overworld,
+full-screen popup, chromed sub_menu): a single Android Back KILLS the
+game process inside a second, with no "Exit Game?" confirmation.  The
+confirmation existed before the 2026-10-08 client patch; it is gone, and
+nothing brings the game back on its own.  See
+docs/back_is_no_longer_survivable.md.
+
+So this module's ladder now ends in a REFUSAL rather than a back-press.
+An exit we cannot find is a screen we do not understand, and reporting
+that is strictly better than an action that ends the session.
 
 This module exposes one function — exit_current_screen() — that
 implements the priority order so every caller funnels through the same
@@ -18,11 +25,12 @@ Priority order:
      hamburger menu is open) — see memory/project_main_menu_close_icon.md.
      Tap the slot; the underlying logic is the same.
   3. In-game back arrow (top-left) when chrome reports it.
-  4. System press_back() as a last resort.  Logged at WARNING.
+  4. REFUSE.  There is no fourth rung.
 
-Hard refusals:
-  - port_overworld + system back → would open the "Exit Game?" dialog.
-    refuse_on_overworld guards this (default True).
+`allow_back_fallback` and `refuse_on_overworld` are kept in the signature
+so existing callers still import and run, but neither can re-enable a
+back-press: the per-screen gate they implemented is moot now that no
+screen survives one.
 """
 from __future__ import annotations
 
@@ -79,7 +87,7 @@ def exit_current_screen(
         state — caller is expected to perceive() afterwards.
     """
     from capture.adb_capture import capture_screen
-    from actions.adb_actions import tap, press_back
+    from actions.adb_actions import tap
     from vision.chrome_detector import get_chrome_detector
 
     if frame is None:
@@ -149,41 +157,14 @@ def exit_current_screen(
             tap(*xy)
         return ExitResult(True, "back_arrow")
 
-    # 3) Last resort — system press_back, with guards.
-    if not allow_back_fallback:
-        logger.warning(
-            "[exit_current_screen] no on-screen exit found and "
-            "allow_back_fallback=False — refusing"
-        )
-        return ExitResult(False, "refused",
-                          note="no on-screen exit; back disabled")
-
-    if refuse_on_overworld:
-        # Cheap perceive to gate the back-press.
-        try:
-            from brain.perceive import perceive
-            state = perceive(frame).state
-        except Exception as e:
-            logger.debug(f"[exit_current_screen] perceive failed: {e!r}")
-            state = None
-        if state == "port_overworld":
-            logger.warning(
-                "[exit_current_screen] refusing press_back on "
-                "port_overworld (would open Exit Game?).  "
-                "No on-screen close indicator was detected — bot may "
-                "be in an unexpected state"
-            )
-            return ExitResult(False, "refused",
-                              note="press_back blocked on port_overworld")
-
+    # 3) THERE IS NO THIRD RUNG. Back would kill the game on every screen tested, so an
+    # exit we cannot find is reported, never forced. The caller knows what it was trying to
+    # do and can re-perceive, try a different control, or stop; this function cannot.
     logger.warning(
-        "[exit_current_screen] no Home / back-arrow / dialog close-X "
-        f"detected — {'would fall back' if dry_run else 'falling back'} "
-        "to system press_back().  This is a smell: usually means we "
-        "don't actually understand the current screen.  Consider a "
-        "deeper analysis."
+        "[exit_current_screen] no dialog close-X, Home slot or back arrow found — REFUSING. "
+        "System back is not a fallback: it kills the game outright (measured 2026-10-10 on "
+        "four screen kinds). Usually this means we do not actually understand the current "
+        "screen."
     )
-    if not dry_run:
-        press_back()
-    return ExitResult(True, "press_back",
-                      note="fallback — no on-screen exit found")
+    return ExitResult(False, "refused",
+                      note="no on-screen exit found; system back is not usable")

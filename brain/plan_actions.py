@@ -110,8 +110,8 @@ def _handle_tap(action: dict) -> None:
 
 @register_action("press_back")
 def _handle_press_back(action: dict) -> None:
-    from actions.adb_actions import press_back
-    press_back()
+    from actions.leave import leave_screen
+    leave_screen()
 
 
 @register_action("wait")

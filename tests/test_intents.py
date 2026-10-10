@@ -237,7 +237,7 @@ def test_closing_the_map_is_one_back():
 
     from brain.dispatcher import Intent
 
-    with mock.patch("actions.adb_actions.press_back") as back:
+    with mock.patch("actions.leave.leave_screen") as back:
         dispatch(Intent("CLOSE_WORLD_MAP", {"purpose": "read the hold"}))
     assert back.call_count == 1
 

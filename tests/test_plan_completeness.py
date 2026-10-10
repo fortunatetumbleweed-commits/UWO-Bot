@@ -84,7 +84,7 @@ class ExecuteActionOutcomeTests(unittest.TestCase):
         self.assertEqual(outcome, ACTION_NAVIGATION)
 
     def test_press_back_is_navigation(self):
-        with patch("actions.sail_actions.press_back") as back_mock, \
+        with patch("actions.leave.leave_screen") as back_mock, \
              patch("time.sleep"):
             outcome = _execute_action(ActionStep(type="press_back"))
         back_mock.assert_called_once()
@@ -297,7 +297,7 @@ class ExecutePlanTransactionTests(unittest.TestCase):
             ActionStep(type="press_back"),
             ActionStep(type="press_back"),
         )
-        with patch("actions.sail_actions.press_back"), \
+        with patch("actions.leave.leave_screen"), \
              patch("time.sleep"):
             count, _early_exit = _execute_plan(plan)
         self.assertEqual(count, 0)
@@ -329,7 +329,7 @@ class ExecutePlanTransactionTests(unittest.TestCase):
         with patch("actions.sail_actions._find_button", return_value=None), \
              patch("capture.adb_capture.capture_screen", return_value=_frame()), \
              patch("brain.commit_actions.commit_via_positive_taps", return_value=[]), \
-             patch("actions.sail_actions.press_back"), \
+             patch("actions.leave.leave_screen"), \
              patch("time.sleep"):
             count, _early_exit = _execute_plan(plan)
         self.assertEqual(count, 0)
@@ -349,7 +349,7 @@ class ExecutePlanTransactionTests(unittest.TestCase):
             return drain_calls.pop(0) if drain_calls else []
         with patch("actions.adb_actions.tap"), \
              patch("actions.sail_actions._find_button", return_value=None), \
-             patch("actions.sail_actions.press_back"), \
+             patch("actions.leave.leave_screen"), \
              patch("capture.adb_capture.capture_screen", return_value=_frame()), \
              patch("brain.commit_actions.commit_via_positive_taps", side_effect=fake_drain), \
              patch("time.sleep"):

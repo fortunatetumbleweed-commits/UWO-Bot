@@ -260,7 +260,8 @@ def _execute_action(
     reaching the OK the user told it to tap).
     """
     from actions.adb_actions import tap
-    from actions.sail_actions import press_back, _find_button
+    from actions.sail_actions import _find_button
+    from actions.leave import leave_screen
     from capture.adb_capture import capture_screen
 
     # Tap-then-drain rule (post-2026-05-04 livefix): after each successful
@@ -342,7 +343,7 @@ def _execute_action(
         return ACTION_MISS
 
     if step.type == "press_back":
-        press_back()
+        leave_screen()
         time.sleep(1.5)
         return ACTION_NAVIGATION
 

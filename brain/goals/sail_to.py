@@ -393,7 +393,8 @@ class SailToGoal:
         return self._handle_unknown(state)
 
     def _action_back_out_of_submenu(self, state) -> TickResult:
-        from actions.adb_actions import tap, press_back
+        from actions.adb_actions import tap
+        from actions.leave import leave_screen
         from vision.chrome_detector import get_chrome_detector
         from capture.adb_capture import capture_screen
         logger.info(f"[sail_to] state=sub_menu ({state.detail!r}) — backing out one level")
@@ -406,7 +407,7 @@ class SailToGoal:
         elif chrome is not None and chrome.has_home and not chrome.has_hamburger:
             tap(2300, 45)                                  # Home — only on chromed screens
         else:
-            press_back()
+            leave_screen()
         return TickResult("back_out_submenu", self.phase, delay=2.0)
 
     # ── State handlers ───────────────────────────────────────────────────
@@ -535,7 +536,7 @@ class SailToGoal:
         """Close the main menu (or whatever was misclassified as it).
 
         Routes through the canonical exit_current_screen() helper rather
-        than blind press_back().  The helper prefers an on-screen close
+        than blind leave_screen().  The helper prefers an on-screen close
         target (dialog X, Home/main-menu X icon, in-game back arrow)
         and only falls back to system Back as a last resort with a
         warning.
@@ -565,12 +566,12 @@ class SailToGoal:
         and triggering a Back+Home recovery that overshot into
         main_menu and ultimately escalated.
         """
-        from actions.adb_actions import press_back
+        from actions.leave import leave_screen
         logger.info(
             f"[sail_to] Inside village (state.port={state.port!r}) — "
             "pressing Back to exit to sea"
         )
-        press_back()
+        leave_screen()
         # Phase deliberately unchanged — let the next perceive observe
         # the resulting state.  If it's sea, _handle_sea advances to
         # SEA_NAVIGATE; if perception lags and we still see village,
@@ -703,7 +704,8 @@ class SailToGoal:
              shipyard, each cycle triggering Exit Game → Cancel →
              still-in-shipyard, costing 22 minutes.
         """
-        from actions.adb_actions import tap, press_back
+        from actions.adb_actions import tap
+        from actions.leave import leave_screen
         from vision.chrome_detector import get_chrome_detector
         from capture.adb_capture import capture_screen
 
@@ -723,10 +725,15 @@ class SailToGoal:
                 "— avoids the 'Exit Game?' loop that system Back triggers"
             )
         else:
-            press_back()
+            # NO FALLBACK. This used to call system Back and warn that it "may trigger the
+            # 'Exit Game?' dialog" — that dialog is gone since the 2026-10-08 client patch,
+            # and Back now kills the game outright on every screen kind tested. Neither
+            # control detected means we do not know this screen, and saying so costs a tick
+            # where guessing costs the run.
             logger.warning(
-                "[sail_to] No back-arrow or home detected — falling back to "
-                "system Back.  This may trigger the 'Exit Game?' dialog."
+                "[sail_to] no back-arrow or home detected — REFUSING to leave this screen. "
+                "System Back is not a fallback: it kills the game "
+                "(docs/back_is_no_longer_survivable.md)."
             )
         return TickResult("exit_building", SailPhase.EXIT_BUILDING, delay=2.0)
 
@@ -905,8 +912,8 @@ class SailToGoal:
         if self._track_failure(SailPhase.WORLD_MAP):
             return TickResult("destination_failed", SailPhase.FAILED, ok=False)
         # Press back to close world map; next tick from sea → retry
-        from actions.adb_actions import press_back
-        press_back()
+        from actions.leave import leave_screen
+        leave_screen()
         return TickResult(
             "destination_retry", SailPhase.WORLD_MAP, ok=False,
             note=f"could not find {self.destination!r}",

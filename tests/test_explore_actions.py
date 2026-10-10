@@ -184,7 +184,7 @@ class IterateMenuItemsTests(unittest.TestCase):
         def fake_tap(x, y):
             self.tap_calls.append((x, y))
 
-        def fake_press_back():
+        def fake_press_back(*_a, **_k):
             self.back_calls += 1
 
         # parse_screen — first call returns the menu inventory; later
@@ -218,7 +218,7 @@ class IterateMenuItemsTests(unittest.TestCase):
         return patch.multiple(
             "actions.explore_actions",
             tap=fake_tap,
-            press_back=fake_press_back,
+            leave_screen=fake_press_back,
             capture_screen=lambda: _frame(),
             parse_screen=fake_parse_screen,
         ), patch("brain.perceive.perceive", side_effect=fake_perceive)
@@ -359,7 +359,7 @@ class ExplorePortTests(unittest.TestCase):
             capture_screen=lambda: _frame(),
             parse_screen=lambda f, nav_state=None: _make_inv([]),
             tap=lambda x, y: None,
-            press_back=lambda: None,
+            leave_screen=lambda *a, **k: True,
             _assert_at_port=lambda port, home_port=None: True,
             _enumerate_buildings_via_list=lambda **kw: enumerated,
         ), patch(
@@ -440,7 +440,7 @@ class TriedButFailedTests(unittest.TestCase):
             capture_screen=lambda: _frame(),
             parse_screen=fake_parse_screen,
             tap=lambda x, y: None,
-            press_back=lambda: None,
+            leave_screen=lambda *a, **k: True,
             _assert_at_port=lambda port, home_port=None: True,
             _enumerate_buildings_via_list=lambda **kw: ["harbor", "palace"],
         ), patch(
@@ -494,7 +494,7 @@ class TriedButFailedTests(unittest.TestCase):
             capture_screen=lambda: _frame(),
             parse_screen=lambda f, nav_state=None: _make_inv([]),
             tap=lambda x, y: None,
-            press_back=lambda: None,
+            leave_screen=lambda *a, **k: True,
             _assert_at_port=lambda port, home_port=None: True,
             _enumerate_buildings_via_list=lambda **kw: ["harbor", "palace"],
         ), patch(
@@ -859,7 +859,7 @@ class BackToStateOvershootTests(unittest.TestCase):
         press_back_calls = {"n": 0}
         perceive_calls = {"n": 0}
 
-        def fake_press_back():
+        def fake_press_back(*_a, **_k):
             press_back_calls["n"] += 1
 
         class FakePerceive:
@@ -876,7 +876,7 @@ class BackToStateOvershootTests(unittest.TestCase):
 
         with patch.multiple(
             "actions.explore_actions",
-            press_back=fake_press_back,
+            leave_screen=fake_press_back,
             capture_screen=lambda: _frame(),
         ), patch("brain.perceive.perceive", side_effect=fake_perceive), \
              patch("time.sleep", return_value=None):

@@ -278,17 +278,38 @@ def swipe_fast(x1: int, y1: int, x2: int, y2: int,
     time.sleep(actual_set / 1000)
     _acted('swipe_fast', 0.5)
 
+class BackIsFatal(RuntimeError):
+    """Raised instead of sending Android BACK, which kills the game."""
+
+
 def press_back() -> None:
-    """Send the Android BACK key."""
-    try:
-        from actions import action_trace
-        if action_trace.active():
-            action_trace.record_tap(-1, -1, "back")
-    except Exception:
-        pass
-    _adb(["shell", "input", "keyevent", "4"])
-    _human_delay()
-    _acted('press_back', 1.2)
+    """REFUSES. Android BACK kills the game — it is not an action this bot has.
+
+    Measured 2026-10-10 on four screen kinds, every one fatal inside a second:
+
+        world map          pid 20476 -> (none)
+        port overworld     pid 31360 -> (none)
+        full-screen popup  pid 32198 -> (none)
+        chromed sub_menu   pid 21325 -> (none)
+
+    No "Exit Game?" confirmation on any of them. That dialog existed before the
+    2026-10-08 client patch and is gone, so the guard that used to make a stray Back
+    survivable is gone with it — and nothing restarts the game by itself. It cost the
+    Box of Nutmeg run on 2026-10-09 with the recipe read and a 7-round plan built.
+
+    THIS RAISES RATHER THAN RETURNING QUIETLY because the alternative is a silent kill
+    thirty-one call sites could still reach. Use `actions.screen_exit.exit_current_screen`
+    (or `actions.ui.back`, which wraps it): the dialog's X, the Home slot, the chromed
+    title's back arrow — and a refusal when none is found.
+
+    See docs/back_is_no_longer_survivable.md.
+    """
+    raise BackIsFatal(
+        "Android BACK kills the game (measured 2026-10-10 on four screen kinds, no "
+        "confirmation dialog). Use actions.screen_exit.exit_current_screen / actions.ui.back, "
+        "which tap the screen's own exit and refuse when there is none. "
+        "See docs/back_is_no_longer_survivable.md"
+    )
 
 def the_game_is_in_front() -> "bool | None":
     """Is the game the focused app? None when the question cannot be answered.

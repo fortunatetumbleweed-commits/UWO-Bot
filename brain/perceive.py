@@ -1101,9 +1101,14 @@ def _dismiss_interruptor(iid: str, frame, obstruction_bbox=None) -> None:
             # before falling back to keyword search.
             _dismiss_tap_ok(frame)
         elif method == "press_back":
-            from actions.sail_actions import press_back as _press_back
-            logger.info("[perceive] consult press_back — pressing system Back")
-            _press_back()
+            # A LEARNED OR CONSULTED "press_back" IS NOW A REQUEST FOR THE SCREEN'S OWN
+            # EXIT. Android Back kills the game outright (measured 2026-10-10 on four
+            # screen kinds, no confirmation), and these entries were learned back when it
+            # merely risked an "Exit Game?" dialog. The intent — "get this out of the way"
+            # — is still right; the mechanism is not.
+            from actions.screen_exit import exit_current_screen
+            res = exit_current_screen(frame)
+            logger.info(f"[perceive] consult press_back → screen's own exit: {res.method}")
             time.sleep(1.0)
         else:
             logger.warning(
@@ -1170,7 +1175,7 @@ import re as _re
 def _execute_chained_dismissal(method: str, frame, raw: dict) -> None:
     """Parse a '_then_'-joined chain and execute each step in order."""
     import time as _time
-    from actions.adb_actions import tap as _tap, press_back as _press_back
+    from actions.adb_actions import tap as _tap
     from actions.sail_actions import _find_button
     from capture.adb_capture import capture_screen as _capture_screen
 
@@ -1209,10 +1214,13 @@ def _execute_chained_dismissal(method: str, frame, raw: dict) -> None:
             _time.sleep(ms / 1000.0)
             continue
 
-        # press_back
+        # press_back — kept as a STEP NAME because learned chains on disk still say it,
+        # but it now means "leave this screen by its own control". Android Back kills the
+        # game; see docs/back_is_no_longer_survivable.md.
         if step == "press_back":
-            logger.info(f"{prefix}: press_back")
-            _press_back()
+            from actions.screen_exit import exit_current_screen
+            res = exit_current_screen(frame)
+            logger.info(f"{prefix}: press_back → screen's own exit: {res.method}")
             _time.sleep(0.5)
             continue
 
@@ -1383,7 +1391,8 @@ def _dismiss_tap_ok(frame) -> None:
     coverage in real runs.
     """
     from actions.adb_actions import tap
-    from actions.sail_actions import _find_button, press_back
+    from actions.sail_actions import _find_button
+    from actions.leave import leave_screen
 
     from brain.dismissal_telemetry import record as _telem
 
@@ -2125,7 +2134,8 @@ def handle_unknown_blocking(frame, ocr_tokens: list, nav_detail: str = "") -> bo
     Returns True if handled (bot can continue), False if debounce hasn't
     triggered yet OR escalation is required.
     """
-    from actions.adb_actions import tap, press_back as back
+    from actions.adb_actions import tap
+    from actions.leave import leave_screen
     from actions.sail_actions import _find_button
     import re, time as _time
 
@@ -2257,10 +2267,10 @@ def handle_unknown_blocking(frame, ocr_tokens: list, nav_detail: str = "") -> bo
         # popups that do not take Back are the daily news, which has its own close-X path
         # and never reaches here, and the Android system dialog, which ends the game session
         # either way (user, 2026-09-09).
-        if back is not None:
+        if leave_screen is not None:
             logger.info("[perceive] learned screen — pressing Back rather than tapping "
                         f"coordinates from the model (it offered {(tap_x, tap_y)})")
-            back()
+            leave_screen()
             _time.sleep(1.0)
         elif dismissal in SEMANTIC_DISMISSALS and not (tap_x and tap_y):
             # Semantic action with no explicit Claude-supplied coords: don't

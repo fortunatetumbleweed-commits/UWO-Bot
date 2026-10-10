@@ -61,7 +61,7 @@ class TwoSignals(unittest.TestCase):
     def test_the_read_taps_nothing(self):
         """`_ensure_harbor_top_level` is patched out here, so this pins the read itself: given
         the panel, deciding whether the fleet can leave involves no input at all."""
-        with patch.object(sa, "tap") as tap, patch.object(sa, "press_back") as back:
+        with patch.object(sa, "tap") as tap, patch.object(sa, "leave_screen") as back:
             self._read(ocr="depart now", yellow=(1, 2))
         tap.assert_not_called()
         back.assert_not_called()

@@ -25,7 +25,8 @@ from typing import Optional
 
 from loguru import logger
 
-from actions.adb_actions import tap, swipe, press_back
+from actions.adb_actions import tap, swipe
+from actions.leave import leave_screen
 
 DEFAULT_LONGEST_LEG_DAYS = 6      # route auto-resupplies at waypoints → size to longest leg
 FREE_SAIL_BUFFER_DAYS = 2         # free-sail cushion over ETA (matches task_runner)

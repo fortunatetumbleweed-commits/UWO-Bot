@@ -312,9 +312,9 @@ class ClearCloudGoal:
         # We don't go inside buildings here — just leave back to sea
         # so the goal can continue exploring.
         if state.state == "village":
-            from actions.adb_actions import press_back
+            from actions.leave import leave_screen
             logger.info("[clear_cloud] leaving village back to sea")
-            press_back()
+            leave_screen()
             self.phase = ClearCloudPhase.WAIT_FOR_SEA
             return TickResult("leave_village", self.phase, delay=3.0)
         if state.state == "port_overworld":

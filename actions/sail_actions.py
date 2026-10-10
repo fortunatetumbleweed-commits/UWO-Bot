@@ -30,7 +30,8 @@ from typing import Optional, Tuple
 from loguru import logger
 from PIL import Image
 
-from actions.adb_actions import tap, swipe, press_back
+from actions.adb_actions import tap, swipe
+from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
 from utils.fuzzy import fuzzy_contains, token_sim
 
@@ -1228,7 +1229,7 @@ def _tap_depart_button(frame) -> str:
         logger.info(
             f"  In harbour sub-menu {bld_title!r} — pressing Back to harbour top level"
         )
-        press_back()
+        leave_screen()
         time.sleep(2.0)
         frame = capture_screen()
         bld_title = read_screen_title(frame).lower().strip()
@@ -1373,7 +1374,7 @@ def _ensure_harbor_top_level() -> "Image.Image":
         logger.info(
             f"  In harbour sub-menu {title!r} — pressing Back to top level"
         )
-        press_back()
+        leave_screen()
         time.sleep(2.0)
         frame = capture_screen()
 
@@ -2653,7 +2654,7 @@ def open_world_map(context: Optional[str] = None) -> bool:
                 or ("fleet" in full and "storage" in full)
                 or ("auction" in full and "guild" in full)):
             logger.info("[open_world_map] main menu opened accidentally — pressing back")
-            press_back()
+            leave_screen()
             time.sleep(1.5)
         context = None                       # re-derive context next attempt
 
@@ -5286,7 +5287,7 @@ def _wait_for_arrival(
 
             elif location == "world_map":
                 logger.warning("  World map detected during sailing — pressing back")
-                press_back()
+                leave_screen()
                 time.sleep(2.0)
                 last_check = 0.0
 
@@ -5331,7 +5332,7 @@ def _navigate_sea_to_destination(
 
     if not _navigate_world_map_to_port(destination, from_port=from_port):
         logger.error(f"Could not navigate to {destination!r} on world map")
-        press_back()
+        leave_screen()
         return False
 
     arrived = _wait_for_arrival(destination, timeout=timeout)

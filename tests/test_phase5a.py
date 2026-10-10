@@ -312,7 +312,7 @@ class ChainedDismissalParserTests(unittest.TestCase):
         stack = ExitStack()
         mocks = {
             "tap":         stack.enter_context(patch("actions.adb_actions.tap")),
-            "press_back":  stack.enter_context(patch("actions.adb_actions.press_back")),
+            "press_back":  stack.enter_context(patch("actions.screen_exit.exit_current_screen")),
             "find_button": stack.enter_context(patch("actions.sail_actions._find_button")),
             "capture":     stack.enter_context(patch("capture.adb_capture.capture_screen")),
             "sleep":       stack.enter_context(patch("time.sleep")),

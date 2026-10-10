@@ -83,7 +83,7 @@ class StandingInTheWrongPlaceIsRouting(unittest.TestCase):
     def test_the_exit_is_ONE_back_not_a_walk(self):
         """`reorient_to` walks a whole FSM path inside a single dispatch — the sub-loop this
         architecture removes. One press; the next tick sees where it landed."""
-        with mock.patch("actions.adb_actions.press_back") as back:
+        with mock.patch("actions.leave.leave_screen") as back:
             dispatch(Intent("EXIT_BUILDING", {"from": "building:market"}))
         self.assertEqual(back.call_count, 1)
 

@@ -133,7 +133,8 @@ def _default_prims() -> dict:
     from actions.sail_actions import (
         navigate_to_building, exit_to_overworld, _find_button,
     )
-    from actions.adb_actions import tap as adb_tap, press_back
+    from actions.adb_actions import tap as adb_tap
+    from actions.leave import leave_screen
 
     def tap_label(frame, label) -> bool:
         if frame is None:
@@ -148,7 +149,7 @@ def _default_prims() -> dict:
     return {
         "navigate_to_building": navigate_to_building,
         "exit_to_overworld":    exit_to_overworld,
-        "back":                 press_back,
+        "back":                 leave_screen,
         "sleep":                lambda: time.sleep(random.uniform(0.5, 1.0)),
         "tap_label":            tap_label,
         "tap_xy":               adb_tap,

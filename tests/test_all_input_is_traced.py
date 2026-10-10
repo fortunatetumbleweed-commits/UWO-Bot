@@ -5,7 +5,12 @@ steps are exactly the hard-to-explain moments. On 2026-08-22 a run's trace showe
 already staged in the market cart with no action that put them there, and four of the nine
 input primitives turned out to record nothing at all:
 
-    recorded:  tap, tap_fast, swipe, swipe_fast, press_back
+    recorded:  tap, tap_fast, swipe, swipe_fast
+
+    `press_back` is NOT in that list any more. It is not an input the bot has:
+    Android Back kills the game (measured 2026-10-10 on four screen kinds, no
+    confirmation dialog), so the primitive raises instead of sending the key.
+    Nothing reaches the trace because nothing is sent.
     invisible: long_press, wake, pinch_zoom, input_text
 
 User: "I am not sure why the steps before it was not recorded."
@@ -44,7 +49,6 @@ INPUT_PRIMITIVES = {
     "long_press": (100, 200),
     "swipe": (10, 20, 30, 40),
     "swipe_fast": (10, 20, 30, 40),
-    "press_back": (),
     # ESCAPE, added 2026-09-15. It is input like any other and must show in the trace: a
     # dismissal that leaves no record is exactly the step nobody can explain afterwards,
     # which is how one Back closing the world map went unnoticed for a whole run.
@@ -96,3 +100,8 @@ def test_the_input_surface_has_not_grown_unnoticed():
     assert not unlisted, (
         f"these functions send input but are not covered here: {sorted(unlisted)} — "
         "add them to INPUT_PRIMITIVES and make sure they call action_trace.record_tap")
+
+
+# `press_back` raising is pinned in test_actions_invalidate_the_observation.py, which holds
+# the UNSTUBBED primitives; conftest replaces them here, so it cannot be checked from this
+# file.

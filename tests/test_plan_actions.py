@@ -108,7 +108,7 @@ class TapHandlerTests(unittest.TestCase):
 class PressBackHandlerTests(unittest.TestCase):
 
     def test_press_back_calls_helper(self):
-        with patch("actions.adb_actions.press_back") as mock_back:
+        with patch("actions.leave.leave_screen") as mock_back:
             execute_step({"kind": "press_back"})
             mock_back.assert_called_once()
 

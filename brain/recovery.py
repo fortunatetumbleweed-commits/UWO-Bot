@@ -174,12 +174,12 @@ def _execute_transition(action: str, frame) -> None:
     Execute a single FSM transition action.
     Maps action names from states.json exits to actual Python calls.
     """
-    from actions.sail_actions import press_back
+    from actions.leave import leave_screen
     from actions.adb_actions import tap
     from vision.chrome_detector import get_chrome_detector
 
     if action in ("press_back", "tap_x_button"):
-        press_back()
+        leave_screen()
         time.sleep(2.0)
 
     elif action == "tap_home":
@@ -206,7 +206,7 @@ def _execute_transition(action: str, frame) -> None:
 
     else:
         logger.warning(f"  [recovery] Unknown transition action {action!r} — pressing Back")
-        press_back()
+        leave_screen()
         time.sleep(2.0)
 
 
@@ -942,8 +942,8 @@ def _tap_dialog_ok(frame) -> bool:
         if analysis.dismissal in ("tap_decline", "press_back"):
             # The dialog wants a NO. Back is the safe no, and is what clears the
             # Exit Game prompt without closing the game.
-            from actions.sail_actions import press_back
-            press_back()
+            from actions.leave import leave_screen
+            leave_screen()
             return True
         if analysis.dismissal in ("tap_accept", "tap_ok"):
             for text, _conf, cx, cy in tokens:
@@ -1050,7 +1050,7 @@ def _recover_to_port_overworld(
     from capture.adb_capture import capture_screen
     from brain.perceive import perceive
     from brain.fsm_registry import get_fsm_registry
-    from actions.sail_actions import press_back
+    from actions.leave import leave_screen
     from actions.adb_actions import tap
 
     from brain.perceive import reclassify_with_claude
@@ -1154,7 +1154,7 @@ def _recover_to_port_overworld(
                 tracker = get_active_tracker()
                 if tracker is not None:
                     tracker.note_cancelled()
-                press_back()
+                leave_screen()
                 time.sleep(2.0)
                 tap(2300, 45)  # home region
                 time.sleep(2.0)
@@ -1223,7 +1223,7 @@ def _recover_to_port_overworld(
                 f"  [recovery] No FSM path from {state!r} — "
                 "trying Back then Home"
             )
-            press_back()
+            leave_screen()
             time.sleep(2.0)
             tap(2300, 45)
             time.sleep(2.0)

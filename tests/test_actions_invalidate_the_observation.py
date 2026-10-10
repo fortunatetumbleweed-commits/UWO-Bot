@@ -43,11 +43,23 @@ class EveryActionReports(unittest.TestCase):
             _real["tap"](100, 200)
         self.assertEqual([k for k, _ in self.seen], ["tap"])
 
-    def test_back_and_wake_report(self):
+    def test_wake_reports(self):
         with patch.object(adb_actions, "_adb"), patch.object(adb_actions, "_human_delay"):
-            _real["press_back"]()
             _real["wake"]()
-        self.assertEqual([k for k, _ in self.seen], ["press_back", "wake"])
+        self.assertEqual([k for k, _ in self.seen], ["wake"])
+
+    def test_back_reports_nothing_because_it_never_acts(self):
+        """`press_back` used to be paired with `wake` here as an ordinary primitive.
+
+        It is not one any more: Android Back kills the game (measured 2026-10-10 on four
+        screen kinds, no confirmation dialog), so it raises rather than sending the key.
+        An action that never happens must not invalidate the observation.
+        """
+        from actions.adb_actions import BackIsFatal
+        with patch.object(adb_actions, "_adb"), patch.object(adb_actions, "_human_delay"):
+            with self.assertRaises(BackIsFatal):
+                _real["press_back"]()
+        self.assertEqual([k for k, _ in self.seen], [])
 
     def test_a_swipe_reports(self):
         with patch.object(adb_actions, "_adb"), patch.object(adb_actions, "_human_delay"):

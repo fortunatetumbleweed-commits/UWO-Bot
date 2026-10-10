@@ -61,7 +61,7 @@ class ConsultBeforeTappingTests(unittest.TestCase):
         with mock.patch("actions.sail_actions._ocr_frame", return_value=tokens), \
              mock.patch("brain.recovery._consult_dialog", return_value=analysis), \
              mock.patch("actions.adb_actions.tap", side_effect=lambda x, y: taps.append((x, y))), \
-             mock.patch("actions.sail_actions.press_back", side_effect=lambda: backs.append(1)):
+             mock.patch("actions.leave.leave_screen", side_effect=lambda *a, **k: (backs.append(1), True)[1]):
             return _tap_dialog_ok(object()), taps, backs
 
     def _analysis(self, dismissal, outcome="still_blocking", purpose="a dialog"):

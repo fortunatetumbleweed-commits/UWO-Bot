@@ -33,7 +33,8 @@ import numpy as np
 from loguru import logger
 from PIL import Image
 
-from actions.adb_actions import tap, press_back
+from actions.adb_actions import tap
+from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
 from config.settings import MARKET_COORDS, MARKET_CONTENT_REGION
 from utils.digits import SEPARATORS as _SEP
@@ -2249,7 +2250,7 @@ def _buy_load_bulk(good_name: str) -> str:
     # Trade Goods Info / purchase-cost dialog opened (dismiss it here, off the hot path).
     if _screen_contains(capture_screen(), *_ckb_lazy("buy_result")):
         logger.warning(f"  [bulk] {good_name}: purchase-cost dialog (bulk mode OFF) — dismissing")
-        press_back()
+        leave_screen()
     return "no_change"
 
 

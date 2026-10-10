@@ -43,7 +43,7 @@ class LeavingForTheTail(unittest.TestCase):
             w = seq.pop(0) if len(seq) > 1 else seq[0]
             return types.SimpleNamespace(state=w, location=w, port=None, frame=None)
 
-        with patch("actions.adb_actions.press_back", side_effect=lambda: backs.append(1)), \
+        with patch("actions.leave.leave_screen", side_effect=lambda *a, **k: (backs.append(1), True)[1]), \
              patch("brain.run_goal._refined_state", _perceive), \
              patch("time.sleep", lambda *_a, **_k: None):
             ok = bc._depart_village_to_sea(max_backs=4)
@@ -128,7 +128,7 @@ class BackIsNeverPressedOnAnOverworld(unittest.TestCase):
             w = seq.pop(0) if len(seq) > 1 else seq[0]
             return types.SimpleNamespace(state=w, location=w, port=None, frame=None)
 
-        with patch("actions.adb_actions.press_back", side_effect=lambda: backs.append(1)), \
+        with patch("actions.leave.leave_screen", side_effect=lambda *a, **k: (backs.append(1), True)[1]), \
              patch("brain.run_goal._refined_state", _perceive), \
              patch("time.sleep", lambda *_a, **_k: None):
             ok = bc._depart_village_to_sea(max_backs=4)

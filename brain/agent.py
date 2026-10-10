@@ -23,7 +23,8 @@ from typing import Any
 from loguru import logger
 from PIL import Image
 
-from actions.adb_actions import tap, swipe, press_back
+from actions.adb_actions import tap, swipe
+from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
 from config.prompts import (
     SEED_KNOWLEDGE,
@@ -566,7 +567,7 @@ class Agent:
                 logger.warning("swipe action needs [x1,y1,x2,y2] coords — skipping")
 
         elif atype == "press_back":
-            press_back()
+            leave_screen()
 
         elif atype == "open_port_map":
             from brain.states.port_map import open_port_map
@@ -1031,8 +1032,8 @@ class Agent:
 
         if not candidates:
             logger.warning("Random tap: no candidates found — pressing Back to reset")
-            from actions.adb_actions import press_back
-            press_back()
+            from actions.leave import leave_screen
+            leave_screen()
             return "tap"
 
         cx, cy, label = random.choice(candidates)

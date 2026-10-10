@@ -254,23 +254,31 @@ def dispatch(intent: Intent) -> Any:
         return res
 
     if intent.name == "CLOSE_WORLD_MAP":
-        # One Back, like every other leaving. The map is an overlay over the place the fleet
-        # is actually standing in, so closing it puts us back there — and the next perceive
-        # says where that was, rather than this claiming to know.
-        from actions.adb_actions import press_back
+        # THE MAP'S OWN `<`, NEVER ANDROID BACK. The comment here used to read "one Back,
+        # like every other leaving — the map is an overlay over the place the fleet is
+        # actually standing in". The map is not an overlay; it is a full screen with a back
+        # arrow beside its title, and Android Back KILLS THE GAME (measured 2026-10-10 on
+        # four screen kinds, no confirmation dialog). This exact line ended the Box of
+        # Nutmeg run on 2026-10-09 with the recipe read and a 7-round plan already built.
+        #
+        # A refusal is reported rather than forced: the next perceive still says where we
+        # are, which is what the old comment was really relying on.
+        from actions.leave import leave_screen
         logger.info(f"[intent] {intent}")
-        press_back()
-        return {"tapped": True}
+        return {"tapped": bool(leave_screen(why="close the world map"))}
 
     if intent.name == "EXIT_BUILDING":
-        # ONE BACK, AND NOTHING ELSE. Not `reorient_to("port_overworld")`, which walks a
+        # ONE EXIT, AND NOTHING ELSE. Not `reorient_to("port_overworld")`, which walks a
         # whole FSM path inside a single dispatch — that is the sub-loop this architecture
-        # exists to remove. One press, then the next tick perceives where it landed and
-        # presses again if it is still inside. The loop that repeats is the dispatcher's.
-        from actions.adb_actions import press_back
+        # exists to remove. One tap on the screen's own back arrow, then the next tick
+        # perceives where it landed and taps again if it is still inside. The loop that
+        # repeats is the dispatcher's.
+        #
+        # Android Back is not the alternative here either: it kills the game on a chromed
+        # screen exactly as it does on a world (measured 2026-10-10, sub_menu: purchase).
+        from actions.leave import leave_screen
         logger.info(f"[intent] {intent}")
-        press_back()                      # returns nothing; the next perceive is the answer
-        return {"tapped": True}
+        return {"tapped": bool(leave_screen(why="leave the building"))}
 
     logger.warning(f"[intent] no dispatcher for {intent} — nothing done")
     return None

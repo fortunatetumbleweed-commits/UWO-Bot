@@ -31,8 +31,8 @@ class BackIsPreferredToAModelsCoordinates(unittest.TestCase):
         taps, backs = [], []
         with mock.patch("actions.adb_actions.tap",
                         lambda x, y, **k: taps.append((x, y))), \
-             mock.patch("actions.adb_actions.press_back",
-                        lambda **k: backs.append(True)), \
+             mock.patch("actions.leave.leave_screen",
+                        lambda *a, **k: (backs.append(True), True)[1]), \
              mock.patch.object(bp, "_claude_resolve_unknown", lambda f, d: claude_answer), \
              mock.patch.object(bp, "_qwen_describe_unknown", lambda *a, **k: None), \
              mock.patch.object(bp, "_save_new_interruptor", lambda *a, **k: None), \
@@ -51,7 +51,8 @@ class BackIsPreferredToAModelsCoordinates(unittest.TestCase):
                                  "tap_x": 879, "tap_y": 109})
         self.assertNotIn((879, 109), taps,
                          "the model was 900px out; its coordinate must not reach the screen")
-        self.assertTrue(backs, "Back is what clears this card")
+        self.assertTrue(backs, "the screen's own exit is what clears this card — never "
+                               "a coordinate the model guessed, and never system Back")
 
 
 class TheLearnedRecordCarriesAMethodNotAPlace(unittest.TestCase):
