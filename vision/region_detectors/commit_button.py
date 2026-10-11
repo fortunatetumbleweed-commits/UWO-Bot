@@ -192,6 +192,34 @@ def _numeric_frac(s: str) -> float:
     return sum(c.isdigit() for c in core) / len(core)
 
 
+def _cost_from_elements(elements, x1, y1, x2, y2) -> str:
+    """Recover the price from the PARSE when the button's own re-OCR garbled it.
+
+    ONE MISREAD GLYPH IS ENOUGH TO LOSE THE WHOLE PRICE. `_split_verb_cost` files a
+    token as the cost only when it is ALL digits, so a `58,000` that comes back as
+    `58,C` is classified as a VERB and the cost field comes out EMPTY — which every
+    caller downstream reads as an empty cart.
+
+    Live 2026-10-11 at Calais: the pill cropped and re-OCR'd as `00o Purchase 58,C`,
+    while the SAME parse already held a clean `58,000` text element inside the very
+    same bbox. The number was on the screen and in our hands; only our second look at
+    the pixels was bad. So prefer the parse's element over the re-OCR.
+    """
+    best = ""
+    for e in elements or ():
+        cx = getattr(e, "cx", None)
+        cy = getattr(e, "cy", None)
+        if cx is None or cy is None or not (x1 <= cx <= x2 and y1 <= cy <= y2):
+            continue
+        txt = (getattr(e, "content", "") or getattr(e, "label", "") or "").strip()
+        core = txt.replace(",", "").replace(".", "").strip()
+        # ALL digits, and at least two of them — a stray `0` or an `8` that is really
+        # the ducat icon is not a price, and taking one would be worse than refusing.
+        if core.isdigit() and len(core) >= 2 and len(core) > len(best.replace(",", "")):
+            best = txt
+    return best
+
+
 def _detect_from_text(elements, arr, frame, min_yellow) -> List[CommitButton]:
     """Fallback: OmniParser gave no yellow BUTTON bbox for the commit pill, only its
     canonical `<cost> … <verb>` TEXT.  Reconstruct the button from a commit-verb text
@@ -265,6 +293,10 @@ def detect_commit_buttons(elements, frame: Image.Image,
             v2, c2 = _split_verb_cost(read_text(frame.crop((cut, y1, x2, y2))))
             verb = verb or v2
             cost = cost or c2
+        if not cost:
+            # The re-OCR lost the price (or there is none). Ask the parse before
+            # concluding the cart is empty — see `_cost_from_elements`.
+            cost = _cost_from_elements(elements, x1, y1, x2, y2)
         if _is_tile_banner(verb):
             # A LABEL, NOT A CONTROL — see `_TILE_BANNERS`. Tapping it taps the tile.
             logger.debug(f"[commit] ignoring the {verb!r} banner at "

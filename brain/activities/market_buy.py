@@ -75,6 +75,25 @@ def credit_the_shelf_drop(state, before: tuple, after: Mapping) -> list:
     return credited
 
 
+def _cart_reading_is_doubtful(commit) -> bool:
+    """`cost == 0` has TWO causes, and only one of them is an empty cart.
+
+    The other is a price the re-OCR could not file. The tell is DIGITS STRANDED IN THE
+    VERB: a clean empty-cart pill reads `Purchase`, never `00o Purchase 58,C`.
+
+    This distinction is worth a function because the branch that consults it SPENDS
+    GEMS. Live 2026-10-11 at Calais the bot staged all 145 Azurite the shelf held, read
+    the pill as `00o Purchase 58,C` so the 58,000 never reached the cost field,
+    concluded from the resulting 0 that the cart was empty — and then, finding the shelf
+    empty too (it was empty BECAUSE the stock was in the cart), refreshed ten times for
+    445 blue gems without once tapping Purchase.
+
+    Both halves of that are Guiding Principle #3: an empty shelf has two causes, and so
+    does a zero cost. An unreadable cart is a reason to LOOK AGAIN, never a reason to pay.
+    """
+    return any(ch.isdigit() for ch in str(getattr(commit, "verb", "") or ""))
+
+
 def _tap_the_restock_control(frame, tap_fn, good: str) -> dict:
     """Press the restock control on THIS tick's frame. One action, no waiting.
 
@@ -385,6 +404,15 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     # empty — and only the second is worth a gem.
     empty = [m for m in orders
              if (goods.get(m.lower()) is not None and not tile_in_stock(goods[m.lower()]))]
+    if empty and _cart_reading_is_doubtful(commit):
+        # THE SHELF IS EMPTY AND THE CART IS UNREADABLE — which is exactly the shape of a
+        # shelf that is empty because WE took it. Look again; never pay to find out.
+        logger.warning(
+            f"[{port}] the shelf reads empty and the cart did not read "
+            f"({str(getattr(commit, 'verb', '') or '')!r}) — looking again rather than "
+            "buying a refresh the cart may already have made unnecessary")
+        return {"do": "waited",
+                "why": "the cart did not read, so an empty shelf proves nothing yet"}
     if empty and _worth_a_gem(state, orders, goods):
         # A SCARCE SEASON IS NOT WORTH GRINDING. The refresh still works at a low-season port
         # — it just returns a quarter of the goods for the same gem, so the answer is another
