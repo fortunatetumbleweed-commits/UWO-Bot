@@ -151,6 +151,13 @@ def build_barter_graph(opp: Opportunity, plan, tail: Optional[MissionTail] = Non
     ]
     if tail.kind == "none":
         return [before] + gathers + chain    # ends at the village; nothing to sell
+    if tail.kind == "sail_only":
+        # GO THERE AND STOP. No sell node at all — the mission's product is the CARGO, in
+        # that port. Selling is not undoable, so "sail there" must not quietly mean "sail
+        # there and liquidate".
+        chain.append(SubTask("sail_to_sell", "sail_to_sell", tail.value,
+                             params={"sell_port": tail.value}, deps=("barter",)))
+        return [before] + gathers + chain
     if tail.kind == "route":
         chain.append(SubTask("sail_route", "sail_route", tail.sell_port or "",
                              params={"route": tail.value}, deps=("barter",)))

@@ -84,14 +84,53 @@ def compute_material_needs(recipe: BarterRecipe, rounds: int) -> dict:
     return {i.material: i.ratio * rounds for i in recipe.inputs}
 
 
-def material_sources_from_recipe(recipe: BarterRecipe, village: Optional[str] = None) -> dict:
+def material_sources_from_recipe(recipe: BarterRecipe, village: Optional[str] = None,
+                                 shared: Optional[Mapping[str, list]] = None) -> dict:
     """{material: [source ports]} for the materials THIS VILLAGE wants.
 
     Village-scoped because the same good takes different materials at different villages
     — sourcing from the union would send the fleet shopping for something the village
-    will not accept. Materials with no known source come back empty → read the pins."""
-    return {i.material: list(i.source_ports or [])
-            for i in recipe.inputs_for(village)}
+    will not accept.
+
+    THE SCOPING IS ABOUT *WHICH* MATERIALS, NOT WHERE TO BUY THEM. Where Gold Dust is sold
+    does not depend on which village wants it, so a material whose own entry carries no
+    ports falls back to what the KB knows from ANY recipe (`_kb_sources`).
+
+    Without that fallback the two halves of the system disagree about what "known" means and
+    deadlock. Live 2026-10-11, Caydanlik at Turk Village:
+
+        material_sources_from_recipe  ->  Gold Dust: []        (this recipe has no ports)
+        _learn_sources                ->  "every material already has source ports"
+                                          (the aggregate HAS nine for Gold Dust)
+
+    So the planner could not source it, the pin-reader saw no reason to look it up, and the
+    mission failed with "no known source port for ['Gold Dust']" while the bot knew
+    perfectly well that it sells at Port Royal, San Juan, Cape Town and six others.
+
+    `shared` is that fallback, passed IN rather than read here: this stays a pure lookup so
+    it can be tested without the KB on disk, and the task layer may not reach for `actions`
+    (brain/layers.py — `test_the_layering_is_enforced` catches it)."""
+    shared = {str(k).strip().lower(): v for k, v in (shared or {}).items()}
+    out = {}
+    for i in recipe.inputs_for(village):
+        ports = list(i.source_ports or []) or list(shared.get(i.material.strip().lower(), ()))
+        out[i.material] = ports
+    return out
+
+
+def shared_material_sources() -> dict:
+    """{material (lowercased): [ports]} known from ANY recipe in the KB.
+
+    Where a material is SOLD is a fact about the world, not about the village that wants it,
+    so a recipe that never recorded ports for Gold Dust can still be sourced from the one
+    that did."""
+    from memory.barter_kb import all_recipes
+    known = {}
+    for r in all_recipes():
+        for i in r.inputs:
+            if i.source_ports:
+                known[i.material.strip().lower()] = list(i.source_ports)
+    return known
 
 
 @dataclass
@@ -144,7 +183,7 @@ def plan_barter_task(recipe: BarterRecipe, village: str, sell_port: str,
                         f"(hold covers the rest)")
         needs = short
 
-    sources = material_sources_from_recipe(recipe, village)
+    sources = material_sources_from_recipe(recipe, village, shared_material_sources())
     # THE SEASON RANKS THE PORTS. A drained shelf still refreshes, at about a quarter the
     # yield, so coverage alone will happily route the fleet to one and grind it.
     from memory.market_kb import season_of, shelf_of

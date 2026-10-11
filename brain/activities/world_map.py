@@ -209,6 +209,7 @@ class WorldMapActivity:
                                    # keyboard that never accepts anything
         self._pending_query = None
         self._scrolls = 0
+        self._rewinds = 0
         # The remote check accumulates ACROSS TICKS — one screen read, one scroll, repeat.
         # It belongs to this goal, not to the activity: the registry reuses one instance, so
         # screens kept across goals would merge one village's list into another's.
@@ -247,6 +248,9 @@ class WorldMapActivity:
             self._free_taps = 0
             self._list_opened = False
             self._screens, self._base = [], {}
+            self._top_seen = False
+            self._rewind_prev = None
+            self._rewinds = 0
 
         # THE TAB BEFORE THE RAIL. The rail belongs to whichever tab is lit, so touching it
         # first is reading another list's rows.
@@ -710,6 +714,63 @@ class WorldMapActivity:
                                    "base": dict(self._base),
                                    "screens": len(self._screens)},
                                   detail=str(goal))
+
+        # THE LIST ITSELF SAYS WHEN IT IS FINISHED — ask it before counting scrolls.
+        #
+        # Live 2026-10-11 at Turk Village: the list reached its end after four scrolls and
+        # the panel was PIXEL-IDENTICAL for the next twelve frames, while this loop scrolled
+        # eight times and then reported "did not complete in 8 scrolls — PARTIAL". The read
+        # was finished; nothing asked.
+        #
+        # `actions.village_check` has carried the right test all along —
+        # `moved is False and at_end` — and measured on the stuck frame it returns
+        # at_end=True, moved=False. It would have stopped. This path simply never used it,
+        # which is the "one canonical implementation per concern" rule being broken: two
+        # scroll loops for one list, and the live one had the weaker test.
+        # THE LIST REMEMBERS WHERE IT WAS LEFT. Reopening the panel does not rewind it, so a
+        # read that starts at the bottom is at `at_end` on its first look and would declare
+        # itself finished having seen one screen. Live 2026-10-11: "the trade list reached
+        # its end after 1 scroll(s)" — one good read out of three, because the previous run
+        # had left the list at the bottom. `tools/village_scroll_report` already closes the
+        # map "to clear the remembered list position"; this asks the list instead.
+        #
+        # So the end only counts once the TOP has been seen. Until then, rewind.
+        # BOUNDED, AND NEVER A REASON NOT TO READ. Rewinding is an optimisation: starting
+        # at the top means the whole list gets seen. If the top cannot be established — an
+        # unreadable frame, a panel the detector cannot measure — the right answer is to read
+        # from wherever we are and report what was found, not to spend the entire budget
+        # rewinding and return nothing. A failed look is a reason to carry on, not to stop.
+        if self._rewinds < _MAX_REWINDS and not self._seen_list_top():
+            self._rewinds += 1
+            self._scroll_trade_list(up=True)
+            return ActivityResult(WORKING, {"did": f"rewound the trade list "
+                                                   f"({self._rewinds})"}, detail=str(goal))
+
+        # THE END OF THE LIST IS NOT THE END OF THE READ.
+        #
+        # Reaching the bottom stops the SCROLLING — it does not certify that the good we
+        # came for was read. `_read_is_complete` above is the only thing that may say
+        # FINISHED. An earlier version of this returned FINISHED here and
+        # `test_a_list_that_never_completes_is_reported_PARTIAL_not_complete` caught it:
+        # materials are invariant, so fewer than the KB knows means the read fell short, and
+        # certifying it is how a two-of-three recipe was planned from for five runs.
+        #
+        # What this DOES buy is an honest, immediate answer instead of eight more scrolls at
+        # a list that has stopped moving (Turk Village 2026-10-11: the panel was
+        # pixel-identical for twelve frames while the loop counted to its maximum).
+        if self._list_has_ended():
+            trades = self._merge_screens()
+            logger.info(f"[world_map] {goal.village}: the trade list reached its end after "
+                        f"{self._scrolls} scroll(s) — {len(trades)} trade(s) read")
+            self._write_back(goal, trades)
+            return ActivityResult(BLOCKED,
+                                  {"village": goal.village, "trades": trades,
+                                   "base": dict(self._base),
+                                   "screens": len(self._screens), "partial": True},
+                                  detail=f"the trade list ended after {self._scrolls} "
+                                         f"scroll(s) without completing {goal.good!r} "
+                                         f"— PARTIAL")
+
 
         if self._scrolls >= _MAX_LIST_SCROLLS:
             # A PARTIAL READ IS SAID SO, NEVER PASSED OFF AS COMPLETE. A recipe does not lose
@@ -1224,7 +1285,75 @@ class WorldMapActivity:
         from actions import ui
         ui.scroll(300, 700, -260, why="world map list — the search did not surface it")
 
-    def _scroll_trade_list(self) -> bool:
+    def _seen_list_top(self) -> bool:
+        """True once the trade list is known to be at its top.
+
+        ASK WHETHER THE REWIND MOVED ANYTHING, not whether the scrollbar says `at_top`.
+        Measured 2026-10-11 at Turk Village with the list already rewound: viewport
+        (367,980), thumb (394,644) — the thumb's top sits 27px below the viewport's, so
+        `at_top` is False at a list that cannot scroll up any further, and a gate waiting
+        for it rewinds for ever. Eight rewinds, pixel-identical panel, "could not rewind
+        the trade list to its top".
+
+        A scroll that changes nothing is the end of travel, whichever end it is — the same
+        signal `_list_has_ended` already trusts, and it needs no agreement between the
+        thumb's geometry and the viewport's. `at_top` is kept only as a fast path.
+
+        STICKY: the read scrolls away from the top immediately, so the question is "did this
+        read begin there", not "is it there now".
+        """
+        if getattr(self, "_top_seen", False):
+            return True
+        try:
+            from vision.list_position import bar_position, content_shift, scrollbar_thumb
+            from actions.village_check import _list_viewport, trade_list_elements
+            frame = self._frame()
+            prev, self._rewind_prev = getattr(self, "_rewind_prev", None), frame
+            viewport = _list_viewport(trade_list_elements(frame))
+            if viewport is not None:
+                at_top, _at_end = bar_position(scrollbar_thumb(frame, viewport), viewport)
+                if at_top:
+                    self._top_seen = True
+                    return True
+            if prev is None:
+                return False               # no baseline yet — rewind once to make one
+            dy, err, zero = content_shift(prev, frame)
+            if not bool(dy != 0 and err < 0.6 * zero):
+                self._top_seen = True      # the rewind moved nothing: this IS the top
+            return bool(self._top_seen)
+        except Exception as exc:           # noqa: BLE001 — a failed look, not a top
+            logger.debug(f"[world_map] could not tell whether the list is at its top: {exc}")
+            return False
+
+    def _list_has_ended(self) -> bool:
+        """True when the trade list cannot be scrolled any further.
+
+        TWO SIGNALS, because neither alone is safe. A screen that did not MOVE might be a
+        screen we failed to read; a scrollbar at the bottom might be a bar we misread. Both
+        together are the end of the list, and that is the same pair `village_check` uses.
+
+        Unreadable is NOT ended — a failed look is a reason to look again, never a reason to
+        claim the list finished (`a-fallback-fires-when-guessing-is-worst`).
+        """
+        try:
+            from vision.list_position import (bar_position, content_shift, scrollbar_thumb)
+            from actions.village_check import _list_viewport, trade_list_elements
+            frame = self._frame()
+            prev, self._prev_list_frame = getattr(self, "_prev_list_frame", None), frame
+            if prev is None:
+                return False                      # nothing to compare against yet
+            viewport = _list_viewport(trade_list_elements(frame))
+            if viewport is None:
+                return False
+            _at_top, at_end = bar_position(scrollbar_thumb(frame, viewport), viewport)
+            dy, err, zero = content_shift(prev, frame)
+            moved = bool(dy != 0 and err < 0.6 * zero)
+            return bool((not moved) and at_end)
+        except Exception as exc:                  # noqa: BLE001 — a failed look, not an end
+            logger.debug(f"[world_map] could not tell whether the list ended: {exc}")
+            return False
+
+    def _scroll_trade_list(self, up: bool = False) -> bool:
         """Scroll the VILLAGE PANEL's trade list. A DIFFERENT LIST, on the other side.
 
         Live 2026-08-30 at Hutu Village: this shared `_scroll_list` with the map's own list,
@@ -1253,7 +1382,10 @@ class WorldMapActivity:
                            "was not located — not guessing where to swipe")
             return False
         x1, y1, x2, y2 = bbox
-        ui.scroll((x1 + x2) // 2, (y1 + y2) // 2, -260, why="the village panel's trade list")
+        # `up` rewinds a list an earlier read left part-way down; the distance is the same
+        # either way, only the sign differs.
+        ui.scroll((x1 + x2) // 2, (y1 + y2) // 2, 260 if up else -260,
+                  why=f"the village panel's trade list ({'rewind' if up else 'advance'})")
         return True
 
     # ── the remote check's own readers, injectable like the rest ────────────
@@ -1405,6 +1537,9 @@ _MAX_SCROLLS = 20
 # The trade list's own bound. It is the BACKUP for a list that will not surface what we
 # came for, not a plan — the read stops when the good is complete or the list ends.
 _MAX_LIST_SCROLLS = 8
+# Enough to rewind a list left part-way down by an earlier read, and few enough that a list
+# whose top cannot be measured costs a few ticks rather than the whole read.
+_MAX_REWINDS = 4
 
 # WHICH GOAL EACH SCREEN ANSWERS FOR. The world map serves four errands and has eight
 # sub-screens, and a handler is written for ONE errand — but only two of them checked, so the

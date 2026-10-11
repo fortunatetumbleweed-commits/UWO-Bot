@@ -229,7 +229,12 @@ def _call_claude(
             (1200, int(thumb.height * ratio)), Image.LANCZOS,
         )
     buf = io.BytesIO()
-    thumb.save(buf, format="JPEG", quality=85)
+    # CONVERT, THEN ENCODE. Every ADB screencap is RGBA, and JPEG has no alpha channel, so
+    # this raised `cannot write mode RGBA as JPEG` on EVERY consult — not for some dialogs,
+    # for all of them. The whole learn-what-this-is path was dead, silently: the caller logs
+    # "obstruction consult skipped" and carries on. Live 2026-10-10 it fired twice in two
+    # seconds on the Trade Goods Info card holding a 1.29-billion-ducat sale.
+    thumb.convert("RGB").save(buf, format="JPEG", quality=85)
     img_b64 = base64.standard_b64encode(buf.getvalue()).decode()
 
     try:

@@ -237,6 +237,12 @@ class DialogModel:
     body_text:      Tuple[str, ...] = ()
     actions:        Tuple[DialogAction, ...] = ()
     anchors_fired:  Tuple[str, ...] = ()
+    # EVERY label inside the card, not only the ones that matched a known verb.
+    # `actions` is what the word list recognised; a dialog's real repertoire is wider —
+    # `Min`, `Max`, a `1/3,709` quantity field — and a prompt built from `actions` alone
+    # cannot describe what this card can do. Live 2026-10-10 that gap is what left 3,709
+    # Box of Nutmeg unsold: the model saw `Cancel` and nothing else.
+    contents:       Tuple[Tuple[str, Tuple[int, int, int, int]], ...] = ()
 
     def kind(self) -> DialogKind:
         """Classify by which fields are populated.
@@ -301,6 +307,85 @@ class DialogModel:
         except Exception as exc:                   # noqa: BLE001 — a reading, not a decision
             logger.debug(f"[dialog] structural kind unavailable: {exc}")
         return None
+
+    # ── Asking what to do about this card ────────────────────────────────────
+    #
+    # THE GOAL IS UNBLOCKING, NEVER DISMISSING (user, 2026-10-10: *"the goal of dialog should
+    # always be unblocking rather than dismissing. Dialog shows when the bot is trying to do
+    # a task, the goal is to finish the task"*). Dismissing is ONE way to unblock — right for
+    # a daily-news notice, wrong for a card holding a 1.29-billion-ducat staged sale.
+    #
+    # ONE TEMPLATE, NEVER TWEAKED PER DIALOG. The bot has been carrying a program per card,
+    # each written only after a run died on it. A notice answers `["OK"]`; the Trade Goods
+    # Info card answers `["Max", "Load"]`. Same question, same schema, different length of
+    # answer — which is what makes one template enough.
+    #
+    # Four slots vary; the idioms are a CONSTANT, and they are the only part a general model
+    # cannot infer from the picture.
+    #
+    # CONTAINED, NOT MAXIMAL. Filled in for the Trade Goods Info card this is ~3.3k chars and
+    # gets the right answer. The 26,441-char KB dump of 2026-10-06 returned
+    # `scene_type: harbor` for a screen it was looking straight at. Containment is not a cost
+    # saving, it is what makes the answer correct.
+
+    UI_IDIOMS = (
+        "  - A GOLD/YELLOW filled button is the commit. Grey/white ones are secondary or cancel.\n"
+        "  - An X in a corner dismisses without committing.\n"
+        "  - `Min` / `Max` / `-` / `+` around a field like `1/3,709` is a QUANTITY SETTER:\n"
+        "    the field shows <staged>/<available>, and `Max` stages everything available.\n"
+        "  - Tapping the field itself opens a numeric keypad.\n"
+        "  - Android Back is NOT available: it kills the game.\n"
+    )
+
+    ANSWER_SCHEMA = (
+        '{\n'
+        '  "says": "one or two sentences: what this dialog is telling the player",\n'
+        '  "controls": [{"name": "<exact label as listed>", "role": "what tapping it does"}],\n'
+        '  "to_achieve": ["<control name>", "..."],\n'
+        '  "costs": "what committing spends, or \'none\'",\n'
+        '  "confidence": "high | medium | low"\n'
+        '}'
+    )
+
+    def consult_prompt(self, where: str, goal: str) -> str:
+        """The standard question: given where I am and what I am doing, how do I proceed?
+
+        `where` is the screen in words ("the Sell sub-menu at the port of London") and `goal`
+        is the one-line intent. Both come from the caller, which is the only thing that knows
+        them — the model supplies the card.
+        """
+        title = (self.title_bar.text if self.title_bar and self.title_bar.text else "(untitled)")
+        body = "\n".join(f"    {line}" for line in self.body_text) or "    (no body text)"
+        listed = "\n".join(
+            f"  {lab!r} at ({b[0]},{b[1]})-({b[2]},{b[3]})" for lab, b in self.contents
+        ) or "  (nothing parsed inside the card)"
+        return (
+            'A bot is playing "Uncharted Waters Origin", an Age of Sail trading game. A dialog\n'
+            "is open and the bot has no rule for it. Tell it what the dialog does and which of\n"
+            "ITS OWN controls to use to CARRY ON WITH THE TASK — dismissing is only right when\n"
+            "nothing else moves the task forward.\n"
+            "\nWHERE THE BOT IS\n"
+            f"  {where}\n"
+            "\nWHAT IT IS TRYING TO DO\n"
+            f"  {goal}\n"
+            "\nTHIS GAME'S CONTROL IDIOMS (you cannot infer these from the picture)\n"
+            f"{self.UI_IDIOMS}"
+            f"\nTHE DIALOG — title: {title!r}\n"
+            "  body:\n"
+            f"{body}\n"
+            "  controls and text inside the card:\n"
+            f"{listed}\n"
+            "\nAn image of the dialog is attached.\n"
+            "\nReturn ONLY JSON:\n"
+            f"{self.ANSWER_SCHEMA}\n"
+            "\nRules:\n"
+            "- `to_achieve` is the ORDERED list of controls that accomplishes WHAT IT IS TRYING\n"
+            "  TO DO. It may be a single dismissal, or several steps.\n"
+            "- Use the EXACT labels listed above. Never give coordinates; the bot finds them.\n"
+            "- If a quantity must be set before committing, the setter comes FIRST.\n"
+            "- If the task cannot be advanced from this dialog, return an empty `to_achieve`\n"
+            "  and say why in `says`.\n"
+        )
 
     def dismiss_action(self) -> str:
         """Recommended action to clear this dialog when the goal is to continue.
@@ -520,6 +605,20 @@ def detect_dialog(
         and len(e.label.strip()) > 1
     )
 
+    # SCOPED TO THE CARD, NOT TO THE CLUSTER. `cluster` is an x-band around the detected
+    # action buttons — half-width 0.20*fw — used to FIND the card. It is the wrong scope for
+    # listing what the card holds: on the Trade Goods Info dialog the only recognised action
+    # was `Cancel` (cx 1091), so the band came out [611,1571] and `Max` at cx 1684 fell
+    # outside it. `Max` is the control the task needs, and a prompt that cannot name it
+    # cannot be answered. (Recognising `Load` as well would have moved the band to
+    # [722,1682] — still short by two pixels. The band is not the fix; the bbox is.)
+    contents = tuple(
+        (e.label.strip(), (int(e.x1), int(e.y1), int(e.x2), int(e.y2)))
+        for e in candidates
+        if (e.label or "").strip() and (e.label or "").strip().lower() != "icon"
+        and bbox[0] <= e.cx <= bbox[2] and bbox[1] <= e.cy <= bbox[3]
+    )
+
     return DialogModel(
         bbox=bbox,
         title_bar=title_bar,
@@ -527,6 +626,7 @@ def detect_dialog(
         body_text=body_text,
         actions=tuple(action_btns),
         anchors_fired=tuple(fired),
+        contents=contents,
     )
 
 

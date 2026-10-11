@@ -91,7 +91,27 @@ def _category_words() -> frozenset:
     })
 
 
-_CATEGORY_WORDS = _category_words()
+# SINGULAR AND PLURAL BOTH. The game writes `Dye` on the pill and the vocabulary carried
+# only `dyes`, so Azurite's category was kept as a FOURTH material of Caydanlik — and of
+# Mastic. Every other category in the list is already paired (ore/ores, fabric/fabrics,
+# metal/metals...); `dyes` was the one that was not, which is why this surfaced the first
+# time a recipe used a dye. Derive the pairs instead of hand-listing them, so the next
+# category the game words differently does not have to be found by losing a run.
+def _with_singulars(words):
+    out = set(words)
+    for w in words:
+        if w.endswith("ies"):
+            out.add(w[:-3] + "y")
+        elif w.endswith("es"):
+            out.add(w[:-2])
+        if w.endswith("s"):
+            out.add(w[:-1])
+        else:
+            out.add(w + "s")
+    return frozenset(out)
+
+
+_CATEGORY_WORDS = _with_singulars(_category_words())
 
 
 def _cy(e) -> int:
@@ -195,7 +215,14 @@ def _row_names(elements, qtys) -> list:
         lab = (e.label or "").strip()
         if e.x2 < left or "." in lab or re.fullmatch(r"[\d,]+", lab):
             continue
-        if e.y2 < top or e.y1 > bottom:
+        # BY THE CENTRE, NOT THE EDGE. An edge test keeps anything whose BOX merely reaches
+        # into the list, and the `Trade List` tab's box runs y333-420 against a list starting
+        # at y367 — so the tab survived, and because it sits at x1712, LEFT of the name
+        # column, it then became `name_left` itself and could never be judged indented.
+        # It was saved into the KB as a material of Mastic.
+        # Same shape as `a-box-bigger-than-its-thing`, applied to the viewport edge.
+        cy = (e.y1 + e.y2) / 2
+        if cy < top or cy > bottom:
             continue                     # panel chrome above the list, controls below it
         kept.append(e)
 
@@ -224,6 +251,17 @@ def _row_names(elements, qtys) -> list:
     # before escapes; what changes is that a word in the NAME column is a name, whatever it
     # says. `Livestock`, `Firearms`, `Medicine`, `Perfume` and `Ore` are all in that list and
     # all plausible material names — this was one collision of several waiting.
+    # PANEL CHROME IS NEVER A ROW, WHEREVER IT SITS — so it goes before `name_left` is
+    # computed, not after. `Trade List` is the tab above the list: at x1712 it is LEFT of
+    # the name column, so it became `name_left` ITSELF and could never be judged indented.
+    # It was saved into the KB as a material of Mastic.
+    #
+    # This is the distinction the merged vocabulary lost. A CATEGORY word is ambiguous —
+    # the game really does sell a material called `Textiles` — so it may only be dropped
+    # when the COLUMN says it is a pill. Chrome is never ambiguous.
+    kept = [e for e in kept
+            if (e.label or "").strip().lower() not in _PANEL_CHROME_WORDS]
+
     name_left = min((e.x1 for e in kept), default=None)
     out = []
     for e in kept:

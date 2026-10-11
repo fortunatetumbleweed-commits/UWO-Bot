@@ -101,6 +101,13 @@ carry on — which is the same trade-off already accepted for a re-rolled recipe
 Related village signals seen alongside them: a **Village Status** of "Storm" and a
 **Village Stock Change** of -3%. Those explain WHY stock is low; they are not gates either.
 
+Statuses seen so far: **Calm**, **Storm**, **Envoy**, **Rebellion** ("A border official has
+started a rebellion", Turk Village 2026-10-11). **EVERY ONE OF THEM IS A RATE MODIFIER, NOT A
+GATE** (user, 2026-10-11, of Rebellion: *"it is the same as other status, just affects barter
+rate"*). The tell is on the same panel: Daily Barter Progress still read `0/5`, so the village
+was offering its rounds — a gate would not. Do not treat a new and alarming status word as a
+reason to turn back; expect less per round and carry on.
+
 ## Barter is a QUANTITY, not a fixed-size round
 
 The village barter panel's right side carries a quantity selector, not a progress bar

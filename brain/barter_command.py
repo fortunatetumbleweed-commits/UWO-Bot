@@ -36,6 +36,7 @@ _COMMAND_RE = re.compile(
     r"(?:\s*,?\s*(?:then|and)\s+(?:"
     r"take\s+the\s+route\s+(?P<route>.+?)"
     r"|sail(?:\s+(?:back\s+)?to)\s+(?P<port>.+?)"
+    r"(?P<nosell>\s*(?:,?\s*(?:but|and)\s+)?(?:do\s+not|don't|without)\s+sell(?:ing)?(?:\s+it)?)?"
     r"))?\s*[.!]?\s*$",
     re.IGNORECASE,
 )
@@ -45,12 +46,17 @@ _COMMAND_RE = re.compile(
 class BarterCommand:
     good: str
     village: str
-    tail_kind: str = "none"                 # 'route' | 'sail' | 'none'
+    tail_kind: str = "none"       # 'route' | 'sail' | 'sail_only' | 'none'
+    #                               'sail_only' = go there and STOP. The hold is the point:
+    #                               a mission can exist to MOVE goods, not to turn them into
+    #                               ducats, and selling at the wrong port is not undoable.
     tail_value: Optional[str] = None
 
     def describe(self) -> str:
         tail = {"route": f", then take the route {self.tail_value}",
-                "sail": f", and sail to {self.tail_value}"}.get(self.tail_kind, "")
+                "sail": f", and sail to {self.tail_value}",
+                "sail_only": f", and sail to {self.tail_value} without selling",
+                }.get(self.tail_kind, "")
         return f"barter {self.good} at {self.village}{tail}"
 
 
@@ -69,7 +75,10 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
     if m.group("route"):
         return BarterCommand(good, village, "route", _clean(m.group("route")))
     if m.group("port"):
-        return BarterCommand(good, village, "sail", _clean(m.group("port")))
+        # "...and sail to Port Said but do not sell it" — the qualifier is what separates a
+        # DELIVERY from a sale, and the two are not recoverable from each other.
+        kind = "sail_only" if m.group("nosell") else "sail"
+        return BarterCommand(good, village, kind, _clean(m.group("port")))
     return BarterCommand(good, village)
 
 
@@ -872,6 +881,10 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
                       village=cmd.village, rounds=plan.rounds, recipe=recipe)
     if cmd.tail_kind == "route":
         tail = MissionTail(kind="route", value=cmd.tail_value, sell_port=None)
+    elif cmd.tail_kind == "sail_only":
+        tail = MissionTail(kind="sail_only", value=cmd.tail_value, sell_port=None)
+        logger.info(f"[barter_command] sailing to {cmd.tail_value!r} and STOPPING — "
+                    "the goods stay in the hold, as asked")
     elif cmd.tail_kind == "sail":
         tail = MissionTail(kind="sail", value=sell_port, sell_port=sell_port)
     else:

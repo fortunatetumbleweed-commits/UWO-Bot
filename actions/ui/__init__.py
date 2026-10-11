@@ -160,12 +160,33 @@ def tap_at(x: int, y: int, *, why: str, dwell: str = "panel", frame=None) -> boo
     return True
 
 
-def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll") -> None:
+# A DRAG, NOT A FLING. `swipe` defaults to 300ms, which Android reads as a fling: the list
+# keeps moving after the finger lifts and travels further than asked, by an amount nobody
+# controls. Measured on the village trade list 2026-10-11, asking for 260px every time:
+#
+#     requested 260  ->  actual 310, 310, 193, 188
+#
+# so consecutive screens overlapped by an unpredictable amount and a row could be clipped at
+# the bottom edge of one screen and already past the top of the next. The same list read four
+# times gave 3, 2, 1 and 2 goods. A row that is never fully visible is never parsed, and the
+# recipe that results is short a material without anything reporting a failure.
+#
+# 700ms is slow enough that the gesture ends where it is put. It also reads as more human
+# than a flick, which the anti-cheat rules in CLAUDE.md care about.
+_SCROLL_MS = 700
+
+
+def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll",
+           duration_ms: int = _SCROLL_MS) -> None:
     """Scroll a list by `dy` px (negative = content moves up). Jittered swipe AND
-    jittered dwell — this is the loop that tripped the anti-cheat when it was neither."""
+    jittered dwell — this is the loop that tripped the anti-cheat when it was neither.
+
+    The swipe is a DRAG: a short swipe flings, and a fling overshoots by an unpredictable
+    amount, which is how rows get skipped between screens.
+    """
     from actions.adb_actions import swipe
     logger.info(f"[ui] scroll ({x},{y}) dy={dy} — {why}")
-    swipe(x, y, x, y + dy)
+    swipe(x, y, x, y + dy, duration_ms)
     settle(dwell)
 
 
