@@ -211,3 +211,27 @@ class TheTailIsPartOfTheTask(unittest.TestCase):
 
     def test_no_tail_ends_after_the_barter(self):
         self.assertEqual(self._run("none"), ["barter"])
+
+    def test_a_sail_only_tail_sails_and_does_NOT_sell(self):
+        """`barter Caydanlik at Turk Village, and sail to Port Said but do not sell it`.
+
+        Live 2026-10-11 the resume path dropped this tail exactly as 2026-08-23 dropped the
+        route: the gate above read `tail_kind in ("route", "sail")` and `sail_only` — added
+        later, for "do not sell it" — was not in it. The barter finished at Turk Village with
+        ~3,700 Caydanlik aboard, the mission reported OK, and the fleet never left for Port
+        Said. Same trap, same function, one enumeration that was not re-read when the datum
+        grew a third value.
+
+        The sale is the half that must NOT happen: selling here would do the one thing the
+        command ruled out, and the loaded hold is the deliverable."""
+        self.assertEqual(self._run("sail_only", "Port Said"), ["barter", "sail_to_sell"])
+
+    def test_every_tail_kind_the_parser_can_produce_is_handled(self):
+        """The gate is an ENUMERATION over a field documented as
+        `'route' | 'sail' | 'sail_only' | 'none'`. Every one of them must at least reach the
+        barter — a kind that falls through the gate silently does nothing, which is how
+        `sail_only` came to be dropped."""
+        for kind, value in (("route", "jakarta to london"), ("sail", "London"),
+                            ("sail_only", "Port Said"), ("none", None)):
+            with self.subTest(kind=kind):
+                self.assertIn("barter", self._run(kind, value))

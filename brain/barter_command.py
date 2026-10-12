@@ -229,7 +229,7 @@ def _resume_tail(cmd, prog: dict) -> dict:
         leg = ex["sail_route"](SubTask(id="sail_route", kind="sail_route",
                                        location=cmd.tail_value or "",
                                        params={"route": cmd.tail_value}))
-    elif cmd.tail_kind == "sail":
+    elif cmd.tail_kind in ("sail", "sail_only"):
         leg = ex["sail_to_sell"](SubTask(id="sail_to_sell", kind="sail_to_sell",
                                          location=cmd.tail_value or "",
                                          params={"sell_port": cmd.tail_value}))
@@ -238,6 +238,15 @@ def _resume_tail(cmd, prog: dict) -> dict:
     if not leg.get("ok"):
         return {"ok": False, "step": "tail", "command": cmd,
                 "reason": leg.get("reason", "could not run the tail leg")}
+
+    # `sail_only` IS THE WHOLE TAIL. "sail to Port Said but do not sell it" asks for the
+    # voyage and nothing after it, so selling here would do the one thing the command ruled
+    # out — and the hold is the deliverable.
+    if cmd.tail_kind == "sail_only":
+        mission_progress.finish()
+        return {"ok": True, "step": "mission", "command": cmd,
+                "reason": f"sailed to {cmd.tail_value or 'the destination'} — the goods "
+                          "stay in the hold, as asked"}
 
     res = ex["sell"](SubTask(id="sell", kind="sell", location=cmd.tail_value or "",
                              params={"sell_port": cmd.tail_value, "good": cmd.good}))
@@ -443,7 +452,7 @@ def _resume_at_village(cmd, prog: dict, position: dict = None) -> dict:
     # is one job, and the barter node has just advanced the phase to `sailing_route`.
     # Finishing here would drop the route and the sale on the floor — live 2026-08-23 the
     # resume path did exactly that.
-    if cmd.tail_kind in ("route", "sail"):
+    if cmd.tail_kind in ("route", "sail", "sail_only"):
         logger.info(f"[barter_command] bartered — now the tail: {cmd.tail_kind} "
                     f"{cmd.tail_value!r}")
         tail = _resume_tail(cmd, prog)
