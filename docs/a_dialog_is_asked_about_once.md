@@ -3,20 +3,41 @@
 **Status: PROPOSED (2026-10-10).** Written the night a dialog with 3,709 Box of Nutmeg in it
 — about 1.29 billion ducats — went unanswered one tap from the sale.
 
-**UPDATE 2026-10-11.** It happened a third time, at Lisboa, with 2,188 Birch Tree at 14,625
-each — and the cause was not the one this note proposes to fix. The card WAS identified and
-a handler for it existed; `MarketActivity.on_dialog` simply did not list `SellHold` among the
-goals that own `TRADE_GOODS_INFO`. That membership had been corrected once per goal, each
-time after a live leg died on it: `Hold` at Jakarta (2026-09-08), `FreeHold` at Bordeaux
-(2026-09-09), and `SellHold` here. It is now `self.GOALS` — every goal this activity serves
-stages by tapping a tile, and any such tap can raise the card.
+**UPDATE 2026-10-11 — THIS DIAGNOSIS WAS WRONG ABOUT THE CAUSE, AND THE SAME FAILURE
+RECURRED AT LISBOA** with 2,188 Birch Tree at 14,625 each. Same card, same goal, same
+message. The cause is not among the three listed below.
 
-So the cheap half of the problem was an ENUMERATION, not understanding, and the two
-regression tests written after the first two instances asserted on SOURCE TEXT (`"FreeHold"
-in src`) and so passed through the very failure they were written for. Both now drive
-`on_dialog` with every goal. What remains genuinely open is the case this note is about: a
-card NOBODY has a handler for. See also the still-unchecked `Put In Bulk` on the sell page,
-which is what raises this card at all — the buy side ticks the box, the sell side does not.
+**The market was never ASKED.** The dispatcher offers a dialog to the activity FIRST, via
+`MarketActivity.on_dialog`, whose `_mine` table says which goals own which card. It read
+`TRADE_GOODS_INFO: (TrimHold, Hold, FreeHold)` — and the mission's sale runs under
+`SellHold` (`barter_mission_live.py`, `run_goal(SellHold(tuple(keep)))`). So `on_dialog`
+returned None, and only THEN did `game_rules` see a lone `Cancel` and refuse. Every
+observation in §1 is downstream of that. `_on_goods_info`, the context-table handler, was
+missing `SellHold` too, so even being asked would not have been enough.
+
+`FreeHold` was added to `_mine` on 2026-09-09, a month before the Box of Nutmeg night — so
+that failure was already inside this window, and the fix below would have prevented it.
+
+What this means for the three findings:
+
+  1. **the model saw only `Cancel`** — REAL, and worth the fix it names, but SECONDARY: it
+     is only reached once the market has disowned a card it raised itself.
+  2. **"knowing the button is not enough"** — MOOT FOR THIS CARD. `market_buy.on_goods_info`
+     IS the Max-then-Load sequence, and it already existed. It was unreachable, not absent.
+  3. **the consult was dead (RGBA→JPEG)** — real, and since fixed.
+
+Both enumerations now carry every goal; `_mine` names the RULE (`self.GOALS`) rather than
+members, because every goal here stages by tapping a tile. And the two regression tests
+written after the earlier instances asserted on SOURCE TEXT (`"FreeHold" in src`), so they
+passed through the very failures they were written for; both now drive `on_dialog` with
+every goal.
+
+**THE PROPOSAL BELOW IS NOT JUSTIFIED BY THIS INCIDENT.** It may still be right for the case
+it describes — a card nobody has a handler for — but that was never this card. Read §1-§3 as
+observations about the fallback path, not as the diagnosis.
+
+See also the still-unchecked `Put In Bulk` on the sell page, which is what raises this card
+at all: the buy side ticks the box, the sell side does not.
 
 ## The failure
 
