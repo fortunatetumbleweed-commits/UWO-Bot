@@ -176,8 +176,32 @@ def _modal_bbox(frame: Image.Image, elements: Optional[Sequence]):
         band = a[lo:hi, col_span]
         return bool(band.size) and float(band.mean()) >= _DIALOG_DIM_MIN
 
-    rows = _longest_run(bright.sum(1), w * _PROFILE_FRAC, _PROFILE_GAP,
-                        bridge=_is_dimmed_dialog)
+    def _rows_are_centred(r) -> bool:
+        return r is not None and abs((r[0] + r[1]) / 2 - h / 2) <= h * _CENTRED_TOL
+
+    # MEASURE CONSERVATIVELY FIRST, AND BRIDGE ONLY WHEN THE PLAIN ANSWER IS PROVABLY NOT A
+    # CARD. The bridge cannot be asked unconditionally, because `_is_dimmed_dialog` tests
+    # BRIGHTNESS and the scrim's brightness depends on what lies under it: a scrimmed world
+    # MAP reads 56.7 — above `_DIALOG_DIM_MIN` — where the scrimmed dark panel the threshold
+    # was calibrated against read 27.9.
+    #
+    # Live 2026-10-11, departing for Turk Village. The notice's rows end at y~919; 80px of
+    # scrimmed map below it bridged straight into the gold `Move to Village` banner at
+    # y~1000, which sits inside the dialog's own columns. The run reached 1074, the box came
+    # out 112px off centre against a 54px tolerance, and `_modal_bbox` returned None — so
+    # every point was refused, the notice's own OK at (1308,824) included, and the mission
+    # failed to set a course with all three materials aboard.
+    #
+    # Nothing about SIZE separates the two: the invest dialog's greyed row is 171px, more
+    # than twice this false gap. What separates them is that a disabled row leaves the card
+    # CENTRED and this banner does not — the layout rule the centring test below already
+    # relies on, asked here while there is still a choice to make rather than only as a veto.
+    rows = _longest_run(bright.sum(1), w * _PROFILE_FRAC, _PROFILE_GAP)
+    if not _rows_are_centred(rows):
+        bridged = _longest_run(bright.sum(1), w * _PROFILE_FRAC, _PROFILE_GAP,
+                               bridge=_is_dimmed_dialog)
+        if _rows_are_centred(bridged):
+            rows = bridged
     if rows is None:
         return None, None
     bbox = (cols[0], rows[0], cols[1], rows[1])
