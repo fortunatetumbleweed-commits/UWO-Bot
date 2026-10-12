@@ -861,11 +861,23 @@ class MarketActivity:
     def _on_goods_info(self, goal: Any, port: str) -> ActivityResult:
         """The Trade Goods Info card — the trim opens one deliberately, the buy meets one by
         accident when `Put In Bulk` is off, and both have to answer it."""
-        if isinstance(goal, (Hold, FreeHold)):
-            # MAX, THEN LOAD — the same two taps for both, because neither named a figure.
-            # A buy takes the whole shelf; a clear-out sells the whole holding (user,
-            # 2026-09-09: "if nothing is specified, it should assume sell all (Max)"). Only
-            # the trim types an exact number, and only the trim gets the keypad.
+        if isinstance(goal, (Hold, FreeHold, SellHold)):
+            # MAX, THEN LOAD — the same two taps for all three, because none named a figure.
+            # A buy takes the whole shelf; a clear-out and a profit-sale each sell the whole
+            # holding of the good they chose (user, 2026-09-09: "if nothing is specified, it
+            # should assume sell all (Max)"). Only the trim types an exact number, and only
+            # the trim gets the keypad.
+            #
+            # `SellHold` WAS MISSING HERE and the omission cost the Svear run its sale. Live
+            # 2026-10-11 at Lisboa, 2,188 Birch Tree aboard at 14,625 each: the tile tap
+            # opened this card with `Put In Bulk` off, the goal was `SellHold`, the isinstance
+            # fell through to UNRECOGNISED, and the leg died with the exact message this
+            # handler's own docstring records from Jakarta on 2026-09-08 — "a confirmation
+            # dialog nobody will answer". The options read as ['Cancel'] alone, so
+            # `game_rules` rightly refused to press it.
+            #
+            # Same trap as the `sail_only` tail: a member added to a family later, and an
+            # enumeration over that family not re-read. `GOALS` already lists all four.
             from brain.activities.market_buy import on_goods_info
             out = on_goods_info(self._state, goal, frame=self._frame(),
                                 tap_fn=self._tap_fn(), omni_fn=self._omni_fn())

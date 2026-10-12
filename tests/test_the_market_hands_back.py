@@ -45,12 +45,54 @@ class AnUnrecognisedScreenGoesBackToTheDispatcher(unittest.TestCase):
         # the Replenish card is OURS to finish. It used to be answered inside `refresh_market`
         # — captured, OCR'd and tapped there — which is why the context sat classified and
         # unhandled while the market looked as though it did not drive it.
-        for where in (ctx.QUANTITY_DIALOG, ctx.TRADE_GOODS_INFO,
-                      ctx.OVERFLOW_PROMPT, ctx.DISCARD_NOTICE):
+        # TRADE_GOODS_INFO LEFT THIS LIST on 2026-10-11, for the same reason RESTOCK_PROMPT
+        # did: the selling tick is what OPENS that card, so it is ours to finish. It was
+        # listed here as "buying's card", and that was true only of the buy side's copy.
+        for where in (ctx.QUANTITY_DIALOG, ctx.OVERFLOW_PROMPT, ctx.DISCARD_NOTICE):
             act, taps = _act(where)
             res = act.work(GOAL, _state())
             self.assertEqual(res.status, UNRECOGNISED, where)
             self.assertEqual(taps, [], f"{where}: handed back, and nothing tapped")
+
+
+class TheGoodsCardBelongsToWhoeverOpenedIt(unittest.TestCase):
+    """A card the selling tick raised is not "buying's card".
+
+    Live 2026-10-11 at Lisboa, ending the Svear run with 2,188 Birch Tree aboard at 14,625
+    each. `Put In Bulk` was off, so the tile tap opened the per-item card:
+
+        Trade Goods Info | Birch Tree | 1/2,188 | [Min] [Max] [Cancel] [Load]
+
+        market does not own this confirmation dialog
+        no rule and no positive option among ['Cancel'] — leaving it alone
+        sail_to_sell: a confirmation dialog nobody will answer
+
+    Which is, word for word, the failure `market_buy.on_goods_info`'s own docstring records
+    from Jakarta on 2026-09-08 — fixed there for `Hold` and `FreeHold`, while `SellHold`,
+    the goal the mission's own sale runs under, was not added to the isinstance beside them.
+    `MarketActivity.GOALS` had listed all four the whole time.
+
+    Note the card needs BOTH taps and not just the positive one: `Load` pressed at `1/2,188`
+    sells a single unit. Max first, then Load — which is what the shared handler does."""
+
+    def _goods_card(self, goal):
+        taps = []
+        act, taps = _act(ctx.TRADE_GOODS_INFO, taps=taps)
+        with mock.patch("actions.sail_actions._find_button", return_value=(1700, 790)):
+            res = act.work(goal, _state())
+        return res, taps
+
+    def test_a_sell_goal_answers_its_own_goods_card(self):
+        res, taps = self._goods_card(SellHold(exclude=("Water", "Food")))
+        self.assertNotEqual(res.status, UNRECOGNISED,
+                            "SellHold opened this card; handing it back strands the sale")
+        self.assertTrue(taps, "nothing was tapped — the card stays up and the leg dies")
+
+    def test_a_buy_goal_still_answers_it(self):
+        from brain.activities.market import Hold
+        res, taps = self._goods_card(Hold(orders={"Iron": 100}))
+        self.assertNotEqual(res.status, UNRECOGNISED)
+        self.assertTrue(taps)
 
 
 class TheWrongGridIsSwitched_NotHandedBack(unittest.TestCase):

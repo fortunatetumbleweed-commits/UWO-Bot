@@ -103,11 +103,21 @@ class TheClearOutOwnsTheCardItOpens(unittest.TestCase):
                       "a card the clear-out's own tap raised must not be disowned")
 
     def test_it_answers_with_max_then_load(self):
-        """Nothing was specified, so the whole holding is the figure (user, 2026-09-09)."""
+        """Nothing was specified, so the whole holding is the figure (user, 2026-09-09).
+
+        EVERY goal that names no figure belongs in that branch, which is the property worth
+        pinning — the old assertion matched the literal string `(Hold, FreeHold)` and so
+        would have passed happily while `SellHold`, added to the family later, fell through
+        to UNRECOGNISED. It did exactly that at Lisboa on 2026-10-11 and cost the Svear run
+        its sale. Only `TrimHold` names a number, and only `TrimHold` gets the keypad."""
         import inspect
         from brain.activities.market import MarketActivity
         src = inspect.getsource(MarketActivity._on_goods_info)
-        self.assertIn("(Hold, FreeHold)", src)
+        tup = src.split("isinstance(goal, (")[1].split(")")[0]
+        for goal in ("Hold", "FreeHold", "SellHold"):
+            self.assertIn(goal, tup,
+                          f"{goal} names no quantity, so Max-then-Load is its answer too")
+        self.assertNotIn("TrimHold", tup, "the trim types an exact number instead")
 
 
 if __name__ == "__main__":
