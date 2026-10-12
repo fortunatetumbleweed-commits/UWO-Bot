@@ -240,7 +240,17 @@ class MarketActivity:
         # only `Cancel` on it — "a confirmation dialog nobody will answer". The trim leg
         # died, 3,465 Birch Tree stayed aboard, and the gather that followed ran into a
         # full hold.
-        _mine = {_ctx.TRADE_GOODS_INFO: (TrimHold, Hold, FreeHold),  # buy and clear meet it too
+        # EVERY GOAL HERE STAGES BY TAPPING A TILE, so every one of them can raise the goods
+        # card — the trim deliberately, the rest by accident when `Put In Bulk` is off. This
+        # line has now been patched THREE TIMES, once per goal, each after a live leg died on
+        # it: Jakarta 2026-09-08 added `Hold`, Bordeaux 2026-09-09 added `FreeHold`, and
+        # Lisboa 2026-10-11 would have added `SellHold` — 2,188 Birch Tree at 14,625 each,
+        # stranded by a card the sale's own tap had raised.
+        #
+        # So name the RULE instead of the members. `GOALS` is the set this activity serves;
+        # a goal that cannot tap a tile cannot get here at all, and the next one added is
+        # covered the day it is added rather than the day it fails.
+        _mine = {_ctx.TRADE_GOODS_INFO: self.GOALS,
                  _ctx.QUANTITY_DIALOG:  (TrimHold,)}         # only the trim types a figure
         if where in _mine and not isinstance(goal, _mine[where]):
             # THE TRIM'S TWO CARDS — and the BUY meets the first one too. The trim opens a

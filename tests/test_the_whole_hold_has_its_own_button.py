@@ -95,12 +95,32 @@ class StagingIsOneTileAtATime(unittest.TestCase):
 
 class TheClearOutOwnsTheCardItOpens(unittest.TestCase):
 
-    def test_freehold_is_among_the_goals_that_answer_the_goods_card(self):
-        import inspect
-        from brain.activities.market import MarketActivity
-        src = inspect.getsource(MarketActivity.on_dialog)
-        self.assertIn("FreeHold", src.split("_mine = {")[1].split("}")[0],
-                      "a card the clear-out's own tap raised must not be disowned")
+    def test_every_goal_answers_the_goods_card_its_own_tap_raised(self):
+        """Driven through `on_dialog`, because that is the path the DISPATCHER takes — it
+        offers a dialog before it classifies a context, so a handler table alone never runs.
+
+        Asked of every goal rather than of one name in the source. That line was patched
+        three times, once per goal, each after a live leg died on it: Jakarta 2026-09-08
+        (`Hold`), Bordeaux 2026-09-09 (`FreeHold`), Lisboa 2026-10-11 (`SellHold` — 2,188
+        Birch Tree at 14,625 each, stranded by a card the sale's own tap had raised). The
+        old assertion matched the literal string "FreeHold" and so passed through two of
+        those three failures."""
+        import types
+        import brain.market_context as _ctx
+        from brain.activities.market import (FreeHold, Hold, MarketActivity, SellHold,
+                                             TrimHold)
+        for goal in (Hold(orders={"Iron": 10}), FreeHold(), SellHold(),
+                     TrimHold(keep_qty={"Iron": 10})):
+            with self.subTest(goal=type(goal).__name__):
+                act = MarketActivity(context_fn=lambda f: _ctx.TRADE_GOODS_INFO,
+                                     capture_fn=lambda: object(),
+                                     tap_fn=lambda x, y: None,
+                                     omni_fn=lambda f: [])
+                with mock.patch("actions.sail_actions._find_button",
+                                return_value=(1700, 790)):
+                    res = act.on_dialog(types.SimpleNamespace(kind="trade_goods_info"), goal)
+                self.assertIsNotNone(
+                    res, "the market disowned a goods card its own tap raised")
 
     def test_it_answers_with_max_then_load(self):
         """Nothing was specified, so the whole holding is the figure (user, 2026-09-09).
