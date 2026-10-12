@@ -108,6 +108,23 @@ rate"*). The tell is on the same panel: Daily Barter Progress still read `0/5`, 
 was offering its rounds — a gate would not. Do not treat a new and alarming status word as a
 reason to turn back; expect less per round and carry on.
 
+**Recession** ("Trades have slowed down", Turk Village 2026-10-11) is the first status whose
+effects were read off the panel in full, and they confirm the rule above — every line is a
+RATE, and none of them is a gate:
+
+| Village Status Effect Details      |        |
+|------------------------------------|--------|
+| Target Trade Goods Gain Amount     | -25%   |
+| Village Amity gain                 | -25%   |
+| Village Stock Change               | +4%    |
+| Additional Village Stock Change    | -1% (Liquor, Luxuries, Metal) |
+| Additional Negotiation Success Rate| -10%   |
+
+The barter ran to completion under it: Çaydanlik paid **644** per round at Neutral and **741**
+after amity reached Friendly mid-session, against 126 each of Gold Dust, Tin Ore and Azurite.
+So a status costs a fraction of the yield, and AMITY moves the same number by more than the
+status does — which is the thing worth optimising. See `amity-drives-rounds-and-ratio`.
+
 ## Barter is a QUANTITY, not a fixed-size round
 
 The village barter panel's right side carries a quantity selector, not a progress bar
