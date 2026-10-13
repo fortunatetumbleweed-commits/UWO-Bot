@@ -1,7 +1,7 @@
 # The prompt is the signature — one dialog, learned once, by what it DOES
 
-**Status: PROPOSED (2026-10-12).** Written after the same card failed four times in five
-weeks, the fourth time with 2,188 Birch Tree at 14,625 each one tap from the sale.
+**Status: PROPOSED (2026-10-12).** Written after the same card failed SIX times in five
+weeks, the last with 2,188 Birch Tree at 14,625 each one tap from the sale.
 
 Supersedes the diagnosis in `a_dialog_is_asked_about_once.md` (corrected in place) and is the
 mechanism `dialogs_understood_not_matched.md` proposed without specifying.
@@ -13,14 +13,24 @@ recognize them, so there is no need to write separately for each different dialo
 ## 1. What actually goes wrong
 
 The Trade Goods Info card — the per-item quantity card a tile tap raises when `Put In Bulk`
-is off — has broken a live leg four times:
+is off — has broken a live leg SIX times. Every frame is collected and verified in
+`data/sessions/goods_card_failures/`:
 
-    Jakarta   2026-09-08   Ebony, buy      `Hold` not in the owner list
-    Bordeaux  2026-09-09   Iron, trim      `FreeHold` not in the owner list
-    London    2026-10-10   Box of Nutmeg   `SellHold` not in the owner list  (~1.29bn ducats)
-    Lisboa    2026-10-11   Birch Tree      `SellHold` not in the owner list  (~32m ducats)
+    Jakarta   2026-09-08  buy   Ebony          1/158    `Hold` not in the owner list
+    Tripoli   2026-09-09  sell  Matchlock Gun  1/528
+    Bordeaux  2026-09-09  trim  Iron           1/253    `FreeHold` not in the owner list
+    London    2026-10-10  sell  Box of Nutmeg  1/3,709  ~1.29bn ducats, one tap away
+    Seville   2026-10-11  sell  Iron           1/1,068
+    Lisboa    2026-10-11  sell  Birch Tree     1/2,188  ~32m ducats
 
-Each was repaired by adding one name to a tuple. The fourth is now fixed by naming the rule
+Six goods, six quantities, six prices, six ports — and the card is structurally identical in
+all six. The staged figure reads `1` in every one, which is what makes the gold `Load`
+dangerous rather than merely useless: pressed as-is it transacts ONE UNIT.
+
+The count matters. Each occurrence was repaired by adding one name to a tuple, and two of
+the six (Tripoli, Seville) were never diagnosed at all — they failed a non-fatal leg, were
+logged, and nobody looked. A defect that costs a whole run gets a fix; the same defect
+costing a leg gets a log line. Counting them is what turns six incidents into one problem. The fourth is now fixed by naming the rule
 (`self.GOALS`) instead, so that particular bleed has stopped — but a per-dialog, per-goal
 membership table is the thing this note exists to remove, not to maintain.
 
