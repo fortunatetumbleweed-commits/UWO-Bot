@@ -141,6 +141,16 @@ launcher.
   - Full note, with the precondition mirror and what it supersedes:
     `docs/an_action_declares_what_it_promises.md`.
 
+**Terminology — a STEP is not a TICK** (user, 2026-12-08). The two loops have opposite costs
+(`docs/navigation_is_not_a_business_run.md`), so they get different words:
+  - **tick** — one cycle of MANUAL NAVIGATION / shoreline exploration at sea
+    (`AiNavPipeline.tick()`): mini-map, heading, steering; under 3s, no `perceive()`, no
+    OmniParser.
+  - **step** — one cycle of CHROMED-SCREEN handling, i.e. the business run
+    (`Dispatcher.step()`): perceive, route, ONE action, check its promise; ~8s.
+Older text in this file and in `docs/` still says "tick" for a business-run step; read it as
+"step", and use the right word in anything new.
+
 
 ## Project Overview
 A Python bot that plays **Uncharted Waters Origin (UWO)** autonomously
@@ -743,6 +753,22 @@ Detail:
   pattern rather than inventing one.  **Structure first, ask only where structure has no
   answer**, never on the tick path, and never as a licence to tap.  **CHEAP FIX MEANWHILE**:
   `kind()` should consult `is_overflow_card` / `is_discard_notice` before its word list.
+- **★ Learn mode — use cases learned from captures, run from data (PROPOSED, 2026-12-08)** →
+  `docs/learn_mode.md`.  The UI components exist but nothing assembles them into a SCREEN: no
+  element has a role, nothing records containment, so three readers hold three boxes for "the
+  title".  Claude on frames 21-25 (Calais market) produced the missing model — roles, their
+  arrangement, the one feature that separates siblings — and showed the `sub_menu` match on
+  the Sell page was the unlit `Purchase` MENU ITEM inside `SUB_MENU_TITLE`.  Proposal: the user
+  plays a use case while a touch recorder saves (before, touch, after); Claude labels it into
+  screens / transitions / a goal condition; ONE runner follows that MAP (never a recording —
+  `capture_flow.py`'s `flow.json` sequences were that mistake); local models graduate per
+  role once they match Claude on a reviewed gold set, asking Claude only when structural
+  checks say UNSURE.  Each use case has a **before/after SUCCESS CRITERION**: Claude's way is
+  followed first, the local way is tried at the disagreeing steps if it fails, and **the world
+  decides which model was right** — but never past something irreversible that was paid for.
+  Investment first; market buy proves the runner is generic.  **Decided (user, 2026-12-08)**:
+  capture by touch recorder; `run_invest.py` stays as the baseline; runner as a
+  `UseCaseActivity` in the dispatcher, routed by goal, so the existing activities are untouched.
 - **★ NAVIGATION IS NOT A BUSINESS RUN (RULE, 2026-09-12)** →
   `docs/navigation_is_not_a_business_run.md`.  Two loops drive this bot and they have OPPOSITE
   costs.  A business run meets anything — port, market, dialog, notice — and must perceive what
