@@ -446,6 +446,23 @@ def active_submenu(frame=None) -> Optional[str]:
 _TITLE_LIT_P99 = 192.0
 
 
+# A CARD DRAWN OVER THE TITLE'S BOX IS NOT THE TITLE (2026-12-09). The title's box comes from
+# OmniParser and is wider than its glyphs — at display rotation 90 it ran x 2-452 on the
+# Purchase screen, and a Confirm Purchase card starts at x 401. The card is lit parchment, so
+# its strip inside the box saturated p99 and the screen read as NOT dimmed; `detect_dialog`
+# then discarded the card, and the market waited on a dialog it could not see. At rotation
+# 270 the same box ended at 409 and the card was answered 191 times. So: measure the title
+# only where no card is drawn.
+def _cards(frame) -> list:
+    """The boxes of every card under a brown title bar, frontmost first. [] when none."""
+    try:
+        from vision.region_detectors.dialog import card_from_bar, find_title_bars
+        return [c for c in (card_from_bar(frame, b) for b in find_title_bars(frame)) if c]
+    except Exception as exc:                      # noqa: BLE001 — no card found is the norm
+        logger.debug(f"[ui] could not look for cards over the title: {exc}")
+        return []
+
+
 def chrome_is_dimmed(frame=None) -> Optional[bool]:
     """True when a dialog is dimming this screen's chrome. None when it cannot be told.
 
@@ -462,7 +479,13 @@ def chrome_is_dimmed(frame=None) -> Optional[bool]:
         import numpy as np
         a = np.asarray(frame.convert("RGB")).astype(float)
         lum = 0.2126 * a[:, :, 0] + 0.7152 * a[:, :, 1] + 0.0722 * a[:, :, 2]
-        glyphs = lum[el.y1:el.y2, el.x1:el.x2]
+        x1, y1, x2, y2 = int(el.x1), int(el.y1), int(el.x2), int(el.y2)
+        mine = np.zeros(lum.shape, dtype=bool)
+        mine[y1:y2, x1:x2] = True
+        for card in _cards(frame):
+            cx1, cy1, cx2, cy2 = card
+            mine[cy1:cy2, cx1:cx2] = False
+        glyphs = lum[mine]
         if glyphs.size == 0:
             return None
         return bool(float(np.percentile(glyphs, 99)) < _TITLE_LIT_P99)

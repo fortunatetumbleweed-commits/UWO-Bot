@@ -125,3 +125,38 @@ class ADimmedTitleIsNotAPlaceYouCanAct(unittest.TestCase):
         `active_submenu` follows by returning None rather than ""."""
         from actions.ui import chrome_is_dimmed
         self.assertIsNone(_with([], chrome_is_dimmed))
+
+
+# Measured on frame_0015 of trace_buy_rot90_2026-12-09T17-58-34 (display rotation 90).
+WIDE_TITLE = DetectedElement(label="Purchase", element_type="text",
+                             x1=2, y1=0, x2=452, y2=118, confidence=0.9)
+CARD_BAR = (69, 45, 34)          # the Confirm Purchase card's brown title bar
+CARD_BODY = (207, 198, 189)      # its parchment body
+
+
+def _title_under_a_card(card_x1):
+    """A dimmed title (glyphs at 128) whose BOX runs under a lit card starting at `card_x1`."""
+    img = Image.new("RGB", (2400, 1080), (30, 32, 39))
+    d = ImageDraw.Draw(img)
+    d.rectangle([220, 30, 420, 90], fill=(128, 128, 128))          # the dimmed glyphs
+    d.rectangle([card_x1, 49, 1999, 99], fill=CARD_BAR)
+    d.rectangle([card_x1, 100, 1999, 1034], fill=CARD_BODY)
+    return img
+
+
+class ACardOverTheTitleBoxIsNotTheTitle(unittest.TestCase):
+    """Live 2026-12-09 at Davao, display rotation 90: the title's box ran x 2-452 and the
+    Confirm Purchase card started at x 401. The card's lit parchment inside the box read as
+    a lit title, so the screen was "not dimmed", `detect_dialog` discarded the card, and the
+    market waited on a dialog it could not see. At rotation 270 the box ended at 409."""
+
+    def _dimmed(self, frame):
+        from actions.ui import chrome_is_dimmed
+        with patch("vision.omniparser.parse_fast_cached", return_value=[WIDE_TITLE]):
+            return chrome_is_dimmed(frame)
+
+    def test_the_card_inside_the_box_does_not_light_the_title(self):
+        self.assertTrue(self._dimmed(_title_under_a_card(401)))
+
+    def test_a_card_clear_of_the_box_changes_nothing(self):
+        self.assertTrue(self._dimmed(_title_under_a_card(600)))
