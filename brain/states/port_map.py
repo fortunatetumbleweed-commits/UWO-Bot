@@ -35,12 +35,7 @@ from PIL import Image
 from actions.adb_actions import tap
 from capture.adb_capture import capture_screen
 from vision.ocr import _get_reader
-from config.settings import (
-    MINIMAP_PORT_MAP_COORD,
-    TAB_LOCATION_COORD,
-    PORT_MAP_BACK_COORD,
-    PORT_MAP_OCR_REGION,
-)
+from config.settings import PORT_MAP_OCR_REGION
 
 
 # Minimum similarity score for a label to match a known building name.
@@ -144,59 +139,57 @@ def _is_world_map_open(frame: Image.Image) -> bool:
 
 def open_port_map() -> bool:
     """
-    Open the port map overlay by tapping the mini map centre.
+    Open the port map overlay by tapping the mini map — FOUND on the overworld's right panel.
 
-    The mini map panel is toggled on/off by the Location tab.  When hidden,
-    MINIMAP_PORT_MAP_COORD lands on the building list, starting character
-    navigation to a building instead of opening the port map.
+    The panel (`detect_overworld_panel`) is located by its season row, so its parts follow
+    the camera-notch margin instead of sitting at the fixed points this used to tap
+    (`MINIMAP_PORT_MAP_COORD`, `TAB_LOCATION_COORD`), which moved ~110px whenever the phone
+    was held the other way up.
 
-    Strategy — test-and-cancel:
-      1. Tap the mini map coordinate.
-      2. Check quickly (3s) whether the port map opened.
-         • Yes → done.
-         • No  → mini map was hidden; the tap started building-list navigation.
-                 Press BACK immediately to cancel the walk.
-                 Toggle the Location tab to show the mini map.
-                 Retry once.
+    CHECK BEFORE ACTING (Guiding Principle #6). The mini map can be toggled off by the
+    panel's location tab, and a tap where it used to be then lands on the building list and
+    starts walking. The old version tapped first and cancelled the walk after; now the panel
+    says whether the map is showing, and if it is not, the location tab (the strip's
+    rightmost button, an independent toggle) is tapped to show it.
 
-    This avoids the need to track the Location-tab toggle state across restarts.
-
-    Returns True when the port map is confirmed open.
+    Returns True when the port map is confirmed open; False — never a guess — when the panel
+    or the map cannot be found.
     """
-    from actions.leave import leave_screen
+    from vision.region_detectors.overworld_panel import detect_overworld_panel
 
-    for attempt in range(2):
-        logger.info(f"Tapping mini map centre (attempt {attempt + 1})")
-        tap(*MINIMAP_PORT_MAP_COORD)
-        time.sleep(3.0)   # quick check — port map renders within 2-3s
+    for attempt in range(3):
+        panel = detect_overworld_panel(capture_screen())
+        if panel is None:
+            logger.warning("open_port_map: no overworld right panel on screen — not tapping")
+            return False
+        if panel.minimap is None:
+            if not panel.tabs:
+                logger.warning("open_port_map: mini map hidden and no tab strip found")
+                return False
+            pin = panel.tabs[-1]
+            logger.info(f"Mini map hidden — tapping the location tab at ({pin.cx},{pin.cy})")
+            tap(pin.cx, pin.cy)
+            time.sleep(random.uniform(2.0, 2.5))   # let the panel render
+            continue
 
-        frame = capture_screen()
-        if _is_port_map_open(frame):
+        x1, y1, x2, y2 = panel.minimap
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        logger.info(f"Tapping the mini map at ({cx},{cy}) (attempt {attempt + 1})")
+        tap(cx, cy)
+        time.sleep(3.0)   # port map renders within 2-3s
+        if _is_port_map_open(capture_screen()):
             logger.info("Port map is open")
             return True
 
-        logger.debug(
-            f"Port map not detected after attempt {attempt + 1} — "
-            "mini map was likely hidden; cancelling any navigation"
-        )
-        # Cancel any building-list navigation that the tap triggered.
-        leave_screen()
-        time.sleep(random.uniform(1.0, 1.5))
-
-        # Toggle the Location tab to show the mini map.
-        logger.info("Toggling Location tab to show mini map")
-        tap(*TAB_LOCATION_COORD)
-        time.sleep(random.uniform(2.0, 2.5))   # let the panel render
-
-    logger.warning("Could not open port map after 2 attempts")
+    logger.warning("Could not open port map after 3 attempts")
     return False
 
 
 def close_port_map() -> None:
-    """Tap the back button to close the port map."""
+    """Close the port map by its own on-screen exit (`ui.back` finds it; never Android Back)."""
+    from actions import ui
     logger.info("Closing port map")
-    tap(*PORT_MAP_BACK_COORD)
-    time.sleep(random.uniform(1.0, 1.5))
+    ui.back(why="close the port map")
 
 
 # ── building label OCR ────────────────────────────────────────────────────────

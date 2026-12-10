@@ -183,12 +183,15 @@ def _execute_transition(action: str, frame) -> None:
         time.sleep(2.0)
 
     elif action == "tap_home":
+        # Where the Home icon WAS FOUND, or not at all. Its usual slot moves ~110px with the
+        # camera-notch margin, and on an overworld that corner is the ☰ (it opens Company
+        # Overview), so the old "fallback to known position" tapped the wrong thing twice over.
         chrome = get_chrome_detector().detect(frame)
-        if chrome.has_home:
-            # Home button is at a known region — tap centre of that region
-            tap(2300, 45)
+        home = (chrome.positions or {}).get("home")
+        if chrome.has_home and not chrome.has_hamburger and home:
+            tap(*home)
         else:
-            tap(2300, 45)  # fallback to known position
+            logger.warning("  [recovery] tap_home: no Home icon found on this frame — not tapping")
         time.sleep(2.0)
 
     elif action == "tap_centre":
@@ -1051,7 +1054,6 @@ def _recover_to_port_overworld(
     from brain.perceive import perceive
     from brain.fsm_registry import get_fsm_registry
     from actions.leave import leave_screen
-    from actions.adb_actions import tap
 
     from brain.perceive import reclassify_with_claude
 
@@ -1156,7 +1158,7 @@ def _recover_to_port_overworld(
                     tracker.note_cancelled()
                 leave_screen()
                 time.sleep(2.0)
-                tap(2300, 45)  # home region
+                leave_screen()    # Home where it is FOUND; refuses on an overworld
                 time.sleep(2.0)
                 stall_count = 0
         else:
@@ -1175,7 +1177,8 @@ def _recover_to_port_overworld(
         if state in ("sea", "sea_cinematic"):
             # Wake cinematic first
             if state == "sea_cinematic":
-                tap(1200, 600)
+                from actions import ui as _ui
+                _ui.tap_centre(why="wake the sea cinematic")
                 time.sleep(2.0)
             success = _recover_from_sea(home_port, timeout=min(timeout, deadline - time.time()))
             # Re-enter loop to re-perceive after sailing
@@ -1225,7 +1228,7 @@ def _recover_to_port_overworld(
             )
             leave_screen()
             time.sleep(2.0)
-            tap(2300, 45)
+            leave_screen()    # Home where it is FOUND; refuses on an overworld
             time.sleep(2.0)
             continue
 

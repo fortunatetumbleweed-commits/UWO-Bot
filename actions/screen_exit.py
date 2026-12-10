@@ -43,11 +43,6 @@ from PIL import Image
 ExitMethod = Literal["dialog_close", "home_or_menu_x", "back_arrow", "press_back", "refused"]
 
 
-# Stable tap coordinates for the chrome icons (frame is 2400 × 1080).
-_HOME_SLOT_XY        = (2300,  45)   # top-right Home / main-menu X
-_BACK_ARROW_SLOT_XY  = ( 110,  40)   # top-left in-game back arrow
-
-
 @dataclass(frozen=True)
 class ExitResult:
     ok:     bool
@@ -126,15 +121,15 @@ def exit_current_screen(
     # hamburger → tapping it OPENS Company Overview (the bug that stranded the gather
     # run 2026-08-17). has_hamburger flags an overworld → never tap Home there.
     # See memory project_home_button_is_chromed_only_escape.
-    if chrome is not None and chrome.has_home and not chrome.has_hamburger:
-        # Tap where the icon WAS DETECTED, falling back to the calibrated slot only when
-        # the detector could not say. The game re-bakes its camera-cutout offset per
-        # screen: on Jakarta's Market the Home icon was at (2219,44) while this slot says
-        # (2300,45) — 81px away, on nothing.
-        xy = (chrome.positions or {}).get("home") or _HOME_SLOT_XY
+    # Each icon is tapped WHERE IT WAS DETECTED, or that rung is skipped. There used to be a
+    # calibrated slot behind each one; the game re-bakes its camera-cutout offset per screen
+    # (on Jakarta's Market the Home icon was at (2219,44), the slot said (2300,45) — 81px
+    # away, on nothing), and the margin changes side with the way the phone is held.
+    pos = (chrome.positions or {}) if chrome is not None else {}
+    if chrome is not None and chrome.has_home and not chrome.has_hamburger and pos.get("home"):
+        xy = pos["home"]
         logger.info(
             f"[exit_current_screen] Home (or main-menu X) at {xy}"
-            f"{'' if (chrome.positions or {}).get('home') else ' (calibrated slot — not detected)'}"
             f" — {'would tap' if dry_run else 'tapping'}"
         )
         if not dry_run:
@@ -146,11 +141,10 @@ def exit_current_screen(
             "refusing to tap it (would open Company Overview)"
         )
 
-    if chrome is not None and chrome.has_back_arrow:
-        xy = (chrome.positions or {}).get("back_arrow") or _BACK_ARROW_SLOT_XY
+    if chrome is not None and chrome.has_back_arrow and pos.get("back_arrow"):
+        xy = pos["back_arrow"]
         logger.info(
             f"[exit_current_screen] in-game back arrow at {xy}"
-            f"{'' if (chrome.positions or {}).get('back_arrow') else ' (calibrated slot — not detected)'}"
             f" — {'would tap' if dry_run else 'tapping'}"
         )
         if not dry_run:

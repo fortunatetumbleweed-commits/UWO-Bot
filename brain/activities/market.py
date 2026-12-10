@@ -1011,8 +1011,5 @@ MarketActivity._HANDLERS = {
 
 def _default_show_purchase_grid() -> None:
     """Open the Purchase tab. The market opens on its greeting page, not the goods grid."""
-    from actions.adb_actions import tap
-    from actions.market_actions import MARKET_COORDS
-    tap(*MARKET_COORDS["purchase"])
-    import time
-    time.sleep(2.0)
+    from actions.buy_materials import show_purchase_grid
+    show_purchase_grid(settle=2.0)      # a miss is logged there; the next step sees the page

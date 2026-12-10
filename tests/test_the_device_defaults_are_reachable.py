@@ -70,11 +70,13 @@ class EveryDefaultResolvesItsImports(unittest.TestCase):
         self._reaches_the_device(dispatch, Intent("ENTER_BUILDING", {"name": "market"}))
 
     def test_the_one_that_actually_broke(self):
-        """`MARKET_COORDS` is in actions.market_actions, not barter_mission_live."""
+        """The import that broke was `MARKET_COORDS` from the wrong module. The Purchase item
+        is now FOUND (`show_purchase_grid`), and that import must resolve too."""
         import inspect
+        from actions.buy_materials import show_purchase_grid  # noqa: F401 — must import
         from brain.activities.market import _default_show_purchase_grid
         src = inspect.getsource(_default_show_purchase_grid)
-        self.assertIn("from actions.market_actions import MARKET_COORDS", src)
+        self.assertIn("from actions.buy_materials import show_purchase_grid", src)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ from PIL import Image
 from actions.adb_actions import tap
 from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
-from config.settings import MARKET_COORDS, MARKET_CONTENT_REGION
+from config.settings import MARKET_CONTENT_REGION
 from utils.digits import SEPARATORS as _SEP
 
 # KB dialog confirmation helper — avoids repeating `from brain.kb import control`
@@ -2279,9 +2279,10 @@ def buy_goods(
 
     logger.info(f"[{port}] Buying {len(orders)} good(s): {[o.name for o in orders]}")
 
-    # Switch to Purchase tab
-    tap(*MARKET_COORDS["purchase"])
-    time.sleep(1.5)
+    # Switch to Purchase tab — the left-menu item FOUND on the frame, or nothing bought.
+    from actions.buy_materials import show_purchase_grid
+    if not show_purchase_grid():
+        return result
 
     # ── Dispatch: bulk mode (all "max") vs dialog mode (any specific quantity) ──
     #
@@ -2534,7 +2535,10 @@ def auto_buy(
     # Switch to Purchase tab and read available goods. Read-with-verify: the
     # goods grid can lag the tab tap (or a transient/greeting frame gets captured),
     # so retry the read a few times instead of bailing on a single empty read.
-    tap(*MARKET_COORDS["purchase"])
+    from actions.buy_materials import show_purchase_grid
+    if not show_purchase_grid(settle=0.0):
+        # Reading whatever page is up as "purchase" would price the hold as shop stock.
+        return BuyResult()
     goods: list = []
     for attempt in range(4):
         time.sleep(1.5)

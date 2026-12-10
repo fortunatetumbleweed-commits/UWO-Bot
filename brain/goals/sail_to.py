@@ -402,10 +402,14 @@ class SailToGoal:
             chrome = get_chrome_detector().detect(capture_screen())
         except Exception:
             chrome = None
-        if chrome is not None and chrome.has_back_arrow:
-            tap(110, 40)                                   # in-game back arrow (top-left)
-        elif chrome is not None and chrome.has_home and not chrome.has_hamburger:
-            tap(2300, 45)                                  # Home — only on chromed screens
+        # Tap where the control WAS FOUND — never its usual slot, which the camera-notch
+        # margin moves ~110px between the two ways the phone can be held.
+        pos = (chrome.positions or {}) if chrome is not None else {}
+        if chrome is not None and chrome.has_back_arrow and pos.get("back_arrow"):
+            tap(*pos["back_arrow"])                        # in-game back arrow (top-left)
+        elif (chrome is not None and chrome.has_home and not chrome.has_hamburger
+              and pos.get("home")):
+            tap(*pos["home"])                              # Home — only on chromed screens
         else:
             leave_screen()
         return TickResult("back_out_submenu", self.phase, delay=2.0)
@@ -704,27 +708,14 @@ class SailToGoal:
              shipyard, each cycle triggering Exit Game → Cancel →
              still-in-shipyard, costing 22 minutes.
         """
-        from actions.adb_actions import tap
         from actions.leave import leave_screen
-        from vision.chrome_detector import get_chrome_detector
         from capture.adb_capture import capture_screen
 
-        frame = capture_screen()
-        chrome = get_chrome_detector().detect(frame)
-        # Home (2300,45) exits to overworld ONLY on chromed screens; on the overworlds
-        # that slot is the ☰ hamburger and OPENS Company Overview (never tap it there).
-        # has_hamburger flags an overworld. See project_home_button_is_chromed_only_escape.
-        if chrome.has_home and not chrome.has_hamburger:
-            tap(2300, 45)
-            logger.info("[sail_to] Tapping Home button (2300, 45) to exit building")
-        elif chrome.has_back_arrow:
-            # CHROME_BACK_ARROW_REGION is (0, 0, 220, 80) — centre ~ (110, 40).
-            tap(110, 40)
-            logger.info(
-                "[sail_to] Tapping in-game back arrow (110, 40) to exit building "
-                "— avoids the 'Exit Game?' loop that system Back triggers"
-            )
-        else:
+        # Home on a chromed screen, else the in-game back arrow — each tapped WHERE IT WAS
+        # FOUND (`actions.screen_exit`), never at its usual slot. Home is never tapped on an
+        # overworld, where that corner is the ☰ and opens Company Overview
+        # (project_home_button_is_chromed_only_escape).
+        if not leave_screen(capture_screen(), why="exit the building toward the harbour"):
             # NO FALLBACK. This used to call system Back and warn that it "may trigger the
             # 'Exit Game?' dialog" — that dialog is gone since the 2026-10-08 client patch,
             # and Back now kills the game outright on every screen kind tested. Neither
@@ -921,7 +912,6 @@ class SailToGoal:
 
     def _action_sailing(self, state) -> TickResult:
         """During sailing: anti-idle tap, stall detection."""
-        from actions.adb_actions import tap
 
         loc = state.state
 
@@ -931,8 +921,13 @@ class SailToGoal:
             _ui.tap_centre(why="wake the sea cinematic")
             return TickResult("wake_cinematic", SailPhase.SAILING, delay=3.0)
 
-        # Normal sea — anti-idle tap
-        tap(1200, 540)
+        # Normal sea — anti-idle tap at the centre of THIS frame. One capture per tick: the
+        # same frame feeds the stall read below (a centre tap at sea moves neither the speed
+        # nor the position it reads).
+        from actions import ui as _ui
+        from capture.adb_capture import capture_screen
+        frame = capture_screen()
+        _ui.tap_centre(frame, why="anti-idle at sea")
 
         # STALL DETECTION — re-navigate ONLY when the ship is CONFIRMED not moving: speed reads 0
         # AND the lat/lon position has not advanced since the last tick.  A speed read alone is NOT
@@ -942,9 +937,7 @@ class SailToGoal:
         try:
             from actions.sail_actions import _read_sea_speed
             from vision.sea_hud import read_latlon
-            from capture.adb_capture import capture_screen
 
-            frame = capture_screen()
             speed = _read_sea_speed(frame)
             pos = read_latlon(frame, prev_latlon=self._last_pos)
             advanced = (pos is not None and self._last_pos is not None

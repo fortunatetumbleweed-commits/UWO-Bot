@@ -678,7 +678,38 @@ def ensure_sell_tab(capture_fn, tap_fn, settle: float = 1.2) -> bool:
 
 
 def _sell_menu_item(frame):
-    """(cx, cy) of 'Sell' in the market's LEFT MENU, or None. Never a remembered point.
+    """(cx, cy) of 'Sell' in the market's LEFT MENU, or None — see `_menu_item`."""
+    return _menu_item(frame, "sell")
+
+
+def _purchase_menu_item(frame):
+    """(cx, cy) of 'Purchase' in the market's LEFT MENU, or None — see `_menu_item`."""
+    return _menu_item(frame, "purchase")
+
+
+def show_purchase_grid(capture_fn=None, tap_fn=None, settle: float = 1.5) -> bool:
+    """Tap the left menu's 'Purchase', FOUND on a fresh frame. False if it is not there.
+
+    Replaces `MARKET_COORDS["purchase"]` (70,145), which the greeting page already proved
+    wrong once (live 2026-08-18: it hit the title bar) and which the camera-notch margin
+    moves ~110px whenever the phone is held the other way up. A False is a refusal, not a
+    reason to tap the remembered point.
+    """
+    if capture_fn is None:
+        from capture.adb_capture import capture_screen as capture_fn
+    if tap_fn is None:
+        from actions.adb_actions import tap as tap_fn
+    pos = _purchase_menu_item(capture_fn())
+    if pos is None:
+        logger.warning("[market] no 'Purchase' in the left menu — not guessing where it is")
+        return False
+    tap_fn(*pos)
+    time.sleep(settle)
+    return True
+
+
+def _menu_item(frame, label: str):
+    """(cx, cy) of `label` in the market's LEFT MENU, or None. Never a remembered point.
 
     IDENTIFY BY ASSOCIATION, NOT BY A COORDINATE (user, 2026-09-01). The word "Sell" appears
     at least three times on this screen and only one of them switches tabs:
@@ -710,7 +741,7 @@ def _sell_menu_item(frame):
         return None
     for item in (getattr(menu, "items", None) or []):
         d = item if isinstance(item, dict) else getattr(item, "__dict__", {})
-        if (d.get("label") or "").strip().lower() == "sell":
+        if (d.get("label") or "").strip().lower() == label:
             return int(d["cx"]), int(d["cy"])
     return None
 
@@ -932,14 +963,17 @@ def buy_to_goal(port: str, goal: Mapping[str, int], *, max_rounds: int = 6,
     if clear_blockers_fn is None:
         from brain.unexpected_dialog import clear_blockers as clear_blockers_fn
     if show_grid_fn is None:
-        from actions.market_actions import MARKET_COORDS as _MC
         def show_grid_fn():
             # Open the Purchase grid by the DETECTED left-menu item. The greeting page
             # ("Market Owner" landing) places "Purchase" lower than grid-mode, so the
-            # calibrated coord (70,145) misses it (live 2026-08-18). Fall back to it.
+            # calibrated coord (70,145) misses it (live 2026-08-18). No fallback to it: a
+            # miss is a refusal, and the grid read that follows reports what it sees.
             frame = capture_fn()
             xy = _find_purchase_menu(omni_fn(frame))
-            tap_fn(*(xy or _MC["purchase"]))
+            if xy is None:
+                logger.warning("[buy_to_goal] no 'Purchase' in the left menu — not tapping")
+                return
+            tap_fn(*xy)
             time.sleep(settle)
 
     def _read(frame):

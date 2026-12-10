@@ -229,13 +229,12 @@ def run_buy_all(
     # purchase_goods needs the Purchase grid, so tap the Purchase tab first (auto_buy
     # does the same).  Used by the Malé→Goa run.  See actions/buy_materials.py.
     if goods:
-        import time as _t
-        from actions.adb_actions import tap as _tap
-        from actions.market_actions import MARKET_COORDS
-        from actions.buy_materials import purchase_goods
+        from actions.buy_materials import purchase_goods, show_purchase_grid
         try:
-            _tap(*MARKET_COORDS["purchase"])   # switch to Purchase tab
-            _t.sleep(2.0)
+            if not show_purchase_grid(settle=2.0):
+                _exit_to_overworld()
+                return StepResult("buy_all", port, ok=False,
+                                  notes="no 'Purchase' in the market's left menu")
             res   = purchase_goods(port, goods=list(goods))
             spent = res.get("cost", 0) or 0
             _exit_to_overworld()

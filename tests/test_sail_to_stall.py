@@ -7,6 +7,7 @@ held (not advanced) before concluding a stall.
 """
 from __future__ import annotations
 
+import types
 import unittest
 from unittest import mock
 
@@ -18,10 +19,14 @@ def _sea() -> PerceiveResult:
     return PerceiveResult(state="sea", port=None, detail="sea")
 
 
+# A frame only needs its size here: the anti-idle tap goes to the centre of the frame.
+_FRAME = types.SimpleNamespace(width=2400, height=1080)
+
+
 def _tick(goal, speed, pos):
     """Run one _action_sailing tick with mocked speed + lat/lon reads."""
     with mock.patch("actions.adb_actions.tap"), \
-         mock.patch("capture.adb_capture.capture_screen", return_value="FRAME"), \
+         mock.patch("capture.adb_capture.capture_screen", return_value=_FRAME), \
          mock.patch("actions.sail_actions._read_sea_speed", return_value=speed), \
          mock.patch("vision.sea_hud.read_latlon", return_value=pos):
         return goal._action_sailing(_sea())

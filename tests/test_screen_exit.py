@@ -14,9 +14,13 @@ from PIL import Image
 from actions.screen_exit import (
     exit_current_screen,
     ExitResult,
-    _HOME_SLOT_XY,
-    _BACK_ARROW_SLOT_XY,
 )
+
+# Where the chrome detector FOUND each icon. Deliberately not the old fixed slots
+# ((2300,45) / (110,40)): those are gone, and a tap only ever goes where an icon was found.
+HOME = (2219, 44)
+BACK = (98, 41)
+_POS = {"home": HOME, "back_arrow": BACK}
 
 
 def _blank_frame() -> Image.Image:
@@ -66,7 +70,7 @@ class ExitCurrentScreenTests(unittest.TestCase):
             ) as gcd:
                 # Even if chrome reports has_home, dialog wins.
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=True, has_back_arrow=True, has_hamburger=False, positions={},
+                    has_home=True, has_back_arrow=True, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(frame=_blank_frame())
 
@@ -86,12 +90,12 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=True, has_back_arrow=True, has_hamburger=False, positions={},
+                    has_home=True, has_back_arrow=True, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(frame=_blank_frame())
 
         self.assertEqual(result.method, "home_or_menu_x")
-        self.tap.assert_called_once_with(*_HOME_SLOT_XY)
+        self.tap.assert_called_once_with(*HOME)
         self.press_back.assert_not_called()
 
     # ── Priority 3: in-game back arrow ────────────────────────────
@@ -105,12 +109,12 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=False, has_back_arrow=True, has_hamburger=False, positions={},
+                    has_home=False, has_back_arrow=True, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(frame=_blank_frame())
 
         self.assertEqual(result.method, "back_arrow")
-        self.tap.assert_called_once_with(*_BACK_ARROW_SLOT_XY)
+        self.tap.assert_called_once_with(*BACK)
         self.press_back.assert_not_called()
 
     # ── Priority 4: system press_back fallback ────────────────────
@@ -135,7 +139,7 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=False, has_back_arrow=False, has_hamburger=False, positions={},
+                    has_home=False, has_back_arrow=False, has_hamburger=False, positions=_POS,
                 )
                 with mock.patch("brain.perceive.perceive") as perc:
                     perc.return_value = mock.MagicMock(state="sea")
@@ -156,7 +160,7 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=False, has_back_arrow=False, has_hamburger=False, positions={},
+                    has_home=False, has_back_arrow=False, has_hamburger=False, positions=_POS,
                 )
                 with mock.patch("brain.perceive.perceive") as perc:
                     perc.return_value = mock.MagicMock(state="port_overworld")
@@ -175,7 +179,7 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=False, has_back_arrow=False, has_hamburger=False, positions={},
+                    has_home=False, has_back_arrow=False, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(
                     frame=_blank_frame(),
@@ -199,7 +203,7 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=True, has_back_arrow=False, has_hamburger=False, positions={},
+                    has_home=True, has_back_arrow=False, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(
                     frame=_blank_frame(),
@@ -223,12 +227,12 @@ class ExitCurrentScreenTests(unittest.TestCase):
                 "vision.chrome_detector.get_chrome_detector"
             ) as gcd:
                 gcd.return_value.detect.return_value = mock.MagicMock(
-                    has_home=True, has_back_arrow=False, has_hamburger=False, positions={},
+                    has_home=True, has_back_arrow=False, has_hamburger=False, positions=_POS,
                 )
                 result = exit_current_screen(frame=_blank_frame())
 
         self.assertEqual(result.method, "home_or_menu_x")
-        self.tap.assert_called_once_with(*_HOME_SLOT_XY)
+        self.tap.assert_called_once_with(*HOME)
 
 
 if __name__ == "__main__":
@@ -256,19 +260,19 @@ class HamburgerGuardTests(unittest.TestCase):
     def _run(self, **chrome):
         with mock.patch("vision.region_detectors.dialog.detect_dialog", return_value=None):
             with mock.patch("vision.chrome_detector.get_chrome_detector") as gcd:
-                chrome.setdefault("positions", {})
+                chrome.setdefault("positions", _POS)
                 gcd.return_value.detect.return_value = mock.MagicMock(**chrome)
                 return exit_current_screen(frame=_blank_frame())
 
     def test_home_with_hamburger_does_not_tap_home(self):
         result = self._run(has_home=True, has_back_arrow=False, has_hamburger=True)
         self.assertNotEqual(result.method, "home_or_menu_x")
-        self.assertNotIn(mock.call(*_HOME_SLOT_XY), self.tap.call_args_list)
+        self.assertNotIn(mock.call(*HOME), self.tap.call_args_list)
 
     def test_home_without_hamburger_taps_home(self):
         result = self._run(has_home=True, has_back_arrow=False, has_hamburger=False)
         self.assertEqual(result.method, "home_or_menu_x")
-        self.tap.assert_called_once_with(*_HOME_SLOT_XY)
+        self.tap.assert_called_once_with(*HOME)
 
     def test_hamburger_screen_falls_through_to_back_arrow(self):
         result = self._run(has_home=True, has_back_arrow=True, has_hamburger=True)
@@ -280,7 +284,7 @@ class DetectedPositionTests(unittest.TestCase):
 
     The game re-bakes its camera-cutout offset per screen, so the chrome row slides.
     Live 2026-08-21, Jakarta's Market: the Home icon was detected at (2219,44) while
-    _HOME_SLOT_XY says (2300,45) — 81px away, on nothing.
+    the old fixed slot said (2300,45) — 81px away, on nothing. The slot is gone.
     """
 
     def setUp(self):
@@ -305,8 +309,10 @@ class DetectedPositionTests(unittest.TestCase):
         self.assertEqual(result.method, "home_or_menu_x")
         self.tap.assert_called_once_with(2219, 44)
 
-    def test_falls_back_to_the_calibrated_slot_when_undetected(self):
-        """Detection can still fail; the old slot remains the fallback, not the default."""
+    def test_an_icon_that_was_not_found_is_not_tapped(self):
+        """No calibrated slot behind it: the camera-notch margin moves it ~110px with the way
+        the phone is held. Undetected means that rung is skipped, here to a refusal."""
         result = self._run({})
-        self.assertEqual(result.method, "home_or_menu_x")
-        self.tap.assert_called_once_with(*_HOME_SLOT_XY)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.method, "refused")
+        self.tap.assert_not_called()

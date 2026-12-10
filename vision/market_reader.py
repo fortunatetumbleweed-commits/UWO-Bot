@@ -1236,12 +1236,11 @@ def read_both_tabs(
     tap_fn,
     port: str = "unknown",
 ) -> tuple[list[MarketGood], list[MarketGood]]:
-    from config.settings import MARKET_COORDS
+    from actions.buy_materials import show_purchase_grid
 
     logger.info("Market: reading Purchase tab…")
-    tap_fn(*MARKET_COORDS["purchase"])
-    time.sleep(1.5)
-    purchase = read_market_all_pages(capture_fn, tab="purchase", port=port)
+    purchase = (read_market_all_pages(capture_fn, tab="purchase", port=port)
+                if show_purchase_grid(capture_fn, tap_fn) else [])
 
     logger.info("Market: reading Sell tab…")
     # The Sell item is FOUND in the left menu, never tapped at a remembered point — see

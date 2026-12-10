@@ -10,10 +10,15 @@ from unittest import mock
 from actions.fleet_status import read_fleet_status, verify_supply_for_leg
 
 
-def _patch(loc_seq, elements):
+_ICON = types.SimpleNamespace(label="hamburger", cx=2213, cy=59,
+                              x1=2193, y1=39, x2=2233, y2=79)
+
+
+def _patch(loc_seq, elements, icon=_ICON):
     """Patch the device/perception seams read_fleet_status uses."""
     locs = iter(loc_seq)
     return [
+        mock.patch("actions.ui.find_menu_icon", return_value=icon),
         mock.patch("capture.adb_capture.capture_screen", return_value=object()),
         mock.patch("actions.sail_actions.where_am_i",
                    side_effect=lambda *_a, **_k: {"location": next(locs)}),
@@ -25,8 +30,8 @@ def _patch(loc_seq, elements):
 
 
 class ReadFleetStatusTests(unittest.TestCase):
-    def _run(self, loc_seq, supply=(329, 329), cargo=(566, 4108)):
-        patches = _patch(loc_seq, [])
+    def _run(self, loc_seq, supply=(329, 329), cargo=(566, 4108), icon=_ICON):
+        patches = _patch(loc_seq, [], icon)
         with mock.patch("vision.hud_readers.read_supply", return_value=supply), \
              mock.patch("vision.hud_readers.read_cargo", return_value=cargo):
             for p in patches:
@@ -57,6 +62,13 @@ class ReadFleetStatusTests(unittest.TestCase):
         out = self._run(["port_overworld", "port_overworld"])
         self.assertFalse(out["ok"])
         self.assertIn("did not open", out["reason"])
+
+    def test_a_hamburger_not_found_is_a_refusal_not_a_remembered_point(self):
+        with mock.patch("actions.ui.tap_at") as tap_at:
+            out = self._run(["port_overworld"], icon=None)
+        self.assertFalse(out["ok"])
+        self.assertIn("not found", out["reason"])
+        tap_at.assert_not_called()
 
     def test_nothing_readable_is_reported_not_defaulted(self):
         out = self._run(["main_menu"], supply=None, cargo=None)

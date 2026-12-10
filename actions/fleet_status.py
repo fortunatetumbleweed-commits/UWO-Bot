@@ -12,10 +12,9 @@ This module owns ONE concern: get to the main menu, read, come back.  The parsin
 panel as well as the Cargo Hold); the decision of what to DO with a short reading
 belongs to the caller (escalate, don't absorb).
 
-⚠️  The main-menu navigation here is NOT yet live-validated — the ☰ position comes from
-config.settings.CHROME_HAMBURGER_REGION and the read is verified by re-perceiving
-(`where_am_i` → 'main_menu'), so a miss reports a structured failure rather than
-tapping blind.
+⚠️  The main-menu navigation here is NOT yet live-validated — the ☰ is found on the frame
+(`ui.find_menu_icon`) and the read is verified by re-perceiving (`where_am_i` →
+'main_menu'), so a miss reports a structured failure rather than tapping blind.
 """
 from __future__ import annotations
 
@@ -23,14 +22,6 @@ from typing import Optional
 
 from loguru import logger
 
-from config.settings import CHROME_HAMBURGER_REGION
-
-# Last-resort ☰ centre from the chrome template region.  NOT the primary path: the
-# camera-cutout shift moves this icon between sessions (the panel it shares a screen with
-# rendered ~110px left on 2026-08-21), and a fixed point then taps bare chrome while
-# reporting success.  `actions.ui.find_top_right_icon` detects it on the live frame first.
-_HAMBURGER_FALLBACK = ((CHROME_HAMBURGER_REGION[0] + CHROME_HAMBURGER_REGION[2]) // 2,
-                       (CHROME_HAMBURGER_REGION[1] + CHROME_HAMBURGER_REGION[3]) // 2)
 
 # States that carry the ☰ (see memory/project_home_button_is_chromed_only_escape).
 _HAMBURGER_STATES = ("port_overworld", "sea", "sea_cinematic")
@@ -82,17 +73,18 @@ def _read_fleet_status_once(close: bool = True) -> dict:
             logger.warning(f"[fleet_status] {out['reason']}")
             return out
         icon = ui.find_menu_icon(frame)
-        if icon is not None:
-            ui.tap_element(icon, dwell="screen", why="open the main menu (detected ☰)")
-        else:
-            logger.warning("[fleet_status] ☰ not detected — falling back to the "
-                           "calibrated point, which the cutout shift can invalidate")
-            ui.tap_at(*_HAMBURGER_FALLBACK, dwell="screen", why="open the main menu (☰ fallback)")
+        if icon is None:
+            # No fallback point: the camera-notch margin moves the ☰ ~110px between the two
+            # ways the phone can be held, and a remembered point then taps bare chrome while
+            # reporting success. Not found is a refusal the caller can act on.
+            out["reason"] = f"the ☰ was not found on {loc!r}"
+            logger.warning(f"[fleet_status] {out['reason']} — not tapping a remembered point")
+            return out
+        ui.tap_element(icon, dwell="screen", why="open the main menu (detected ☰)")
         frame = capture_screen()
         loc = where_am_i(frame).get("location")
         if loc != "main_menu":
-            out["reason"] = (f"main menu did not open (still {loc!r}) — the ☰ was "
-                             f"{'detected' if icon is not None else 'NOT detected'}")
+            out["reason"] = f"main menu did not open (still {loc!r}) after tapping the ☰"
             logger.warning(f"[fleet_status] {out['reason']}")
             return out
         opened = True
