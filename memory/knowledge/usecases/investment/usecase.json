@@ -1,0 +1,56 @@
+{
+  "name": "investment",
+  "goal": "The investment points of the player should increase after the session is finished",
+  "created": "2026-12-08T12:44:58",
+  "branch_points": {
+    "payment": {
+      "name": "payment",
+      "options": {
+        "ducats": null,
+        "ducats_and_deed": null,
+        "deed": null
+      }
+    }
+  },
+  "sessions": [
+    {
+      "name": "invest",
+      "started": "2026-12-08T12:45:04",
+      "ended": "2026-12-08T12:47:55",
+      "runs": [
+        {
+          "n": 1,
+          "branch": {
+            "payment": "ducats"
+          },
+          "result": "investment points 9,002 -> 29,003; Rank Up popup (6 Rank achieved)"
+        },
+        {
+          "n": 2,
+          "branch": {
+            "payment": "ducats_and_deed"
+          },
+          "result": "the investment point of the player now is 51004, higher than before the investment"
+        }
+      ],
+      "touches": 9,
+      "mistakes": 0
+    },
+    {
+      "name": "deed_only",
+      "started": "2026-12-09T15:43:47",
+      "ended": "2026-12-09T15:44:43",
+      "runs": [
+        {
+          "n": 1,
+          "branch": {
+            "payment": "deed"
+          },
+          "result": "TaylorFP 1,000 P -> 3,000 P (unranked -> 18); ducats unchanged at 200,997,099,816; Silver letter 10 -> 9"
+        }
+      ],
+      "touches": 9,
+      "mistakes": 0
+    }
+  ]
+}

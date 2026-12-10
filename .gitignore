@@ -93,3 +93,6 @@ models/
 # ended, and it was carrying a value written by the TEST SUITE (see
 # tests/test_the_suite_does_not_move_the_fleet.py).
 memory/knowledge/state/last_settlement.json
+
+# Learn-mode captures — frames per touch, large; the use case itself lives in memory/knowledge/usecases
+data/learn/
