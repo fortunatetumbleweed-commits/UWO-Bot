@@ -51,6 +51,11 @@ class MarketLedger:
     # Goods bought this visit whose AMOUNT could not be read. `believed()` cannot count them,
     # which is the point: it must not invent a number, only report that one is outstanding.
     unknown: set = field(default_factory=set)
+    # UNITS THE RESULT DIALOGS CONFIRMED THIS VISIT, per good. Never reset by a reconcile,
+    # which absorbs `pending` into `fleet` — so this is the only number that still says what
+    # was BOUGHT once the Sell grid has been re-read. `fleet` is what the hold CARRIES, and
+    # reporting its sum as "bought" called 379 Bronze already aboard a purchase (2026-12-09).
+    session: Dict[str, int] = field(default_factory=dict)
 
     # ── the authoritative read ───────────────────────────────────────────────
     def seed(self, counts: Mapping[str, int]) -> None:
@@ -112,8 +117,13 @@ class MarketLedger:
                         "grid is what can settle it")
             return
         self.pending[k] = self.pending.get(k, 0) + int(qty)
+        self.session[k] = self.session.get(k, 0) + int(qty)
         logger.info(f"[ledger] bought {qty} {good} — believed {self.believed(good)} "
                     f"(fleet {self.fleet.get(k, 0)} + pending {self.pending[k]})")
+
+    def bought_this_visit(self) -> int:
+        """Units confirmed bought this visit, across every good. 0 before any purchase."""
+        return sum(self.session.values())
 
     def believed(self, good: str) -> int:
         k = _key(good)

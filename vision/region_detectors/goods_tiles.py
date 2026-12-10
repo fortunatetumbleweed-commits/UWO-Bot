@@ -77,13 +77,32 @@ _RATIO_TOL = 0.045
 _MIN_CARD_LUM = 80
 
 
+# THE SELECTED CARD GLOWS YELLOW, and the glow is not cream (2026-12-09, Davao). The game
+# lights the tile last tapped with a pale yellow wash — measured over its non-cream pixels
+# g/r 0.98-1.12, b/r 0.79-0.90, brightness 213-234 — which fails the cream ratio above, so
+# only a fragment of the Graphite card was measured, the grid came out 4x3, and Graphite was
+# not on the page at all. Every gap around that card still measured 0.000 under this test,
+# so admitting the glow does not merge cards. Bright only: a dimmed glow is not needed, since
+# the game drops the highlight when a dialog dims the page.
+_GLOW_G_OVER_R = (0.97, 1.13)
+_GLOW_B_OVER_R = (0.77, 0.92)
+_MIN_GLOW_LUM = 200
+
+
 def _card_body(arr: np.ndarray) -> np.ndarray:
-    """Mask of card-body pixels — the cream, at any brightness the game dims it to."""
+    """Mask of card-body pixels — the cream, at any brightness the game dims it to, and the
+    yellow glow of a selected card."""
     r = np.maximum(arr[:, :, 0], 1)
     g, b = arr[:, :, 1], arr[:, :, 2]
-    return ((arr.mean(axis=2) >= _MIN_CARD_LUM)
-            & (np.abs(g / r - _G_OVER_R) <= _RATIO_TOL)
-            & (np.abs(b / r - _B_OVER_R) <= _RATIO_TOL))
+    lum = arr.mean(axis=2)
+    gr, br = g / r, b / r
+    cream = ((lum >= _MIN_CARD_LUM)
+             & (np.abs(gr - _G_OVER_R) <= _RATIO_TOL)
+             & (np.abs(br - _B_OVER_R) <= _RATIO_TOL))
+    glow = ((lum >= _MIN_GLOW_LUM)
+            & (gr >= _GLOW_G_OVER_R[0]) & (gr <= _GLOW_G_OVER_R[1])
+            & (br >= _GLOW_B_OVER_R[0]) & (br <= _GLOW_B_OVER_R[1]))
+    return cream | glow
 
 # A GAP CONTAINS NO CARD. That is the whole test, and it is a statement rather than a tuned
 # number — which is why this is the measure used instead of darkness. Measured on the Madeira

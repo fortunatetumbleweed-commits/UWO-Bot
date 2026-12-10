@@ -155,6 +155,35 @@ class ItRefusesToInventProgress(unittest.TestCase):
         self.assertEqual(led.believed("Iron"), 600)
 
 
+class WhatTheHoldCarriesIsNotWhatWasBought(unittest.TestCase):
+    """Live 2026-12-09 at Davao: the Sell grid seeded `{'bronze': 379}`, and the market
+    reported `bought_total: 379` before anything was bought — the dispatcher logged "a
+    transaction landed" and cleared its stall counters. Then 331 Mercury were bought and the
+    total still said 379."""
+
+    def test_seeding_the_hold_is_not_a_purchase(self):
+        led = MarketLedger()
+        led.seed({"Bronze": 379})
+        self.assertEqual(led.bought_this_visit(), 0)
+
+    def test_a_confirmed_purchase_counts(self):
+        led = MarketLedger()
+        led.seed({"Bronze": 379})
+        led.bought("Mercury", 331)
+        self.assertEqual(led.bought_this_visit(), 331)
+
+    def test_a_reconcile_does_not_erase_what_was_bought(self):
+        led = MarketLedger()
+        led.seed({"Bronze": 379})
+        led.bought("Mercury", 331)
+        led.reconcile({"Bronze": 379, "Mercury": 331})
+        self.assertEqual(led.bought_this_visit(), 331)
+
+    def test_an_unreadable_amount_adds_no_invented_number(self):
+        led = MarketLedger()
+        led.bought("Mercury", None)
+        self.assertEqual(led.bought_this_visit(), 0)
+
 if __name__ == "__main__":
     unittest.main()
 

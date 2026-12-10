@@ -94,6 +94,15 @@ _TREND_MAP: dict[str, str] = {
 
 # ── Tile parsing ───────────────────────────────────────────────────────────────
 
+_MISREAD_PCT = re.compile(r'^(\d{2,3})\s*0/$')
+
+
+def _index_value(text: str) -> int:
+    """The index a token states: "97%" -> 97, and "970/" (the % misread) -> 97 too."""
+    m = _MISREAD_PCT.match(text.strip())
+    return int(m.group(1)) if m else int(re.sub(r"[^\d]", "", text))
+
+
 def _classify_token(text: str, tile_rel_y: int) -> str:
     """
     Classify a token into one of: index_pct | price | timer | trend |
@@ -109,8 +118,10 @@ def _classify_token(text: str, tile_rel_y: int) -> str:
     if re.match(r'^\d{2}:\d{2}:\d{2}$', t):
         return "timer"
 
-    # Price index %  e.g. "98%", "102 %"
-    if re.match(r'^\d+\s*%$', t):
+    # Price index %  e.g. "98%", "102 %" — and the "%" misread as "0/" ("970/" for 97%,
+    # 2026-12-09 at Davao), which otherwise reads as a number in the image column and beat
+    # the real stock badge (117) to become Pearl's stock.
+    if re.match(r'^\d+\s*%$', t) or _MISREAD_PCT.match(t):
         return "index_pct"
 
     # Strip trailing gain/loss suffix "(+150)" or "(-93)" before number parse.
@@ -488,7 +499,7 @@ def _parse_tile_from_button(button, text_els, tab: str,
         if kind == "timer":
             sold_out = True
         elif kind == "index_pct":
-            v = int(re.sub(r"[^\d]", "", text))
+            v = _index_value(text)
             if index_pct is None or abs(v - 100) < abs(index_pct - 100):
                 index_pct = v
         elif kind == "price":
@@ -714,6 +725,32 @@ def _tile_has_condition_ribbon(frame, cell) -> bool:
         return False
 
 
+# A LOCKED GOOD SAYS SO ACROSS ITS FOOT (2026-12-09, Davao). Rambutan and T'nalak carried a
+# red `Unlock Condition (0/1)` bar where the price strip goes. The corner ribbon above only
+# knows MAGENTA, and Rambutan's ribbon is green, so it read as buyable: the buy loop tapped it,
+# got a Trade Goods Info card with Load greyed, and sat there until its budget ran out.
+# Measured over the bottom fifth of each card: 0.62-0.63 red on both locked cards, 0.000 on
+# all six others. The bar is the lock itself, whatever colour the ribbon is.
+_LOCK_BAR_MIN_RED = 0.30
+
+
+def _tile_is_locked(frame, cell) -> bool:
+    """True when the card's foot is the red Unlock Condition bar instead of a price strip."""
+    try:
+        import numpy as np
+        h = cell.y2 - cell.y1
+        foot = np.asarray(frame.crop((cell.x1, cell.y2 - int(0.22 * h), cell.x2,
+                                      cell.y2)).convert("RGB")).astype(float)
+        if foot.size == 0:
+            return False
+        R, G, B = foot[..., 0], foot[..., 1], foot[..., 2]
+        red = ((R > 150) & (R - G > 80) & (R - B > 80)).mean()
+        return float(red) >= _LOCK_BAR_MIN_RED
+    except Exception as exc:
+        logger.debug(f"[market] lock-bar check skipped: {exc}")
+        return False
+
+
 def _tile_looks_sold_out(frame, cell) -> bool:
     """True when the tile's CARD is greyed — the single-frame sold-out signal.
 
@@ -891,7 +928,10 @@ def read_market_page_omni(
             good.index_pct = _recover_cell_index(frame, cell)
         # The greyed-out artwork is the sold-out state itself, independent of any timer text
         # (which is all `_classify_token` ever set this from) and of the quantity badge.
-        if tab == "purchase" and _tile_has_condition_ribbon(frame, cell):
+        if tab == "purchase" and _tile_is_locked(frame, cell):
+            logger.info(f"[{tab}] {good.name!r} carries the red Unlock Condition bar — locked")
+            good.conditional = True
+        elif tab == "purchase" and _tile_has_condition_ribbon(frame, cell):
             # CONDITIONAL BEFORE SOLD-OUT: a gated good may also read as greyed, and calling
             # it "sold out" sends the buy loop off to spend a blue gem that cannot help.
             logger.info(f"[{tab}] {good.name!r} carries a condition ribbon — gated, not empty")

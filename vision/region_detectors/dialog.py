@@ -111,6 +111,33 @@ class TitleBarBand:
     flatness:  float
 
 
+# TWO BARS IN ONE ROW ARE TWO BARS (2026-12-09, Davao, rotation 90). A Trade Goods Info
+# card's bar shared its rows with the dimmed cart panel's header behind it: the card's bar
+# at brightness 48-55, the header beside it at ~27 — the scrim halving it. Taken as one
+# strip, the two depths made it "not flat" (std 8.5 against 8.0), no bar was found, and the
+# card was read as the Purchase page. A scrim changes brightness by a factor, so a step of
+# this size between neighbouring columns is a change of depth, never paint.
+_BAR_DEPTH_STEP = 10.0
+
+
+def _same_depth_spans(cols, lum_rows, brown_rows) -> List[Tuple[int, int]]:
+    """Split the bar columns `cols` where the bar's brightness steps — one span per depth."""
+    import numpy as np
+    spans: List[Tuple[int, int]] = []
+    start = prev = int(cols[0])
+    prev_lum = None
+    for c in cols:
+        c = int(c)
+        col = lum_rows[:, c][brown_rows[:, c]]
+        v = float(np.median(col)) if col.size else prev_lum
+        if prev_lum is not None and v is not None and abs(v - prev_lum) > _BAR_DEPTH_STEP:
+            spans.append((start, prev))
+            start = c
+        prev, prev_lum = c, v
+    spans.append((start, prev))
+    return spans
+
+
 def find_title_bars(frame) -> List[TitleBarBand]:
     """Every brown chrome header on `frame`, brightest (frontmost) FIRST.
 
@@ -143,13 +170,15 @@ def find_title_bars(frame) -> List[TitleBarBand]:
         cols = np.where(brown[y0:y].sum(axis=0) > 0.5 * (y - y0))[0]
         if cols.size < _BAR_MIN_WIDTH_FRAC * w:
             continue
-        x1, x2 = int(cols.min()), int(cols.max())
-        paint = lum[y0:y, x1:x2][brown[y0:y, x1:x2]]
-        if paint.size == 0 or float(paint.std()) > _BAR_MAX_STD:
-            continue
-        bars.append(TitleBarBand(bbox=(x1, y0, x2, y),
-                                 luminance=float(np.median(paint)),
-                                 flatness=float(paint.std())))
+        for x1, x2 in _same_depth_spans(cols, lum[y0:y], brown[y0:y]):
+            if x2 - x1 < _BAR_MIN_WIDTH_FRAC * w:
+                continue
+            paint = lum[y0:y, x1:x2][brown[y0:y, x1:x2]]
+            if paint.size == 0 or float(paint.std()) > _BAR_MAX_STD:
+                continue
+            bars.append(TitleBarBand(bbox=(x1, y0, x2, y),
+                                     luminance=float(np.median(paint)),
+                                     flatness=float(paint.std())))
     bars.sort(key=lambda b: -b.luminance)
     return bars
 

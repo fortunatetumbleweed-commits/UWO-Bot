@@ -124,6 +124,17 @@ class TheCardsAreMeasuredFromTheFrame(unittest.TestCase):
         self.assertEqual(len(tiles), 3)
         self.assertEqual([t.w for t in tiles], [CARD_W] * 3)
 
+    def test_A_SELECTED_CARD_GLOWS_AND_IS_STILL_A_CARD(self):
+        """Davao 2026-12-09: the tile last tapped glows pale yellow — measured (248,249,196),
+        g/r ~1.0 where cream is 0.954. Only a fragment of the Graphite card was measured, the
+        grid came out 4x3, and Graphite was missing from the page."""
+        page = np.asarray(_page(3)).copy()
+        x = X0 + PITCH_X
+        page[Y0:Y0 + int(CARD_H * 0.6), x:x + CARD_W] = (248, 249, 196)
+        tiles = detect_goods_tiles(Image.fromarray(page))
+        self.assertEqual(len(tiles), 3)
+        self.assertEqual([(t.w, t.h) for t in tiles], [(CARD_W, CARD_H)] * 3)
+
     def test_the_background_is_not_a_dim_card(self):
         """Dim cream is WARM (b < r); the ground is neutral (b == r). That is what the ratio
         test separates, and why brightness alone could not."""

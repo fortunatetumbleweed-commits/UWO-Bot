@@ -19,7 +19,7 @@ from __future__ import annotations
 import unittest
 
 from brain.activities.market import FreeHold, Hold, MarketActivity, SellHold
-from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED
+from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED, WORKING
 
 
 class _State:
@@ -135,3 +135,21 @@ class WhatCrossesTheBoundary(unittest.TestCase):
         act = _activity(buy_fn=lambda port, goal, **k: {"met": True, "bought_total": 445})
         self.assertEqual(act.work(Hold({"Iron": 242}), _State()).observed["stopped_because"],
                          "goal met")
+
+
+class ARefusedPurchaseTabIsReportedNotClaimed(unittest.TestCase):
+    """Live 2026-12-09 at Davao: with a dialog over the market the Purchase finder refused
+    and tapped nothing, and the landing handler still reported "opened the purchase tab"."""
+
+    def test_the_landing_page_reports_the_refusal(self):
+        from brain.dispatcher import UNRECOGNISED
+        act = _activity(show_grid_fn=lambda: False)
+        res = act._on_market_landing(Hold({"Mercury": 10}), "Davao")
+        self.assertEqual(res.status, UNRECOGNISED)
+        self.assertNotEqual((res.observed or {}).get("did"), "opened the purchase tab")
+
+    def test_an_opened_tab_is_still_reported_as_opened(self):
+        act = _activity(show_grid_fn=lambda: True)
+        res = act._on_market_landing(Hold({"Mercury": 10}), "Davao")
+        self.assertEqual(res.status, WORKING)
+        self.assertEqual(res.observed["did"], "opened the purchase tab")

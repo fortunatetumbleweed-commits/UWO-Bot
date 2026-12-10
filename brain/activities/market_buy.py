@@ -402,8 +402,15 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
 
     # NOTHING BUYABLE HERE. Either everything this port sells is met, or its shelves are
     # empty — and only the second is worth a gem.
+    #
+    # A LOCKED GOOD IS NOT AN EMPTY SHELF, and no gem restocks it (2026-12-10, Davao): with
+    # Rambutan behind its red Unlock Condition bar this list held it as "empty", and the tick
+    # bought eleven restocks — 643 blue gems — for a shelf that can never fill. The older loop
+    # (`buy_to_goal._refreshable`) always excluded gated goods; this path never had.
+    locked = [m for m in orders if _locked(goods.get(m.lower()))]
     empty = [m for m in orders
-             if (goods.get(m.lower()) is not None and not tile_in_stock(goods[m.lower()]))]
+             if (goods.get(m.lower()) is not None and not tile_in_stock(goods[m.lower()])
+                 and m not in locked)]
     if empty and _cart_reading_is_doubtful(commit):
         # THE SHELF IS EMPTY AND THE CART IS UNREADABLE — which is exactly the shape of a
         # shelf that is empty because WE took it. Look again; never pay to find out.
@@ -490,7 +497,16 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         state.landed("restock_look")
         return {"do": "refreshed", "good": empty[0]}
 
+    if locked:
+        return {"do": "finished", "locked": locked,
+                "why": (f"{', '.join(locked)} locked here — behind an Unlock Condition, which "
+                        "no refresh can lift")}
     return {"do": "finished", "why": "nothing here is still wanted"}
+
+
+def _locked(good) -> bool:
+    """A good the shop shows but will not sell — gated by a condition, not out of stock."""
+    return good is not None and bool(getattr(good, "conditional", False))
 
 
 def _note_shelf(state, orders: Mapping, goods: Mapping) -> None:
@@ -607,7 +623,8 @@ def _worth_a_gem(state, orders: Mapping, goods: Mapping) -> bool:
         for material, s in material_states(state.ledger, dict(orders)).items():
             if s["state"] == "met":
                 continue
-            if (goods or {}).get(material.lower()) is not None:
+            good = (goods or {}).get(material.lower())
+            if good is not None and not _locked(good):
                 return True
     except Exception as exc:
         logger.debug(f"[market] could not weigh the refresh: {exc}")

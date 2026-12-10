@@ -389,7 +389,8 @@ class MarketActivity:
             # Then go back. Two actions, two ticks, and no capture the dispatcher has not made.
             if self._state.ledger is None:
                 self._state.ledger = self._seed_from_this_page()
-            self._show_purchase_grid()
+            if not self._show_purchase_grid():
+                return self._purchase_tab_refused(port)
             self._state.did("switched to the purchase tab")
             return ActivityResult(WORKING, {**self._observed(port),
                                             "did": "switched to the purchase tab"},
@@ -444,7 +445,7 @@ class MarketActivity:
                 orders = getattr(self._goal_orders, "orders", None) or self._goal_orders
                 if orders:
                     out["materials"] = material_states(self._state.ledger, dict(orders))
-                out["bought_total"] = sum(v for v in (self._state.ledger.fleet or {}).values())
+                out["bought_total"] = self._state.ledger.bought_this_visit()
             except Exception as exc:
                 logger.debug(f"[market] could not summarise the ledger: {exc}")
         return out
@@ -457,7 +458,8 @@ class MarketActivity:
         stock versus the fleet's hold), which is how a Purchase page was once read as the hold.
         """
         if isinstance(goal, Hold):
-            self._show_purchase_grid()
+            if not self._show_purchase_grid():
+                return self._purchase_tab_refused(port)
             self._state.did("opened the purchase tab")
             return ActivityResult(WORKING, {"port": port, "did": "opened the purchase tab"},
                                   detail=f"buy at {port}")
@@ -471,11 +473,22 @@ class MarketActivity:
         return ActivityResult(WORKING, {"port": port, "did": "opened the sell tab"},
                               detail=f"sell at {port}")
 
-    def _show_purchase_grid(self) -> None:
+    def _show_purchase_grid(self) -> bool:
+        """Open the Purchase tab. False when it could not be found — nothing was tapped.
+
+        An injected opener that returns None is taken as having tapped (the test stubs)."""
         if self._show_grid is not None:
-            self._show_grid()
-            return
-        _default_show_purchase_grid()
+            return self._show_grid() is not False
+        return _default_show_purchase_grid()
+
+    def _purchase_tab_refused(self, port: str) -> ActivityResult:
+        """Report the refusal instead of claiming the tab opened. Live 2026-12-09 the landing
+        handler logged "opened the purchase tab" on three steps where the finder had refused
+        and tapped nothing — a report the dispatcher had no reason to doubt."""
+        logger.warning("[market] the Purchase tab could not be found — reporting rather than "
+                       "claiming a switch that did not happen")
+        return ActivityResult(UNRECOGNISED, self._observed(port),
+                              detail="the Purchase tab would not open")
 
     def _on_our_dialog(self, goal: Any, port: str) -> ActivityResult:
         """OUR OWN card — complete it with ONE tap and hand back.
@@ -1009,7 +1022,8 @@ MarketActivity._HANDLERS = {
 }
 
 
-def _default_show_purchase_grid() -> None:
-    """Open the Purchase tab. The market opens on its greeting page, not the goods grid."""
+def _default_show_purchase_grid() -> bool:
+    """Open the Purchase tab. The market opens on its greeting page, not the goods grid.
+    False when the tab was not found, and nothing was tapped."""
     from actions.buy_materials import show_purchase_grid
-    show_purchase_grid(settle=2.0)      # a miss is logged there; the next step sees the page
+    return show_purchase_grid(settle=2.0)

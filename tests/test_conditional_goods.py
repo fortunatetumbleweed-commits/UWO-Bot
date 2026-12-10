@@ -22,7 +22,7 @@ import unittest
 from PIL import Image
 
 from actions.buy_materials import tile_in_stock
-from vision.market_reader import _tile_has_condition_ribbon
+from vision.market_reader import _tile_has_condition_ribbon, _tile_is_locked
 
 
 class _Cell:
@@ -71,6 +71,37 @@ class GatedGoodsAreSkippedNotRefreshed(unittest.TestCase):
 
     def test_a_genuinely_empty_shelf_still_does(self):
         self.assertFalse(tile_in_stock(self._g(sold_out=True)))
+
+
+class _Card:
+    def __init__(self, x1, y1, x2, y2):
+        self.x1, self.y1, self.x2, self.y2 = x1, y1, x2, y2
+
+
+def _card_with_foot(foot_rgb):
+    """A cream card whose bottom fifth is `foot_rgb` — the price strip, or the lock bar."""
+    img = Image.new("RGB", (2400, 1080), (38, 36, 38))
+    img.paste(Image.new("RGB", (431, 234), (216, 206, 196)), (475, 680))
+    img.paste(Image.new("RGB", (411, 30), foot_rgb), (485, 880))
+    return img
+
+
+class TheRedUnlockBarMarksALockedGood(unittest.TestCase):
+    """Davao 2026-12-09: Rambutan's corner ribbon is GREEN, so the magenta test passed it as
+    buyable; the buy tapped it and sat on a Trade Goods Info card with Load greyed. The red
+    `Unlock Condition (0/1)` bar across its foot is the lock, whatever the ribbon's colour.
+    Measured 0.62 red on both locked cards, 0.000 on all six others."""
+
+    CARD = _Card(475, 680, 906, 914)
+
+    def test_the_red_bar_is_a_lock(self):
+        self.assertTrue(_tile_is_locked(_card_with_foot((206, 60, 50)), self.CARD))
+
+    def test_a_tan_price_strip_is_not(self):
+        self.assertFalse(_tile_is_locked(_card_with_foot((149, 121, 82)), self.CARD))
+
+    def test_the_yellow_specialties_bar_is_not(self):
+        self.assertFalse(_tile_is_locked(_card_with_foot((230, 190, 20)), self.CARD))
 
 
 if __name__ == "__main__":
