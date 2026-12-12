@@ -1306,7 +1306,12 @@ def detect_keypad_grid(frame, elements=None) -> dict:
         # this, unrelated elements elsewhere on screen join the grid and shift every
         # column: on the live frame a stray box at x=287 created a phantom first column,
         # so "1" was read as "2" and every digit was off by one.
-        below = [e for e in els if e.y1 >= title.y2 and (e.y1 - title.y2) < 120]
+        # DIRECTLY under the title: the display spans the title's centre. Width alone took
+        # the investment screen's right-panel `Industry LV 10` (542px, behind the dialog)
+        # over the real 491px display on 2026-12-11, and no key was found.
+        tcx = (title.x1 + title.x2) / 2
+        below = [e for e in els if e.y1 >= title.y2 and (e.y1 - title.y2) < 120
+                 and e.x1 <= tcx <= e.x2]
         if not below:
             return {}
         display = max(below, key=lambda e: e.x2 - e.x1)
@@ -1505,8 +1510,15 @@ def _read_keypad_display(frame: Image.Image, digits: dict,
         return None
     try:
         from vision.ocr import _get_reader
-        raw = _get_reader().readtext(np.array(frame.crop(box)), detail=0,
-                                     allowlist="0123456789")
+        crop = frame.crop(box)
+        raw = _get_reader().readtext(np.array(crop), detail=0, allowlist="0123456789")
+        if not raw:
+            # A LONE DIGIT IN A WIDE FIELD is often not proposed at all: live 2026-12-11 a
+            # `9` on the invest keypad read as nothing three times running (and the same
+            # frame read `9` as RGBA, nothing as RGB). Enlarged 2x it reads. Still only a
+            # reading — the caller presses Enter only when it EQUALS what was typed.
+            big = crop.convert("RGB").resize((crop.width * 2, crop.height * 2))
+            raw = _get_reader().readtext(np.array(big), detail=0, allowlist="0123456789")
     except Exception as exc:
         logger.debug(f"  Keypad display OCR failed: {exc}")
         return None

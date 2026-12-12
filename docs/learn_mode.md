@@ -167,6 +167,12 @@ and AFTER it finishes, and the relation between them that means it worked. It is
 | success | `P1 ≥ target`, and `P1 − P0` and `R0 − R1` match what the dialog's bottom bar said would be spent and gained | |
 | progress | `P1 > P0` but below target | not a failure; the goal is not met yet |
 
+**Built 2026-12-10** as `brain.investment.judge`, with the user's rule: target 1,000 of OUR
+points (`Investment Point Goal`); deeds first, at any ducat balance; ducats only for what
+the deeds cannot cover, never below 10 billion. Verdicts: `success`, `stopped` (the rules
+allow no more), `short`, `nothing_spent`, `spent_not_gained`, `rule_broken` (met, but money
+spent against the rule), `unreadable`. `run_invest.py` logs it as `RESULT` at the end.
+
 **Two levels of check, not one:**
 
   * per STEP — the transition's promise (Principle #9): did this action land where it said?

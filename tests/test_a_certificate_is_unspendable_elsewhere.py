@@ -10,6 +10,12 @@ from brain.investment import (DEFAULT_TARGET, DUCATS_PER_POINT, DUCAT_RESERVE,
                               Payment, plan_payment)
 
 
+# These pin the rule on the 2,000 target they were written at; the target is now 1,000 and
+# the ducat floor 10 billion (user, 2026-12-10). Both are passed explicitly where it matters.
+T = 2_000
+RICH = 50_000_000_000          # well above the 10-billion floor
+
+
 class TestPaymentPlan(unittest.TestCase):
 
     def test_a_red_port_is_cleared_by_one_silver(self):
@@ -25,19 +31,19 @@ class TestPaymentPlan(unittest.TestCase):
 
     def test_bronze_is_preferred_when_it_can_do_the_whole_job(self):
         """200 bronze is 4,000 points — enough, and it saves the silver for another port."""
-        p = plan_payment(43, {"silver": 5, "bronze": 200}, ducats=5_000_000_000)
+        p = plan_payment(43, {"silver": 5, "bronze": 200}, ducats=RICH, target=T)
         self.assertEqual(p.certificates, {"bronze": 98})     # 97 exact + 1 for the remainder
         self.assertNotIn("silver", p.certificates)
         self.assertEqual(p.ducats, 0)
 
     def test_without_certificates_it_pays_the_exact_ducats(self):
-        p = plan_payment(43, {}, ducats=5_000_000_000)
+        p = plan_payment(43, {}, ducats=RICH, target=T)
         self.assertEqual(p.certificates, {})
         self.assertEqual(p.ducats, 1_957 * DUCATS_PER_POINT)
         self.assertTrue(p.reaches_target)
 
     def test_the_reserve_is_never_broken_into(self):
-        """A billion is for running the fleet. What is above it is all that may be spent."""
+        """Ten billion is kept for running the fleet. What is above it is all that may be spent."""
         ducats = DUCAT_RESERVE + 10_000_000          # 200 points' worth above the reserve
         p = plan_payment(0, {}, ducats=ducats)
         self.assertEqual(p.ducats, 10_000_000)
@@ -51,7 +57,7 @@ class TestPaymentPlan(unittest.TestCase):
         self.assertEqual(p.shortfall, DEFAULT_TARGET)
 
     def test_gold_is_ten_ports_worth_and_is_not_spent_on_one(self):
-        p = plan_payment(43, {"gold": 3}, ducats=DUCAT_RESERVE)
+        p = plan_payment(43, {"gold": 3}, ducats=DUCAT_RESERVE, target=T)
         self.assertEqual(p.certificates, {})
         self.assertEqual(p.shortfall, 1_957)
 
@@ -66,7 +72,7 @@ class TestPaymentPlan(unittest.TestCase):
 
     def test_certificates_cover_first_and_ducats_only_finish(self):
         """One silver plus ducats for what it leaves, never ducats for the whole."""
-        p = plan_payment(0, {"silver": 1}, ducats=5_000_000_000, target=3_000)
+        p = plan_payment(0, {"silver": 1}, ducats=RICH, target=3_000)
         self.assertEqual(p.certificates, {"silver": 1})
         self.assertEqual(p.ducats, 1_000 * DUCATS_PER_POINT)
         self.assertTrue(p.reaches_target)

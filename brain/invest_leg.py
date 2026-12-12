@@ -32,34 +32,40 @@ dialog without the covered panel at all. The holding is read only to decide whet
 fields, and the dialog prints the result of that: `Investment Point N`. So the commit is
 gated on N, read back from the screen.
 
-**And the gate asks whether the TARGET IS REACHED, not whether N equals the plan.** That
-difference matters here: the dialog opens pre-filled with the Regular Investment minimum of
-50,000 ducats, which is one point the plan never asked for. Demanding equality would refuse
-every commit forever over a point worth 50,000 ducats out of a 98-billion balance. Asking
-"does this reach 2,000?" accepts it and moves on — which is what a condition does and what an
-equality check cannot.
+**And the gate asks whether the TARGET IS REACHED, not whether N equals the plan** — a
+condition, bounded above: a mis-typed 9,600 where 96 was meant buys 192,000 points, so N is
+refused when it exceeds the target by more than a silver's worth.
 
-The overshoot bound is what keeps that honest: a mis-typed 9,600 where 96 was meant buys
-192,000 points, so N is refused when it exceeds the need by more than one target's worth.
+The dialog opens pre-filled with the Regular Investment minimum of 50,000 ducats. That point
+was once tolerated; since the user's rule of 2026-12-10 (deeds pay whenever they can) the leg
+sets the Regular row to exactly the planned ducats, zeroing it with `Min` when the deeds pay.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
 
-from brain.investment import DEFAULT_TARGET, Payment
+from brain.investment import CERTIFICATES, DEFAULT_TARGET, Payment
 
-# A commit may overshoot by up to one target's worth — the slack a single certificate
-# denomination can introduce — and never by more. A typo adds a digit, not a denomination.
-MAX_OVERSHOOT = DEFAULT_TARGET
+# A commit may overshoot by up to one silver's worth — the slack the deeds-first top-up can
+# introduce (a port at 999 cleared with a silver lands at 2,999) — and never by more. A typo
+# adds a digit, not a denomination. Tied to the silver, not to the target: with a 1,000
+# target a one-target bound would refuse the very silver the rule says to spend.
+MAX_OVERSHOOT = dict(CERTIFICATES)["silver"]
 
 # The plan's rows, in the order the dialog draws them.
-_ROW_FOR = {"bronze": "Bronze Share Certificate",
-            "silver": "Silver Share Certificate",
-            "gold": "Gold Share Certificate"}
+# Asked for by DENOMINATION: the full name varies by dialog (`Share Certificate`,
+# `Exploration Sponsorship Letter`), and `InvestDialog.row` matches a prefix.
+_ROW_FOR = {"bronze": "Bronze", "silver": "Silver", "gold": "Gold"}
 
 DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED, CLOSE_DIALOG, UNREADABLE = (
     "done", "open_dialog", "set_amount", "commit", "blocked", "close_dialog", "unreadable")
+
+# The Regular row's own `Min` button. The keypad cannot zero it — 50,000 is the row's floor
+# until a deed is staged — and the 2026-12-09 recording zeroed it exactly this way: stage the
+# letter FIRST, then Min (50,000 -> 0).
+SET_MIN = "set_min"
+_REGULAR = "Regular"
 
 # A REFUSAL AND A FAILED LOOK ARE NOT THE SAME ANSWER. `BLOCKED` means the world said no and
 # the leg should stop; `UNREADABLE` means the number is on the screen and this parse did not
@@ -105,7 +111,7 @@ def verify(step: "Step", seen: Seen, *, target: int = DEFAULT_TARGET):
             return ELSEWHERE, "a modal is up but it is not the invest dialog"
         return NO_CHANGE, "no dialog opened"
 
-    if step.action == SET_AMOUNT:
+    if step.action in (SET_AMOUNT, SET_MIN):
         if not has_dialog:
             return ELSEWHERE, "the dialog closed while entering an amount"
         row = seen.dialog.row(step.row)
@@ -125,11 +131,14 @@ def verify(step: "Step", seen: Seen, *, target: int = DEFAULT_TARGET):
         # which covers the panel reporting it. What the dialog itself does in the instant
         # after a commit has never been observed; when it has been, the cheaper promise
         # belongs here and this becomes the heavy check behind it.
+        # The promise is what the dialog said the commit would buy (`expect`) — the target
+        # for a full payment, less for a deeds-only one the rules stopped short.
+        want = step.expect or target
         if seen.held is None:
             return NO_CHANGE, "the holding is not readable from here yet"
-        if seen.held >= target:
+        if seen.held >= want:
             return LANDED, f"the port now holds {seen.held:,}"
-        return NO_CHANGE, f"the port holds {seen.held:,}, short of {target:,}"
+        return NO_CHANGE, f"the port holds {seen.held:,}, short of the {want:,} committed"
 
     return ELSEWHERE, f"nothing is declared for {step.action!r}"
 
@@ -148,13 +157,19 @@ def next_step(*, held: Optional[int],
               payment: Payment,
               dialog=None,
               target: int = DEFAULT_TARGET,
-              need: Optional[int] = None) -> Step:
+              need: Optional[int] = None,
+              deeds_known: bool = True,
+              held_before: Optional[int] = None) -> Step:
     """What to do about this port, right now.
 
     `held` is the port's current points, readable only while NO dialog covers the panel —
     which is why it is used to decide whether to START, and never to decide whether to
     commit. The commit is gated on the dialog's own `total_after`. `need` is accepted for
     callers that size a payment and is not consulted here.
+
+    `deeds_known=False` says the payment was sized without seeing the deeds — they are only
+    shown inside the dialog. An empty payment then means "look", not "nothing can pay": a
+    fleet below the ducat floor still invests with deeds.
     """
     if dialog is None or not dialog.rows:
         # Nothing is covering the panel, so this is where the holding is READ and the need
@@ -165,6 +180,10 @@ def next_step(*, held: Optional[int],
             return Step(BLOCKED, why="cannot read what this port holds")
         if held >= target:
             return Step(DONE, why=f"the port holds {held:,} of {target:,}")
+        if payment.is_empty and not deeds_known:
+            return Step(OPEN_DIALOG,
+                        why=f"holds {held:,}, needs {target - held:,}; the deeds are only "
+                            f"shown in the dialog")
         if payment.is_empty:
             return Step(BLOCKED,
                         why=f"needs {target - held:,} points and nothing can pay for them")
@@ -184,10 +203,48 @@ def next_step(*, held: Optional[int],
             return Step(SET_AMOUNT, row=row_name, amount=count,
                         why=f"{key}: {row.entered} entered, {count} planned")
 
+    # THEN THE DUCATS — exactly what the plan says, and 0 when the deeds pay. The dialog
+    # opens with the Regular row pre-filled at its 50,000 minimum; left there, it spends
+    # ducats the rule says the deeds should have saved (user, 2026-12-10). Last, because the
+    # row only goes below 50,000 once a deed is staged.
+    reg = dialog.row(_REGULAR)
+    if reg is None:
+        return Step(UNREADABLE, why="the Regular Investment row was not in this parse")
+    want = int(payment.ducats)
+    if want and reg.available is not None and reg.available < want:
+        return Step(BLOCKED, why=f"plan wants {want:,} ducats but the dialog allows "
+                                 f"{reg.available:,}")
+    if reg.entered != want:
+        if want == 0:
+            return Step(SET_MIN, row=_REGULAR, amount=0,
+                        why=f"ducats: {reg.entered} entered, the deeds pay — Min to 0")
+        return Step(SET_AMOUNT, row=_REGULAR, amount=want,
+                    why=f"ducats: {reg.entered} entered, {want:,} planned")
+
     # Every row is set. THE DIALOG NOW STATES THE RESULTING TOTAL, which answers the leg's
     # condition directly — so nothing here needs the holding that the dialog covers.
     if dialog.total_after is None:
         return Step(UNREADABLE, why="the dialog's resulting total was not in this parse")
+
+    # THE BAR CHECKS ITSELF: total minus gain is what the port holds now, measured before the
+    # dialog opened. Live 2026-12-11 a frame taken as the bar updated read `30,001` for
+    # `3,000 (+2,000)` and the overshoot gate refused a correct payment. A reading that fails
+    # its own arithmetic is a bad LOOK, not a verdict (Guiding Principle #3).
+    gain = getattr(dialog, "gain", None)
+    if held_before is not None and gain is not None \
+            and dialog.total_after - gain != held_before:
+        return Step(UNREADABLE,
+                    why=f"the bar reads {dialog.total_after:,} (+{gain:,}) but the port "
+                        f"holds {held_before:,} — misread, looking again")
+
+    if dialog.total_after < target and payment.shortfall and payment.certificates \
+            and not payment.ducats and dialog.total_after > (held or 0):
+        # DEEDS FIRST, AS LONG AS THERE ARE DEEDS (user, 2026-12-10): the plan spends every
+        # deed it can and no ducats — the floor forbids them — so this is all the rules allow.
+        # Commit it; the goal stays unmet and the next look says so.
+        return Step(COMMIT, expect=dialog.total_after,
+                    why=f"the deeds take the port to {dialog.total_after:,} of {target:,} — "
+                        f"all the rules allow; committing them")
 
     if dialog.total_after < target:
         return Step(BLOCKED,

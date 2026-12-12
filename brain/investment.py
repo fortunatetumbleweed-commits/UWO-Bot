@@ -20,20 +20,25 @@ reason to prefer it: a silver buys 2,000 investment points and nothing else in t
 while the same 100M ducats also buys cargo, ships and crew. Spending the narrow currency
 first is not a discount, it is keeping the wide one.
 
-## Why the target is 2,000 and not 500
+## The rule (user, 2026-12-10)
 
-500 is the floor for receiving ANY weekly reward, so a port below it pays nothing. But
-points DECAY, and the rate escalates with neglect (5/5/7/10/15/20% by weeks since the last
-investment) — a port left at 500 is red again the next week, while 2,000 survives about seven
-weeks of the worst band.
+    the goal       this port holds >= 1,000 of OUR investment points
+                   (the right panel's `Investment Point Goal`, the same figure as our own
+                   row in the ranking)
+    deeds first    as long as there are deeds, invest with deeds — at ANY ducat balance
+    then ducats    only for what the deeds cannot cover, and never below 10 billion
+    stop           no deeds left and the balance at the floor: the goal may stay unmet
 
-That trade is decided by what a revisit COSTS, and the fleet must SAIL to each port and walk
-into its Bureau (user, 2026-10-06). Voyages are the expensive part of this task by a wide
-margin, so the right target is the one that minimises revisits — which is what 2,000 is.
+The target was 2,000 until 2026-12-10, chosen to survive ~7 weeks of decay between revisits
+(500 is only the floor for receiving any weekly reward). The user set 1,000.
+
+`judge` below is how a run is told it SUCCEEDED: the before/after readings, the goal, and
+whether the rules were kept — never "the last step reported success" (Principle #8).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Optional
 
 DUCATS_PER_POINT = 50_000
 
@@ -41,10 +46,11 @@ DUCATS_PER_POINT = 50_000
 CERTIFICATES = (("gold", 20_000), ("silver", 2_000), ("bronze", 20))
 
 REWARD_FLOOR = 500          # below this a port pays nothing at the weekly clearing
-DEFAULT_TARGET = 2_000      # ~7 weeks of worst-case decay before it falls back under 500
+DEFAULT_TARGET = 1_000      # user, 2026-12-10 (was 2,000)
 
-# Kept for running the fleet — cargo, repairs, crew (user). Investment never eats into it.
-DUCAT_RESERVE = 1_000_000_000
+# Ducats are never spent below this (user, 2026-12-10; was 1 billion). Deeds are not bound
+# by it: they buy nothing else, so a fleet under the floor still invests with deeds.
+DUCAT_RESERVE = 10_000_000_000
 
 
 @dataclass(frozen=True)
@@ -122,3 +128,105 @@ def plan_payment(current: int,
     points = (int(target) - int(current)) - need
     return Payment(certificates=spend, ducats=ducats_spent,
                    points=points, shortfall=need)
+
+
+# ── Did the run SUCCEED? The before/after criterion (docs/learn_mode.md §6) ──────────────
+
+SUCCESS = "success"                  # the port holds >= target and every rule was kept
+STOPPED = "stopped"                  # short of target, and the rules allow nothing more
+SHORT = "short"                      # short of target, more could still be paid
+NOTHING_SPENT = "nothing_spent"      # nothing moved — safe to try again another way
+SPENT_NOT_GAINED = "spent_not_gained"  # ducats left that the points do not account for
+RULE_BROKEN = "rule_broken"          # the goal may be met, but money was spent against the rule
+UNREADABLE = "unreadable"            # a reading is missing — no verdict, never a guess
+
+# Usable deeds, as `plan_payment` spends them by default: gold is never spent on one port.
+_USABLE = {name: worth for name, worth in CERTIFICATES if name != "gold"}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the screen showed at one moment. Observations only (Principle #2).
+
+    `points` is OUR investment in this port — `Investment Point Goal`, read with no dialog
+    over it. `ducats` is the top bar. `deeds` is what the invest dialog OFFERED, the only
+    place they are shown; None when it was not read.
+    """
+    points: Optional[int]
+    ducats: Optional[int]
+    deeds: Optional[dict] = None
+
+
+@dataclass(frozen=True)
+class Judgement:
+    verdict: str
+    why: str
+    broken: tuple = ()          # each rule the run broke, in words
+    unchecked: tuple = ()       # each rule the readings could not check
+
+
+def judge(before: Reading, after: Reading, *,
+          target: int = DEFAULT_TARGET, reserve: int = DUCAT_RESERVE) -> Judgement:
+    """Whether an investment run succeeded, from what the screen showed before and after.
+
+    The arithmetic is the game's own, confirmed live: every currency buys at the same rate,
+    so the points gained, less what the ducats bought, is what the deeds bought.
+    """
+    if None in (before.points, after.points, before.ducats, after.ducats):
+        return Judgement(UNREADABLE, "a before or after reading of points or ducats is missing")
+
+    gained = after.points - before.points
+    ducats_spent = max(0, before.ducats - after.ducats)
+    deed_points = gained - ducats_spent // DUCATS_PER_POINT
+    need = max(0, target - before.points)
+    broken, unchecked = [], []
+
+    if deed_points < 0:
+        return Judgement(SPENT_NOT_GAINED,
+                         f"{ducats_spent:,} ducats left but only {gained:,} points came — "
+                         f"something was paid for and not received")
+
+    if ducats_spent:
+        if after.ducats < reserve:
+            broken.append(f"ducats were spent down to {after.ducats:,}, below the "
+                          f"{reserve:,} floor")
+        if before.deeds is None:
+            unchecked.append("deeds first — the deeds held before were not read")
+        else:
+            usable = sum(int(before.deeds.get(k, 0) or 0) * w for k, w in _USABLE.items())
+            if deed_points < min(usable, need):
+                broken.append(f"ducats were spent while deeds worth {usable:,} points were "
+                              f"held; the deeds bought only {deed_points:,}")
+            elif deed_points >= need:
+                # The deeds covered the need on their own, so no ducat was required — the
+                # dialog's pre-filled 50,000 Regular minimum lands here unless it is zeroed.
+                broken.append(f"{ducats_spent:,} ducats were spent although the port "
+                              f"already held {before.points:,} of {target:,}" if not need else
+                              f"{ducats_spent:,} ducats were spent although the deeds "
+                              f"covered the {need:,} points needed")
+    if broken:
+        return Judgement(RULE_BROKEN, "; ".join(broken), tuple(broken), tuple(unchecked))
+
+    if after.points >= target:
+        how = ("already held before the run" if not gained and not ducats_spent else
+               f"{before.points:,} -> {after.points:,}: deeds bought {deed_points:,}, "
+               f"ducats {ducats_spent // DUCATS_PER_POINT:,}")
+        return Judgement(SUCCESS, f"the port holds {after.points:,} of {target:,} — {how}",
+                         (), tuple(unchecked))
+
+    # SHORT OF TARGET. Whether that is the rules stopping it or the run giving up early
+    # depends on whether anything was left to pay with.
+    if before.deeds is None:
+        deeds_left = None
+    else:
+        usable = sum(int(before.deeds.get(k, 0) or 0) * w for k, w in _USABLE.items())
+        deeds_left = usable - deed_points > 0
+    ducats_left = after.ducats - reserve >= DUCATS_PER_POINT
+    where = f"the port holds {after.points:,} of {target:,}"
+    if deeds_left is False and not ducats_left:
+        return Judgement(STOPPED, f"{where}; no deeds left and ducats at the "
+                                  f"{reserve:,} floor — the rules allow no more",
+                         (), tuple(unchecked))
+    if not gained and not ducats_spent:
+        return Judgement(NOTHING_SPENT, f"{where}; nothing was spent", (), tuple(unchecked))
+    return Judgement(SHORT, f"{where}; more could still be paid", (), tuple(unchecked))

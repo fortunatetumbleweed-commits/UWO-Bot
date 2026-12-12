@@ -1,14 +1,14 @@
 {
   "name": "investment",
-  "goal": "The investment points of the player should increase after the session is finished",
+  "goal": "This port holds at least 1,000 of OUR investment points - the right panel's 'Investment Point Goal', the same figure as our own row in the ranking. Judged from readings before and after the run (points, ducats, deeds offered in the dialog) by brain.investment.judge, never by the last step's report.",
   "created": "2026-12-08T12:44:58",
   "branch_points": {
     "payment": {
       "name": "payment",
       "options": {
-        "ducats": null,
-        "ducats_and_deed": null,
-        "deed": null
+        "ducats": "only when no deeds are held; never take the balance below 10 billion - at the floor, stop with the goal unmet",
+        "ducats_and_deed": "when the deeds held cannot cover the need: every usable deed first, ducats only for the rest, never below 10 billion",
+        "deed": "always first: as long as deeds are held, invest with deeds, at any ducat balance (gold is never spent on one port)"
       }
     }
   },

@@ -47,10 +47,28 @@ from loguru import logger
 
 _FIELD = re.compile(r"^([\d,.]+)\s*/\s*([\d,.]+)$")
 
-# The row labels this dialog can show. Matched as a prefix so `Bronze Share Certificate` and a
-# truncated `Bronze Share Certifica` are the same row.
-_ROWS = ("Regular Investment", "Bronze Share Certificate",
-         "Silver Share Certificate", "Gold Share Certificate")
+# A row is known by its DENOMINATION, the label's first word — not by its full name, which
+# varies by dialog: `Bronze Share Certificate` on 2026-10-07, `Bronze Exploration Sponsorship
+# Letter` in the 2026-12-09 recording, where matching the full name read no deeds at all.
+# The row keeps the name the game printed; callers ask for it by denomination.
+_DEED_WORDS = ("certificate", "letter")
+_DENOMINATIONS = ("bronze", "silver", "gold")
+
+# `0/270` read as `270`, `0/10` as `/10`: the bright entered figure on the grey field is
+# dropped by the whole-frame parse. A half-read field cannot say what was entered, so it is
+# re-read from a crop.
+_BARE = re.compile(r"^/?[\d,.]+$")
+_JOINED_FIELD = re.compile(r"(\d[\d,.]*)\s*/\s*(\d[\d,.]*)")
+
+
+def _row_name(lab: str) -> Optional[str]:
+    low = lab.lower()
+    if low.startswith("regular invest"):
+        return lab
+    first = low.split(" ", 1)[0]
+    if first in _DENOMINATIONS and any(w in low for w in _DEED_WORDS):
+        return lab
+    return None
 
 _POINT_LABEL = "investment point"
 
@@ -63,6 +81,7 @@ _TOTAL_GAIN = re.compile(r"^([\d,.]+)\s*[/(\s]*\+\s*([\d,.]+)\)?$")
 # to every fragment joined in x order, so it does not care where the splits fall.
 _JOINED_TOTAL_GAIN = re.compile(r"(\d[\d,.]*)\s*[/()\s]*\+\s*(\d[\d,.]*)")
 _TOTAL_LABEL = "total investment"
+_GROUPED = re.compile(r"\d{1,3}(?:[,.]\d{3})*")      # 3,000 / 2.000 / 12 — never 3,0001
 
 
 def _digits(s: str) -> Optional[int]:
@@ -128,17 +147,28 @@ def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
 
         rows: Dict[str, InvestRow] = {}
         last_label: Optional[str] = None
+        bare: Dict[str, tuple] = {}            # label -> the bare number in its field slot
         for _, _, lab, box in items:
-            for name in _ROWS:
-                if lab.lower().startswith(name.lower()[:14]):
-                    last_label = name
-                    break
+            name = _row_name(lab)
+            if name:
+                last_label = name
+                continue
             m = _FIELD.match(lab)
             if m and last_label and last_label not in rows:
                 rows[last_label] = InvestRow(name=last_label,
                                              entered=_digits(m.group(1)),
                                              available=_digits(m.group(2)),
                                              field_box=box)
+            elif (_BARE.match(lab) and last_label and last_label not in bare
+                  and box[2] - box[0] >= 200):
+                bare[last_label] = box             # field-wide, so the field, not a price
+        for name, box in bare.items():
+            if name in rows or frame is None:
+                continue
+            got = _field_from_crop(frame, box)
+            if got:
+                rows[name] = InvestRow(name=name, entered=got[0], available=got[1],
+                                       field_box=box)
 
         total_after = gain = ducats = None
         for i, (y, x, lab, box) in enumerate(items):
@@ -146,7 +176,11 @@ def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
             if low.startswith(_POINT_LABEL) and total_after is None:
                 raw = _label_right_of(items, i)
                 m = _TOTAL_GAIN.match(raw or "")
-                if m:
+                # WELL-FORMED OR NOT AT ALL: live 2026-12-11 the whole-frame parse returned
+                # `3,0001+2,000` for `3,000 (+2,000)` — the green badge's edge read as a `1` —
+                # and that is 30,001. A group of four digits after a comma is not a number the
+                # game prints, so the figure is left to the enlarged crop below.
+                if m and _GROUPED.fullmatch(m.group(1)) and _GROUPED.fullmatch(m.group(2)):
                     total_after, gain = _digits(m.group(1)), _digits(m.group(2))
                 # A BARE NUMBER IS REFUSED. Total and gain cannot be told apart from one
                 # figure, and mistaking the gain for the total under-reads the result by the
@@ -159,6 +193,23 @@ def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
     except Exception as exc:              # noqa: BLE001 — a detector must not raise
         logger.debug(f"[invest-dialog] read failed: {exc}")
         return InvestDialog()
+
+
+def _field_from_crop(frame, box):
+    """`(entered, available)` re-read from an enlarged crop of one field, or None."""
+    try:
+        from vision.omniparser import parse_fast_cached
+        crop = frame.crop((box[0] - 4, box[1] - 4, box[2] + 4, box[3] + 4))
+        crop = crop.convert("RGB").resize((crop.width * 3, crop.height * 3))   # see above
+        frags = sorted((int(getattr(e, "x1", 0)), (getattr(e, "label", "") or "").strip())
+                       for e in parse_fast_cached(crop))
+        m = _JOINED_FIELD.search("".join(f for _, f in frags if f and f.lower() != "icon"))
+        if not m:
+            return None
+        return _digits(m.group(1)), _digits(m.group(2))
+    except Exception as exc:              # noqa: BLE001
+        logger.debug(f"[invest-dialog] field crop read failed: {exc}")
+        return None
 
 
 def _label_right_of(items, i: int) -> Optional[str]:
@@ -283,7 +334,9 @@ def _total_from_crop(frame, items):
                            right[0] - pad, max(left[3], right[3]) + pad))
         if crop.width < 10 or crop.height < 10:
             return None, None
-        crop = crop.resize((crop.width * 3, crop.height * 3))
+        # RGB, ALWAYS: the runner's screencap is RGBA, and on 2026-12-11 the same bar read
+        # `3,000 (+2,000)` as RGB and `30,001 (+2,000)` as RGBA.
+        crop = crop.convert("RGB").resize((crop.width * 3, crop.height * 3))
         # JOIN THE FRAGMENTS, THEN READ THE WHOLE STRING. Enlarged, the parse splits this
         # figure differently every time — `Y2,008` + `+1,921` on one tick, `Y2,008` + `+1,`
         # + `921` on the next — so matching per element reads the gain as 1. Concatenating

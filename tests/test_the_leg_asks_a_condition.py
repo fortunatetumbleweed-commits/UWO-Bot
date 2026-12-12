@@ -16,8 +16,18 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 from brain.invest_leg import (BLOCKED, COMMIT, DONE, OPEN_DIALOG, SET_AMOUNT,
-                              MAX_OVERSHOOT, next_step)
+                              MAX_OVERSHOOT)
+from brain.invest_leg import next_step as _next_step
 from brain.investment import plan_payment
+
+# These pin the MECHANISM on the Kilwa case they were written from, at the 2,000 target of
+# the time. The target itself is now 1,000 (user, 2026-12-10); it is pinned here, not assumed.
+T = 2_000
+
+
+def next_step(**kw):
+    kw.setdefault("target", T)
+    return _next_step(**kw)
 
 
 @dataclass
@@ -38,9 +48,10 @@ class FakeDialog:
         return None
 
 
-def _dialog(bronze_entered=0, bronze_available=1651, total_after=87):
+def _dialog(bronze_entered=0, bronze_available=1651, total_after=87, regular=0):
     return FakeDialog(total_after=total_after,
-                      rows={"Bronze Share Certificate": FakeRow(bronze_entered, bronze_available),
+                      rows={"Regular Investment": FakeRow(regular, 98_000_000_000),
+                            "Bronze Share Certificate": FakeRow(bronze_entered, bronze_available),
                             "Silver Share Certificate": FakeRow(0, 0),
                             "Gold Share Certificate": FakeRow(0, 8)})
 
@@ -50,7 +61,7 @@ DUCATS = 98_461_681_565
 
 
 def _plan(held):
-    return plan_payment(held, INV, ducats=DUCATS)
+    return plan_payment(held, INV, ducats=DUCATS, target=T)
 
 
 class TestTheLeg(unittest.TestCase):
@@ -70,7 +81,7 @@ class TestTheLeg(unittest.TestCase):
         s = next_step(held=86, payment=plan, need=1_914,
                       dialog=_dialog(bronze_entered=0))
         self.assertEqual((s.action, s.row, s.amount),
-                         (SET_AMOUNT, "Bronze Share Certificate", 96))
+                         (SET_AMOUNT, "Bronze", 96))
 
     def test_a_row_already_set_is_not_typed_again(self):
         """The screen is re-read every tick, so a set row must not loop."""
@@ -78,14 +89,37 @@ class TestTheLeg(unittest.TestCase):
                       dialog=_dialog(bronze_entered=96, total_after=2_006))
         self.assertEqual(s.action, COMMIT)
 
-    def test_the_pre_filled_minimum_does_not_block_the_commit(self):
-        """87 + 1,920 planned + 1 from the pre-filled 50,000 = 2,008-ish. An equality gate
-        against the plan would refuse this forever over one point worth 50,000 ducats; a
-        condition on the RESULTING TOTAL accepts it."""
+    def test_the_pre_filled_minimum_is_zeroed_when_the_deeds_pay(self):
+        """The dialog opens with 50,000 ducats in the Regular row. Deeds pay whenever they
+        can (user, 2026-12-10), so once the bronze is staged the row goes to 0 by its Min —
+        the keypad cannot, 50,000 is the row's floor until a deed is staged."""
+        from brain.invest_leg import SET_MIN
         s = next_step(held=86, payment=_plan(86), need=1_914,
-                      dialog=_dialog(bronze_entered=96, total_after=2_006))
-        self.assertEqual(s.action, COMMIT)
-        self.assertEqual(s.expect, 2_006)
+                      dialog=_dialog(bronze_entered=96, total_after=2_007, regular=50_000))
+        self.assertEqual((s.action, s.row), (SET_MIN, "Regular"))
+
+    def test_the_deeds_are_staged_before_the_regular_row_is_touched(self):
+        """Min only reaches 0 once a deed is staged, so the deed rows go first."""
+        s = next_step(held=86, payment=_plan(86), need=1_914,
+                      dialog=_dialog(bronze_entered=0, regular=50_000))
+        self.assertEqual((s.action, s.row), (SET_AMOUNT, "Bronze"))
+
+    def test_ducats_are_typed_into_the_regular_row(self):
+        p = plan_payment(86, {}, ducats=DUCATS, target=T)
+        s = next_step(held=86, payment=p, dialog=_dialog(bronze_entered=0, regular=50_000))
+        self.assertEqual((s.action, s.row, s.amount), (SET_AMOUNT, "Regular", 1_914 * 50_000))
+
+    def test_more_ducats_than_the_row_allows_is_refused(self):
+        p = plan_payment(86, {}, ducats=DUCATS, target=T)
+        d = _dialog(regular=50_000)
+        d.rows["Regular Investment"] = FakeRow(50_000, 1_000_000)
+        self.assertEqual(next_step(held=86, payment=p, dialog=d).action, BLOCKED)
+
+    def test_an_unread_regular_row_is_a_failed_look(self):
+        from brain.invest_leg import UNREADABLE
+        d = _dialog(bronze_entered=96, total_after=2_006)
+        del d.rows["Regular Investment"]
+        self.assertEqual(next_step(held=86, payment=_plan(86), dialog=d).action, UNREADABLE)
 
     def test_a_mis_typed_row_is_retyped_rather_than_refused(self):
         """96 typed as 9,600. The row comparison catches it BEFORE the gate and simply
@@ -146,7 +180,7 @@ class TestTheLeg(unittest.TestCase):
         s = next_step(held=86, payment=plan_payment(86, {}, ducats=0))
         self.assertEqual(s.action, BLOCKED)
 
-    def test_the_overshoot_bound_is_one_targets_worth(self):
+    def test_the_overshoot_bound_is_one_silvers_worth(self):
         need = 2_000 - 86
         ok = next_step(held=86, payment=_plan(86), need=1_914,
                        dialog=_dialog(bronze_entered=96, total_after=2_000 + MAX_OVERSHOOT))
@@ -216,3 +250,30 @@ class TestTheActionIsHeldToItsPromise(unittest.TestCase):
         self.assertEqual(done, LANDED)
         short, _ = verify(Step(COMMIT), Seen(modal=False, held=87))
         self.assertEqual(short, NO_CHANGE)
+
+
+class TheBarChecksItself(unittest.TestCase):
+    """Live 2026-12-11: `3,000 (+2,000)` read as 30,001 on a frame taken while the bar
+    updated, and the overshoot gate refused a correct payment. Total minus gain is what the
+    port holds — a reading that fails that is a bad look, not a refusal."""
+
+    def _d(self, total, gain):
+        d = _dialog(bronze_entered=96, total_after=total)
+        d.gain = gain
+        return d
+
+    def test_a_reading_that_fails_its_own_arithmetic_is_looked_at_again(self):
+        from brain.invest_leg import UNREADABLE
+        s = next_step(held=None, payment=_plan(86), held_before=86,
+                      dialog=self._d(30_001, 2_001))
+        self.assertEqual(s.action, UNREADABLE)
+
+    def test_a_consistent_reading_commits(self):
+        s = next_step(held=None, payment=_plan(86), held_before=86,
+                      dialog=self._d(2_006, 1_920))
+        self.assertEqual(s.action, COMMIT)
+
+    def test_a_consistent_overshoot_is_still_refused(self):
+        s = next_step(held=None, payment=_plan(86), held_before=86,
+                      dialog=self._d(192_086, 192_000))
+        self.assertEqual(s.action, BLOCKED)

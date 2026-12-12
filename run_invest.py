@@ -26,9 +26,10 @@ from PIL import Image
 from actions import ui
 from actions.adb_actions import the_game_is_in_front
 from brain.invest_leg import (BLOCKED, CLOSE_DIALOG, COMMIT, DONE, ELSEWHERE, LANDED, LOST,
-                              NO_CHANGE, OPEN_DIALOG, SET_AMOUNT, UNREADABLE, Seen, Step,
-                              next_step, verify)
-from brain.investment import DEFAULT_TARGET, DUCAT_RESERVE, plan_payment
+                              NO_CHANGE, OPEN_DIALOG, SET_AMOUNT, SET_MIN, UNREADABLE, Seen,
+                              Step, next_step, verify)
+from brain.investment import (DEFAULT_TARGET, DUCAT_RESERVE, SUCCESS, Reading, judge,
+                              plan_payment)
 from vision.omniparser import parse_fast_cached
 from vision.overlay import detect_overlay
 from vision.region_detectors.invest_dialog import read_invest_dialog, read_point_goal
@@ -39,8 +40,13 @@ _DIGITS = re.compile(r"^[\d,.]+$")
 
 
 def _capture():
-    return Image.open(io.BytesIO(subprocess.run(
+    frame = Image.open(io.BytesIO(subprocess.run(
         ["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout))
+    # This capture bypasses `capture.adb_capture`, so the trace's capture sink never sees it.
+    from actions import action_trace
+    if action_trace.active():
+        action_trace.record_capture(frame)
+    return frame
 
 
 def _is_gold(p):
@@ -170,10 +176,48 @@ def _category_button(frame, elements, name: str):
     return b, types.SimpleNamespace(label=f"{name} Invest", x1=b[0], y1=b[1], x2=b[2], y2=b[3])
 
 
+def _front_card(frame):
+    """The dialog card in front, or None when nothing dims the screen. A brown title bar
+    alone is not enough — the Invest panel's own header is one — so the dim decides."""
+    from actions.ui import chrome_is_dimmed
+    from vision.region_detectors.dialog import card_from_bar, find_title_bars
+    if not chrome_is_dimmed(frame):
+        return None
+    cards = [c for c in (card_from_bar(frame, b) for b in find_title_bars(frame)) if c]
+    w, h = frame.size
+    mid = [c for c in cards if c[0] <= w // 2 <= c[2] and c[1] <= h // 2 <= c[3]]
+    return min(mid, key=lambda c: (c[2] - c[0]) * (c[3] - c[1])) if mid else None
+
+
+def _min_button(elements, field_box):
+    """The `Min` belonging to THIS row: on the field's own line, left of it. Every row has
+    one, so it is identified by the row it sits on, never by being the first `Min` found."""
+    fy1, fy2 = field_box[1], field_box[3]
+    best = None
+    for e in elements:
+        if (getattr(e, "label", "") or "").strip().lower() != "min":
+            continue
+        try:
+            b = (int(e.x1), int(e.y1), int(e.x2), int(e.y2))
+        except (TypeError, ValueError):
+            continue
+        cy = (b[1] + b[3]) // 2
+        if fy1 <= cy <= fy2 and b[2] <= field_box[0] + 20:
+            if best is None or b[2] > best[0][2]:       # the one nearest the field
+                best = (b, e)
+    return best[1] if best else None
+
+
 def _read_ducats(elements):
     """The top bar's ducat balance. Unreadable means DO NOT SPEND DUCATS — the reserve is
     returned, so `plan_payment` finds nothing spendable above it and reaches for certificates
     only. A guess here would size an irreversible payment."""
+    best = _ducats_seen(elements)
+    return best if best and best > DUCAT_RESERVE else DUCAT_RESERVE
+
+
+def _ducats_seen(elements):
+    """The top bar's ducat balance as read, or None — the success check's reading."""
     best = None
     for e in elements:
         lab = (getattr(e, "label", "") or "").strip()
@@ -186,7 +230,7 @@ def _read_ducats(elements):
         v = int(re.sub(r"[^\d]", "", lab) or 0)
         if v > (best or 0):
             best = v
-    return best if best and best > DUCAT_RESERVE else DUCAT_RESERVE
+    return best
 
 
 def tick(target: int, dry_run: bool, state: dict) -> str:
@@ -194,6 +238,31 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
     els = list(parse_fast_cached(frame))
     overlay = detect_overlay(frame, els)
     modal = overlay.kind == "modal" and overlay.bbox is not None
+    if not modal:
+        # THE SCRIM IS THE EVIDENCE (docs/dialogs_are_windows.md). Live 2026-12-11 the invest
+        # dialog with a keypad over it read as `dark`, not `modal`; the panel behind stayed
+        # legible through the dim, so the leg read 1,000 points and hunted for a category
+        # button under the dialog. A dimmed screen with a dialog card IS a dialog.
+        card = _front_card(frame)
+        if card is not None:
+            import types
+            overlay = types.SimpleNamespace(kind="modal", bbox=card)
+            modal = True
+
+    # A KEYPAD AT THE START OF A TICK WAS LEFT OPEN — every SET_AMOUNT types and presses Enter
+    # within its own tick. It is the bot's own dialog, so it is completed, not dismissed:
+    # Enter only fills the row, which the next tick re-reads and retypes if wrong. Nothing
+    # is spent until the dialog's own Invest, which stays gated on the resulting total.
+    from actions.market_actions import detect_keypad_grid
+    keypad = detect_keypad_grid(frame, els)
+    if keypad.get("enter"):
+        import types
+        x, y = keypad["enter"]
+        ui.tap_element(types.SimpleNamespace(label="keypad Enter", x1=x - 30, y1=y - 30,
+                                             x2=x + 30, y2=y + 30),
+                       why="invest: complete a keypad left open", dwell="dialog", frame=frame)
+        state["last_step"] = None
+        return "acted"
 
     held, _goal = read_point_goal(els)
     dialog = read_invest_dialog(els, frame=frame) if modal else None
@@ -224,6 +293,10 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
     if not modal and held is not None:
         state["held"] = held
         state["need"] = max(0, target - held)
+        # THE SUCCESS CHECK'S READINGS: the first clean look is BEFORE, the latest is AFTER.
+        seen = Reading(points=held, ducats=_ducats_seen(els))
+        state.setdefault("before", seen)
+        state["after"] = seen
     if modal and state.pop("committed", False):
         _close_dialog(frame, els, overlay,
                       "invest: close the dialog to re-read what the port now holds")
@@ -247,13 +320,19 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
             row = dialog.row(name)
             if row and row.available is not None:
                 inventory[key] = row.available
+        if inventory and not state.get("ever_committed"):
+            # Every look before the commit adds what it read: a row one parse drops (the
+            # silver on frames 4-6 of the 2026-12-09 recording) another one returns.
+            for k, v in inventory.items():
+                state.setdefault("deeds_before", {}).setdefault(k, v)
 
     # Size the payment from the last holding read with NOTHING covering the panel. Inside the
     # dialog that number is not visible, and `0` would over-buy by the port's whole holding.
     sizing = held if held is not None else state.get("held", 0)
     payment = plan_payment(sizing, inventory, ducats=_read_ducats(els), target=target)
     step = next_step(held=held, payment=payment, dialog=dialog, target=target,
-                     need=state.get("need"))
+                     need=state.get("need"), deeds_known=bool(dialog and dialog.rows),
+                     held_before=state.get("held"))
     logger.info(f"[invest] held={held} modal={modal} → {step.action}: {step.why}")
 
     if step.action == UNREADABLE:
@@ -277,6 +356,16 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
             return "wait"
         box, el = found
         ui.tap_element(el, why="invest: open the category dialog", dwell="dialog", frame=frame)
+        state["last_step"] = step
+        return "acted"
+
+    if step.action == SET_MIN:
+        row = dialog.row(step.row)
+        btn = _min_button(els, row.field_box) if row else None
+        if btn is None:
+            logger.warning(f"[invest] no Min on the {step.row} row in this parse — looking again")
+            return "wait"
+        ui.tap_element(btn, why=f"invest: {step.why}", dwell="dialog", frame=frame)
         state["last_step"] = step
         return "acted"
 
@@ -322,6 +411,8 @@ def tick(target: int, dry_run: bool, state: dict) -> str:
         ui.tap_element(el, why=f"invest: commit {step.expect:,} points",
                        dwell="dialog", frame=frame)
         state["committed"] = True
+        state["ever_committed"] = True
+        state.pop("after", None)          # what the port holds now has to be LOOKED at
         state["last_step"] = step
         return "acted"
     return "wait"
@@ -334,23 +425,54 @@ def main() -> int:
     ap.add_argument("--max-ticks", type=int, default=12)
     a = ap.parse_args()
 
+    # EVERY RUN LEAVES A TRACE (CLAUDE.md, Trace Viewer Reports): the frames are what a
+    # failed or doubted run is reviewed from.
+    from actions import action_trace
+    trace = action_trace.start("invest_dry" if a.dry_run else "invest")
+    try:
+        return _run(a)
+    finally:
+        action_trace.stop()
+        logger.info(f"[invest] trace: {trace}")
+
+
+def _run(a) -> int:
     state: dict = {}
     waits = 0
+    r = None
     for n in range(a.max_ticks):
         logger.info(f"--- tick {n + 1} ---")
         r = tick(a.target, a.dry_run, state)
-        if r == DONE:
-            logger.success("[invest] done")
-            return 0
-        if r == BLOCKED:
-            logger.error("[invest] blocked")
-            return 1
+        if r in (DONE, BLOCKED):
+            break
         waits = waits + 1 if r == "wait" else 0
         if waits >= 4:
             logger.error("[invest] four ticks in a row could not see what they needed")
-            return 1
-    logger.error("[invest] out of ticks")
-    return 1
+            break
+    else:
+        logger.error("[invest] out of ticks")
+
+    # THE RUN IS JUDGED BY THE WORLD, not by how the loop ended (Principle #8): what the
+    # port and the purse held before, what they hold now, and whether the rules were kept.
+    verdict = _judge_run(state, a.target)
+    if a.dry_run:
+        return 0 if r == DONE else 1
+    return 0 if verdict == SUCCESS else 1
+
+
+def _judge_run(state: dict, target: int):
+    before, after = state.get("before"), state.get("after")
+    if before is None or after is None:
+        logger.error("[invest] RESULT unreadable — no clean reading "
+                     + ("before the run" if before is None else "since the commit"))
+        return None
+    before = Reading(before.points, before.ducats, state.get("deeds_before"))
+    j = judge(before, after, target=target, reserve=DUCAT_RESERVE)
+    log = logger.success if j.verdict == SUCCESS else logger.error
+    log(f"[invest] RESULT {j.verdict}: {j.why}")
+    for u in j.unchecked:
+        logger.warning(f"[invest] not checked: {u}")
+    return j.verdict
 
 
 if __name__ == "__main__":
