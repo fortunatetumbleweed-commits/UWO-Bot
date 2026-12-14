@@ -157,8 +157,8 @@ def _warn_if_a_shared_module_changed(config):
         return
     shared = [f for f in changed if f in groups.SHARED_MODULES]
     if shared:
-        print("\n*** " + ", ".join(shared) + " is read by BOTH halves — run the whole suite, "
-              "not one group. See tests/groups.py.\n")
+        print("\n*** " + ", ".join(shared) + " is read by BOTH halves — add one test file from the "
+              "other half. See CLAUDE.md, Scoped test runs.\n")
 
 
 @pytest.fixture(autouse=True)

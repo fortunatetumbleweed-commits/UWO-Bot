@@ -53,6 +53,7 @@ wanted row is below the fold. See `docs/activity_architecture.md` §6.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from loguru import logger
@@ -61,6 +62,58 @@ from brain.activities.sea import ArriveAshore, ReadHold, read_the_hold
 from brain.dispatcher import ActivityResult, FINISHED
 
 STATE = "port_overworld"
+
+
+# A BUILDING'S OWN MENU PAGES ARE STILL THE BUILDING. Each item in a building's left menu opens
+# a page titled with the ITEM, not the building, so perceive reads `sub_menu:invest` — a name
+# that says nothing about the Bureau. Measured on the 2026-12-08 recording at Manila: the
+# overworld, then `building:bureau` (title "Bureau"), then `sub_menu:invest` (title "Invest").
+#
+# Only pages SEEN on screen are listed. A building with no entry is just its landing page,
+# and a page missing from its entry costs one Back to the landing page, which is then
+# recognised — never a wrong verdict. The market's and the harbour's are their activities'
+# `SERVES`, pinned equal by a test rather than imported, because those modules import this one.
+_SCREENS_OF = {
+    "market": ("building:market", "sub_menu:market", "sub_menu:purchase", "sub_menu:sell"),
+    "harbor": ("building:harbor", "building:harbour",
+               "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure"),
+    "bureau": ("building:bureau", "sub_menu:invest"),
+}
+_SPELLINGS = {"harbour": "harbor"}
+
+
+def building_key(name: str) -> str:
+    """One spelling per building: lowercase, and the harbour by its American name."""
+    key = " ".join((name or "").lower().split())
+    return _SPELLINGS.get(key, key)
+
+
+def screens_of(name: str) -> tuple:
+    """Every state that is INSIDE `name`: its landing page and its own menu pages."""
+    key = building_key(name)
+    return _SCREENS_OF.get(key, (f"building:{key}",))
+
+
+@dataclass(frozen=True)
+class EnterBuilding:
+    """Be inside the building called `name` — any building, by the name the game shows.
+
+    A CONDITION, NOT A ROUTE (Guiding Principle #8). It says nothing about how: leaving the
+    building we stand in is the dispatcher's routing, and getting in is the port's
+    `enter_building` — the nameplate over the door when the character stands by it, else
+    the building list in the right panel, paged down until the name shows, else the port map.
+
+    `met` is read off the screen on every consult, so being inside already — the bot was
+    left in the Bureau, or the user walked it there — costs no tap at all.
+    """
+    name: str
+
+    def met(self, state: Any) -> bool:
+        where = getattr(state, "state", None) or getattr(state, "location", None)
+        return where in screens_of(self.name)
+
+    def __str__(self) -> str:
+        return f"enter the {building_key(self.name)}"
 
 
 def enter_building(name: str, frame=None) -> dict:

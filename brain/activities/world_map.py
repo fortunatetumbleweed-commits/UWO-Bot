@@ -29,7 +29,8 @@ from typing import Any, Optional
 from loguru import logger
 
 from brain import world_map_context as _ctx
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNRECOGNISED, WORKING
+from brain.dispatcher import (ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED,
+                              WORKING)
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,31 @@ class MoveViaLocationInfo:
         return f"move to {self.where!r} via Location Info"
 
 
+@dataclass(frozen=True)
+class FindLowPort:
+    """The nearest port in sight holding fewer than `below` of our investment points.
+
+    A READING, like the event schedule: it sails nowhere and pays nothing. `skip` names ports
+    this run has already dealt with, which the task runner knows and the map cannot show.
+
+    `left` is where earlier maps showed a port that was low or unreadable and was not the one
+    chosen: (dx, dy) in map px from where the fleet is now. Looked at when nothing nearer is low.
+
+    NEAREST IS BY SEA, from `origin` (the port the fleet is in), and a port more than `reach` days
+    away is passed over: the supplies would not last. Without an `origin` it is a straight line.
+    """
+    skip: tuple = ()
+    left: tuple = ()
+    kind: str = "port"
+    where: str = ""
+    origin: str = ""
+    reach: Optional[float] = None
+    below: int = 1000                  # 1,000 or 2,000: what a plate can be judged against
+
+    def __str__(self) -> str:
+        return f"find the nearest port below {self.below:,} investment points"
+
+
 def _keyable_query(name: str, limit: int | None = None) -> str:
     """The best thing we can actually type to filter the list down to `name`.
 
@@ -157,7 +183,8 @@ class WorldMapActivity:
     # answer: a route may not be planned THROUGH the map, only to it.
     LEADS_TO: dict = {}
     CONTEXT_STATES = _ctx.CONTEXT_STATES
-    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo)
+    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo,
+                    FindLowPort)
 
     _TAB_FOR = {"port": "port", "village": "explore", "route": "route"}
 
@@ -216,6 +243,8 @@ class WorldMapActivity:
         self._screens: list = []
         self._base: dict = {}
         self._goal_key: Optional[tuple] = None
+        self._low = _LowPortSearch()
+        self._zoom_set = False     # by this run; the map keeps it from then on
 
     # ── the one entry point ──────────────────────────────────────────────────
     def work(self, goal: Any, state: Any) -> ActivityResult:
@@ -235,8 +264,10 @@ class WorldMapActivity:
         # The attempt counters belong to THIS destination. The registry reuses one activity,
         # so a count kept across goals would report the previous search's attempts as this
         # one's (Guiding Principle #4 — a datum outliving its owner).
-        key = (goal.where, goal.kind)
+        key = (type(goal).__name__, goal.where, goal.kind, getattr(goal, "skip", None),
+               getattr(goal, "left", None), getattr(goal, "origin", None))
         if key != self._goal_key:
+            self._low = _LowPortSearch()
             self._goal_key, self._typed, self._scrolls = key, 0, 0
             self._type_attempts, self._pending_query = 0, None
             self._kb_clears = 0
@@ -256,7 +287,7 @@ class WorldMapActivity:
         # first is reading another list's rows.
         wanted_tab = self._TAB_FOR.get(goal.kind, "port")
         if not self._ensure_tab(wanted_tab, goal):
-            return ActivityResult(BLOCKED, {"tab": wanted_tab},
+            return ActivityResult(UNREAD, {"tab": wanted_tab},
                                   detail=f"could not select the {wanted_tab!r} tab — refusing "
                                          "to read another tab's rail")
 
@@ -325,6 +356,11 @@ class WorldMapActivity:
         # later failure must not send the search back to a different icon.
         if local in (_ctx.DESTINATION_LIST, _ctx.ROUTE_LIST):
             self._list_opened = True
+
+        if isinstance(goal, FindLowPort) and local in self._LOW_PORT_HANDLERS:
+            handler = self._LOW_PORT_HANDLERS[local]
+            logger.info(f"[world_map] {local} -> {handler.__name__}")
+            return handler(self, goal)
 
         entry = self._HANDLERS.get(local)
         if entry is None:
@@ -582,7 +618,7 @@ class WorldMapActivity:
         """A destination is selected and the commit control is showing. Tap it and finish —
         where that leaves us is the next perceive's business, not a claim to make here."""
         if not self._commit_departure(goal.where):
-            return ActivityResult(BLOCKED, {"where": goal.where},
+            return ActivityResult(UNREAD, {"where": goal.where},
                                   detail="the destination panel offered no commit control")
         return ActivityResult(FINISHED, {"where": goal.where, "kind": goal.kind},
                               detail=f"committed to {goal.where}")
@@ -784,7 +820,7 @@ class WorldMapActivity:
 
         self._scrolls += 1
         if not self._scroll_trade_list():
-            return ActivityResult(BLOCKED,
+            return ActivityResult(UNREAD,
                                   {"village": goal.village, "trades": self._merge_screens(),
                                    "base": dict(self._base), "partial": True},
                                   detail="the trade list is open but its panel could not be "
@@ -828,7 +864,8 @@ class WorldMapActivity:
             logger.warning(f"[world_map] the open panel cannot be confirmed as the route "
                            f"{where!r} (reads {for_us!r}) — a bare 'Move' names nothing, so "
                            "this would commit whichever route is already selected")
-            return ActivityResult(BLOCKED, {"where": where, "why": "route not confirmed"},
+            return ActivityResult(UNREAD if for_us is None else BLOCKED,
+                                  {"where": where, "why": "route not confirmed"},
                                   detail=f"cannot confirm the open panel is {where!r}")
         if for_us is False:
             # NOT ours. Sailing from here goes somewhere nobody chose — but REFUSING IS NOT
@@ -861,8 +898,9 @@ class WorldMapActivity:
             return ActivityResult(BLOCKED, {"where": where, "why": "panel is another place"},
                                   detail=f"Location Info is open, but not for {where!r}")
         if not self._commit_departure(where):
-            return ActivityResult(BLOCKED, {"where": where},
-                                  detail="Location Info is open but has no Move button")
+            return ActivityResult(UNREAD, {"where": where},
+                                  detail="Location Info is open but has no Move button, or "
+                                         "the tap on it changed nothing")
         return ActivityResult(FINISHED, {"where": where,
                                          "via": "location_info"}, detail=str(goal))
 
@@ -890,6 +928,177 @@ class WorldMapActivity:
             return None
         from actions.sail_actions import location_panel_is_for
         return location_panel_is_for(self._frame(), where)
+
+    # ── finding the nearest port that needs investing ────────────────────────
+    def _look_for_a_low_port(self, goal: FindLowPort) -> ActivityResult:
+        """The bare map. Centre it on the fleet, read the plates, open the nearest low one."""
+        from actions import ui
+        from vision.omniparser import parse_fast_cached
+        from vision.region_detectors.investment_plates import (LOW, UNSURE, Plate,
+                                                                plate_under_the_ship, read_plates)
+        from vision.region_detectors.map_mode import read_map_mode
+        from vision.region_detectors.city_info import read_city_info
+        s, frame = self._low, self._frame()
+        els = list(parse_fast_cached(frame))
+        # CITY INFO BY ITS LAYOUT, whatever its title read as. `City Info` came back as `Info` at
+        # Massawa, the screen passed for the bare map, and the map had already moved to that port
+        # (live 2026-12-13).
+        info = read_city_info(frame, els)
+        if info is not None and info.port:
+            return self._judge_the_open_port(goal)
+
+        def did(what):
+            return ActivityResult(WORKING, {"did": what, "judged": len(s.judged)},
+                                  detail=str(goal))
+
+        # THE MODE FIRST: the plates are only drawn in `Invest` mode.
+        mode = read_map_mode(frame, els)
+        if not mode.is_mode("Invest"):
+            option = mode.option_box("Invest")
+            box = option or mode.selector_box
+            if box is None:
+                return ActivityResult(UNREAD, {}, detail="the map's mode selector is not readable")
+            ui.tap_at((box[0] + box[2]) // 2, (box[1] + box[3]) // 2, why="world map: "
+                      + ("pick Invest mode" if option else f"open the modes (now {mode.current!r})"))
+            return did("picked Invest mode" if option else "opened the map's modes")
+
+        # THEN THE ZOOM, because distances are measured on this map. Set once, and again when no port
+        # is named: the two wider levels draw none (live 2026-12-13, the map had been left on one of
+        # them and everything read 2.8 times too near).
+        if not self._zoom_set or (s.zooms < 2 and not _names_are_drawn(els)):
+            s.zooms, self._zoom_set, s.centred = s.zooms + 1, True, False
+            ui.zoom_map_to_normal(frame=frame, why="world map: distances are measured on it")
+            return did("set the map's zoom")
+
+        # THEN THE CENTRE. The middle of the screen stands for the fleet, so it has to be there:
+        # opening a port's City Info moves the map to that port.
+        if not s.centred:
+            here = next((e for e in els if "my location" in (e.label or "").lower()), None)
+            if here is None:
+                return ActivityResult(UNREAD, {}, detail="no My Location button in this parse")
+            ui.tap_element(here, why="world map: centre on the fleet")
+            s.centred, s.view, s.dragged, s.still = True, (0, 0), None, 0
+            return did("centred the map on the fleet")
+
+        if s.asked is not None:
+            # THE TAP DID NOT OPEN CITY INFO. Once is a dropped tap; twice is a plate that
+            # cannot be opened, which is a port nobody could judge.
+            s.misses += 1
+            if s.misses >= 2:
+                s.give_up_on_asked()
+
+        # THEN THE VIEW. Where the fleet is first; with nothing low there, an inch further each way.
+        if not s.measure(frame):
+            return did("lost track of the map while dragging it; centring again")
+        drag = s.drag_wanted()
+        if drag is not None:
+            s.dragged = frame
+            ui.drag(round(drag[0] / _MAP_PER_FINGER), round(drag[1] / _MAP_PER_FINGER),
+                    frame=frame, why=f"world map: from {s.view} towards {s.targets[0]}")
+            return did(f"dragged the map from {s.view} towards {s.targets[0]}, try {s.still}")
+
+        mx, my = frame.width // 2, frame.height // 2
+
+        def _under(p):
+            return abs(p.centre[0] - mx) < 40 and abs(p.centre[1] - my) < 30
+
+        furniture = _map_furniture(frame, els, mode)
+        # From here on every position is the one it has on the CENTRED map, whatever is in view.
+        plates = [s.centred_place(p) for p in read_plates(frame, ignore=furniture, below=goal.below)]
+        s.views.append((s.view, furniture, frame.width, frame.height))
+        if s.view != (0, 0):
+            plates = [p for p in plates if not (p.verdict == UNSURE and _under(p))]   # the ship
+        elif plate_under_the_ship(frame):
+            # THE PORT THE FLEET STANDS IN. Its icon covers a one-digit plate so well that nothing
+            # is read there: live 2026-12-12 the run sailed away from Lopburi's `5`, twice from
+            # the port it was in. Opened and judged like any plate nobody could read.
+            under = [p for p in plates if _under(p)]
+            if not any(p.verdict != UNSURE for p in under):
+                plates = [p for p in plates if p not in under] + [
+                    Plate((mx - 22, my - 17, mx + 22, my + 26), UNSURE)]
+        plates = [p for p in plates
+                  if p.verdict in (LOW, UNSURE) and not s.has_judged(p.centre)]
+        # WHAT THE SUPPLIES CANNOT REACH IS PASSED OVER, however near it looks: Beirut is 477 px from
+        # Baghdad and 42 days round Africa (live 2026-12-13).
+        days = {p.centre: _days_to(goal, p.centre[0] - mx, p.centre[1] - my) for p in plates}
+        too_far = [p for p in plates if not _under(p) and _beyond(goal, days[p.centre])]
+        s.beyond.update(p.centre for p in too_far)
+        plates = [p for p in plates if p not in too_far]
+        # The low ones first. An unsure one is usually a plate with something standing on it, and
+        # comes last unless the something is the fleet: that port needs no voyage at all.
+        plates.sort(key=lambda p: (p.verdict != LOW and not _under(p), days[p.centre] or 0,
+                                   (p.centre[0] - mx) ** 2 + (p.centre[1] - my) ** 2))
+        logger.info(f"[world_map] view {s.view}: plates still to judge: "
+                    f"{[(p.centre, p.verdict, round(days[p.centre] or 0, 1)) for p in plates]}; "
+                    f"judged {len(s.judged)}, unread {s.unread}, too far {len(too_far)}")
+        # What earlier maps left behind and this search has not had in view, then what it sees
+        # now and does not choose.
+        elsewhere = [p for p in goal.left if not s.has_seen((mx + p[0], my + p[1]))
+                     and not _beyond(goal, _days_to(goal, *p))]
+        s.left = elsewhere + [(p.centre[0] - mx, p.centre[1] - my) for p in plates[1:]]
+        if not plates and s.next_view(elsewhere):
+            return did(f"nothing low from {s.view}; looking at {s.targets[0]} next")
+        if not plates:
+            return ActivityResult(FINISHED, {"port": None, "unread": s.unread,
+                                             "beyond": len(s.beyond)},
+                                  detail=f"no port in sight is below {goal.below:,}"
+                                         + (f" ({s.unread} could not be read)" if s.unread
+                                            else ""))
+        if s.asked is None or s.asked.centre != plates[0].centre:
+            s.asked, s.misses = plates[0], 0
+        ui.tap_at(plates[0].centre[0] - s.view[0], plates[0].centre[1] - s.view[1],
+                  why=f"world map: a port whose plate reads {plates[0].verdict}")
+        return did(f"opened the port at {plates[0].centre}")
+
+    def _judge_the_open_port(self, goal: FindLowPort) -> ActivityResult:
+        """City Info is open. Whose is it, and does it really need investing?"""
+        from actions import ui
+        from memory.places import fold_name
+        from vision.region_detectors.city_info import read_city_info
+        from vision.region_detectors.investment_plates import LOW
+        s = self._low
+        s.centred = False
+        info = read_city_info(self._frame())
+        if s.asked is not None and info is not None and info.port:
+            if not info.invest_lit:
+                ui.tap_at(*info.invest_tab, why="world map: City Info's Invest tab")
+                return ActivityResult(WORKING, {"did": f"opened {info.port}'s Invest tab"},
+                                      detail=str(goal))
+            logger.info(f"[world_map] City Info: {info}")
+            low = info.below(goal.below)
+            if low is None:
+                low = True if s.asked.verdict == LOW else None   # no row of ours to count
+            known = fold_name(info.port) in {fold_name(p) for p in goal.skip}
+            if low and not known:
+                w, h = self._frame().size
+                at = (s.asked.centre[0] - w // 2, s.asked.centre[1] - h // 2)
+                return ActivityResult(FINISHED, {"port": info.port, "points": info.points,
+                                                 "at": at, "left": tuple(s.left)},
+                                      detail=f"{info.port} is below {goal.below:,}")
+            if known or low is False:
+                s.judged.append(s.asked.centre)
+                # A plate read low whose tap opened a port that is fine was some OTHER port's.
+                s.unread += int(not known and s.asked.verdict == LOW)
+                s.asked = None
+            else:
+                s.give_up_on_asked()
+        elif s.asked is not None:
+            s.looks += 1
+            if s.looks < 3:
+                return ActivityResult(UNREAD, {}, detail="City Info is open and its port is not "
+                                                         "readable")
+            s.give_up_on_asked()
+        if info is not None and info.close:
+            ui.tap_at(*info.close, why="world map: close City Info")
+        else:
+            self._close_panel()
+        return ActivityResult(WORKING, {"did": "closed City Info", "judged": len(s.judged)},
+                              detail=str(goal))
+
+    def _close_the_rail(self, goal: FindLowPort) -> ActivityResult:
+        """The port list covers the left of the map, plates included."""
+        self._close_panel()
+        return ActivityResult(WORKING, {"did": "closed the list over the map"}, detail=str(goal))
 
     # ── helpers, all injectable: the defaults CAPTURE THE SCREEN ─────────────
     def _classify(self, state) -> str:
@@ -1164,7 +1373,10 @@ class WorldMapActivity:
             # The rail is fixed chrome, so its position is knowable; and the tap is JUDGED
             # the same way a detected icon's is, by whether a list opened. See
             # `_RAIL_FALLBACK_POINTS`.
-            icons = list(_RAIL_FALLBACK_POINTS)
+            from vision.omniparser import parse_fast_cached
+            from vision.region_detectors.destination_rail import left_margin_shift
+            shift = left_margin_shift(parse_fast_cached(self._frame()))
+            icons = [(x + shift, y) for x, y in _RAIL_FALLBACK_POINTS]
             logger.warning("[world_map] no icon rail detected — the rail is invisible to the "
                            "parse over a bare map, so trying its CALIBRATED positions; the "
                            "next tick says whether a list opened")
@@ -1482,7 +1694,171 @@ class WorldMapActivity:
             return False
         self._tap_at(*pos)
         notice = confirm_departure_notice(where)
+        if not notice.get("seen") and self._commit_still_offered():
+            # THE SAME BUTTON IS STILL THERE, SO NOTHING WAS COMMITTED. In a port a tap that lands
+            # brings the notice, at sea the map closes within a second. Live 2026-12-13 at Karibib
+            # neither happened, "no notice" passed for "nothing to confirm", and the fleet put to
+            # sea with no course.
+            logger.warning(f"[world_map] the tap for {where!r} changed nothing")
+            return False
         return not (notice.get("seen") and not notice.get("confirmed"))
+
+
+    @staticmethod
+    def _commit_still_offered() -> bool:
+        from actions.sail_actions import destination_commit_control
+        from capture.adb_capture import capture_screen
+        return destination_commit_control(capture_screen(), allow_bare_move=True) is not None
+
+
+# One inch of this phone's screen (392 x 409 dots to the inch): how much further the search looks on
+# each side when no port in sight is low (user, 2026-12-13).
+_INCH = (392, 409)
+# The map moves further than the finger. Measured 2026-12-13 over five drags, 1.9 to 2.2.
+_MAP_PER_FINGER = 2.1
+# The furthest one drag may move the map and leave enough of the old view to measure it by.
+_MAX_DRAG = (850, 480)
+_VIEW_CLOSE = 60
+_MAX_LOST = 2
+
+
+class _LowPortSearch:
+    """What one search for a low port has settled so far, in positions on the CENTRED map."""
+
+    def __init__(self) -> None:
+        self.centred = False
+        self.judged: list = []       # plates already opened
+        self.unread = 0              # of those, the ones nobody could judge
+        self.asked = None            # the plate whose City Info was asked for
+        self.misses = 0              # taps on it that opened nothing
+        self.looks = 0               # looks at a City Info that could not be read
+        # THE VIEW: how far the middle of the screen is from the fleet, in map px.
+        self.view = (0, 0)
+        self.targets: list = [(0, 0)]    # views to look from; the first is the current one
+        self.tried: list = []            # the ones done with, reached or not
+        self.around = False              # the inch on each side has been added to them
+        self.views: list = []            # (view, controls, w, h) already read
+        self.left: list = []             # plates seen and not chosen, from the fleet
+        self.zooms = 0                   # times this search set the map's zoom
+        self.beyond: set = set()         # plates further away than the supplies last
+        self.dragged = None              # the frame the last drag was made on
+        self.still = 0                   # drags in a row that moved nothing
+        self.lost = 0                    # drags whose movement could not be read
+
+    def centred_place(self, plate):
+        """`plate`, with its box where it would be on the centred map."""
+        (dx, dy), (x1, y1, x2, y2) = self.view, plate.box
+        return type(plate)((x1 + dx, y1 + dy, x2 + dx, y2 + dy), plate.verdict)
+
+    def has_seen(self, at) -> bool:
+        """Was this place of the centred map in clear view of one of the looks so far?"""
+        for (vx, vy), controls, w, h in self.views:
+            x, y = at[0] - vx, at[1] - vy
+            if 60 < x < w - 60 and 30 < y < h - 30 and not any(
+                    a <= x <= c and b <= y <= d for a, b, c, d in controls):
+                return True
+        return False
+
+    def measure(self, frame) -> bool:
+        """Where the last drag left the view. False when that cannot be told: centre again."""
+        if self.dragged is None:
+            return True
+        from vision.region_detectors.map_shift import map_shift
+        moved, self.dragged = map_shift(self.dragged, frame), None
+        if moved is None:
+            self.lost += 1
+            self.centred = False
+            if self.lost >= _MAX_LOST:
+                self.lost, self.unread = 0, self.unread + 1
+                self.tried.append(self.targets.pop(0))     # it cannot be reached; report it
+                self.targets = self.targets or [(0, 0)]
+            return False
+        self.view = (self.view[0] - moved[0], self.view[1] - moved[1])
+        self.still = self.still + 1 if max(map(abs, moved)) < 20 else 0
+        return True
+
+    def drag_wanted(self):
+        """How far the map's content must move for the next look, or None: look from here."""
+        dx, dy = self.view[0] - self.targets[0][0], self.view[1] - self.targets[0][1]
+        if max(abs(dx), abs(dy)) <= _VIEW_CLOSE:
+            return None
+        if self.still >= 2:
+            return None                        # the edge of the world: this is as far as it goes
+        return (max(-_MAX_DRAG[0], min(_MAX_DRAG[0], dx)),
+                max(-_MAX_DRAG[1], min(_MAX_DRAG[1], dy)))
+
+    def next_view(self, left) -> bool:
+        """Nothing low from here. Another place to look from, or False when there is none."""
+        self.tried.append(self.targets.pop(0))
+        self.still = 0
+        if not self.around:
+            self.around = True
+            x, y = _INCH
+            # THE FOUR CORNERS, NOT THE FOUR SIDES: together they cover the whole border, and
+            # up, down, left and right would leave the corners of it out.
+            self.targets += [(-x, -y), (x, -y), (x, y), (-x, y)]
+        left = [tuple(p) for p in left if tuple(p) not in self.tried]
+        if not self.targets:
+            self.targets += left[:1]
+        return bool(self.targets)
+
+    def has_judged(self, at) -> bool:
+        return any(abs(at[0] - x) < 30 and abs(at[1] - y) < 25 for x, y in self.judged)
+
+    def give_up_on_asked(self) -> None:
+        self.judged.append(self.asked.centre)
+        self.unread += 1
+        self.asked, self.misses, self.looks = None, 0, 0
+
+
+_PX_PER_UNIT = 1.98              # this map against the port catalogue; from 8 voyages, 1.94 to 1.99
+
+
+def _names_are_drawn(els) -> bool:
+    from brain.sea_distance import port_position
+    return any(port_position(e.label) is not None for e in els if e.label)
+
+
+def _days_to(goal, dx, dy) -> Optional[float]:
+    """Days by sea from the fleet to the place (dx, dy) px from it, or None when nobody can say."""
+    from brain.sea_distance import port_position, sailing_days
+    here = port_position(goal.origin)
+    if here is None:
+        return None
+    return sailing_days(here, (here[0] + dx / _PX_PER_UNIT, here[1] + dy / _PX_PER_UNIT))
+
+
+def _beyond(goal, days) -> bool:
+    """Out of reach? A place the chart cannot answer for is; without the fleet's port nothing is."""
+    from brain.sea_distance import port_position
+    if goal.reach is None or port_position(goal.origin) is None:
+        return False
+    return days is None or days > goal.reach
+
+
+def _map_furniture(frame, els, mode) -> list:
+    """Boxes the map's own controls cover. A plate under one cannot be tapped: the control takes
+    the tap. Measured from the controls themselves, which move with the phone's landscape."""
+    w, h = frame.width, frame.height
+    x1, _, x2, y2 = mode.selector_box
+    width = x2 - x1
+    left = x1 - width                                     # `My Location`, one button to the left
+    boxes = [(0, 0, w, int(h * 0.10)),                    # title, tabs, home
+             (0, int(h * 0.96), w, h),                    # the status line
+             (left - 30, int(h * 0.82), x2 + 30, h),      # the three buttons
+             (left - 30, int(h * 0.09), left + 90, int(h * 0.34))]     # the list icons
+    # `Go to City` ONLY WHEN IT IS THERE. It comes with a port's panel, and the bare map has none:
+    # ignored always, it hid Toamasina's `4` and the run ended with "no port in sight is below
+    # 1,000" (live 2026-12-13).
+    button = (int(w * 0.39), int(h * 0.82), int(w * 0.63), h)
+    if any((e.label or "").strip().lower().startswith(("go to", "move"))
+           and button[0] < (e.x1 + e.x2) / 2 < button[2] and (e.y1 + e.y2) / 2 > button[1]
+           for e in els):
+        boxes.append(button)
+    legend = [e for e in els if "undiscovered" in (e.label or "").lower()]
+    if legend:
+        boxes.append((legend[0].x1 - 40, legend[0].y1 - 30, w, h))
+    return boxes
 
 
 # A prefix, not the whole name: OCR mangles accents and the game filters as you type.
@@ -1573,3 +1949,12 @@ WorldMapActivity._HANDLERS = {
 }
 assert set(WorldMapActivity._HANDLERS) == set(WorldMapActivity.CONTEXT_STATES), \
     "every declared context state needs a handler, and vice versa"
+
+# THE SAME SCREENS, READ FOR ANOTHER ERRAND. A port left selected shows its `Go to City` button
+# on the bare map, which is the panel to a voyage and furniture to a search.
+WorldMapActivity._LOW_PORT_HANDLERS = {
+    _ctx.MAP_OPEN:          WorldMapActivity._look_for_a_low_port,
+    _ctx.DESTINATION_PANEL: WorldMapActivity._look_for_a_low_port,
+    _ctx.LOCATION_INFO:     WorldMapActivity._judge_the_open_port,
+    _ctx.DESTINATION_LIST:  WorldMapActivity._close_the_rail,
+}

@@ -20,17 +20,25 @@ reason to prefer it: a silver buys 2,000 investment points and nothing else in t
 while the same 100M ducats also buys cargo, ships and crew. Spending the narrow currency
 first is not a discount, it is keeping the wide one.
 
-## The rule (user, 2026-12-10)
+## The rule (user, 2026-12-10; goal revised 2026-12-12)
 
-    the goal       this port holds >= 1,000 of OUR investment points
+    the goal       this port holds >= 2,000 of OUR investment points
                    (the right panel's `Investment Point Goal`, the same figure as our own
                    row in the ranking)
+                   AND the message at the foot of the Invest page says they will fall by
+                   no more than 5% at the weekly calculation
     deeds first    as long as there are deeds, invest with deeds — at ANY ducat balance
     then ducats    only for what the deeds cannot cover, and never below 10 billion
     stop           no deeds left and the balance at the floor: the goal may stay unmet
 
-The target was 2,000 until 2026-12-10, chosen to survive ~7 weeks of decay between revisits
-(500 is only the floor for receiving any weekly reward). The user set 1,000.
+The target was 2,000, then 1,000 from 2026-12-10, and 2,000 again from 2026-12-12.
+
+THE DROP IS A SECOND CONDITION, NOT A BIGGER FIRST ONE. A port invested in within the past two
+weeks loses 5% a week; one that was not loses 7%, then 10%, 15%, 20% (user). So a port can hold
+plenty and still be falling faster every week, and any investment resets it: on the 2026-12-09
+recording the message read `70 points(7%)` before one silver letter and `150 points(5%)` after.
+A port at target but past 5% therefore needs ONE more point — the cheapest payment the rules
+allow, which `points_to_aim_for` expresses as a target so nothing else has to know.
 
 `judge` below is how a run is told it SUCCEEDED: the before/after readings, the goal, and
 whether the rules were kept — never "the last step reported success" (Principle #8).
@@ -46,7 +54,8 @@ DUCATS_PER_POINT = 50_000
 CERTIFICATES = (("gold", 20_000), ("silver", 2_000), ("bronze", 20))
 
 REWARD_FLOOR = 500          # below this a port pays nothing at the weekly clearing
-DEFAULT_TARGET = 1_000      # user, 2026-12-10 (was 2,000)
+DEFAULT_TARGET = 2_000      # user, 2026-12-12 (was 1,000)
+MAX_WEEKLY_DROP = 5         # percent; more means no investment in the past two weeks
 
 # Ducats are never spent below this (user, 2026-12-10; was 1 billion). Deeds are not bound
 # by it: they buy nothing else, so a fleet under the floor still invests with deeds.
@@ -68,6 +77,20 @@ class Payment:
     @property
     def reaches_target(self) -> bool:
         return self.shortfall == 0
+
+
+def points_to_aim_for(held: int, target: int, drop: Optional[float]) -> Optional[int]:
+    """The points a run has to reach: `target`, or one more than it holds when the port is
+    there already but falling faster than `MAX_WEEKLY_DROP`.
+
+    None when that cannot be said — at target with the drop unread. Below target the drop does
+    not matter: the investment that closes the gap also resets it.
+    """
+    if held < target:
+        return target
+    if drop is None:
+        return None
+    return held + 1 if drop > MAX_WEEKLY_DROP else target
 
 
 def plan_payment(current: int,
@@ -114,6 +137,16 @@ def plan_payment(current: int,
             if have[name] > 0 and worth >= need:
                 spend[name] = spend.get(name, 0) + 1
                 have[name] -= 1
+                # WHAT THE BIG ONE MADE NEEDLESS STAYS IN THE POCKET. 50 bronze were all there
+                # were, a silver had to finish the job, and it would have done all of it (live
+                # 2026-12-13 at Massawa: 3,000 points paid where 1,463 were needed).
+                over = worth - need
+                for small, each in reversed(CERTIFICATES):
+                    spare = min(spend.get(small, 0), over // each)
+                    if spare:
+                        spend[small] -= spare
+                        over -= spare * each
+                spend = {k: n for k, n in spend.items() if n}
                 need = 0
                 break
 
@@ -132,7 +165,7 @@ def plan_payment(current: int,
 
 # ── Did the run SUCCEED? The before/after criterion (docs/learn_mode.md §6) ──────────────
 
-SUCCESS = "success"                  # the port holds >= target and every rule was kept
+SUCCESS = "success"                  # >= target, falling <= 5%, and every rule was kept
 STOPPED = "stopped"                  # short of target, and the rules allow nothing more
 SHORT = "short"                      # short of target, more could still be paid
 NOTHING_SPENT = "nothing_spent"      # nothing moved — safe to try again another way
@@ -150,11 +183,13 @@ class Reading:
 
     `points` is OUR investment in this port — `Investment Point Goal`, read with no dialog
     over it. `ducats` is the top bar. `deeds` is what the invest dialog OFFERED, the only
-    place they are shown; None when it was not read.
+    place they are shown; None when it was not read. `drop` is the percent the foot of the
+    Invest page says the points will fall by; None when it was not read.
     """
     points: Optional[int]
     ducats: Optional[int]
     deeds: Optional[dict] = None
+    drop: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -178,13 +213,21 @@ def judge(before: Reading, after: Reading, *,
     gained = after.points - before.points
     ducats_spent = max(0, before.ducats - after.ducats)
     deed_points = gained - ducats_spent // DUCATS_PER_POINT
-    need = max(0, target - before.points)
+    aim = points_to_aim_for(before.points, target, before.drop) or target
+    need = max(0, aim - before.points)
     broken, unchecked = [], []
 
     if deed_points < 0:
         return Judgement(SPENT_NOT_GAINED,
                          f"{ducats_spent:,} ducats left but only {gained:,} points came — "
                          f"something was paid for and not received")
+
+    if before.deeds is not None and deed_points > sum(
+            int(before.deeds.get(name, 0) or 0) * worth for name, worth in CERTIFICATES):
+        # Every currency buys at one rate, so more points than the deeds and the ducats account
+        # for means a reading is wrong, and this is not a result to believe.
+        return Judgement(UNREADABLE, f"{deed_points:,} points came that neither the ducats nor "
+                                     f"the deeds held account for")
 
     if ducats_spent:
         if after.ducats < reserve:
@@ -207,14 +250,19 @@ def judge(before: Reading, after: Reading, *,
     if broken:
         return Judgement(RULE_BROKEN, "; ".join(broken), tuple(broken), tuple(unchecked))
 
-    if after.points >= target:
+    if after.points >= target and after.drop is None:
+        return Judgement(UNREADABLE, f"the port holds {after.points:,} of {target:,}, but how "
+                                     f"much it will fall by was not read", (), tuple(unchecked))
+
+    if after.points >= target and after.drop <= MAX_WEEKLY_DROP:
         how = ("already held before the run" if not gained and not ducats_spent else
                f"{before.points:,} -> {after.points:,}: deeds bought {deed_points:,}, "
                f"ducats {ducats_spent // DUCATS_PER_POINT:,}")
-        return Judgement(SUCCESS, f"the port holds {after.points:,} of {target:,} — {how}",
+        return Judgement(SUCCESS, f"the port holds {after.points:,} of {target:,} and falls "
+                                  f"by {after.drop:g}% — {how}",
                          (), tuple(unchecked))
 
-    # SHORT OF TARGET. Whether that is the rules stopping it or the run giving up early
+    # THE GOAL IS NOT MET. Whether that is the rules stopping it or the run giving up early
     # depends on whether anything was left to pay with.
     if before.deeds is None:
         deeds_left = None
@@ -223,6 +271,8 @@ def judge(before: Reading, after: Reading, *,
         deeds_left = usable - deed_points > 0
     ducats_left = after.ducats - reserve >= DUCATS_PER_POINT
     where = f"the port holds {after.points:,} of {target:,}"
+    if after.points >= target:
+        where += f" but falls by {after.drop:g}%, over the {MAX_WEEKLY_DROP}% allowed"
     if deeds_left is False and not ducats_left:
         return Judgement(STOPPED, f"{where}; no deeds left and ducats at the "
                                   f"{reserve:,} floor — the rules allow no more",

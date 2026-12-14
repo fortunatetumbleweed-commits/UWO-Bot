@@ -14,7 +14,7 @@ import pytest
 
 import brain.world_map_context as C
 from brain.activities.world_map import ChooseDestination, WorldMapActivity
-from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED, WORKING
+from brain.dispatcher import BLOCKED, FINISHED, UNREAD, UNRECOGNISED, WORKING
 
 MAP = types.SimpleNamespace(state="world_map", port=None)
 GOAL = ChooseDestination("Lisboa", "port")
@@ -195,7 +195,7 @@ def test_a_location_info_without_a_move_is_reported():
                            require_tab_fn=lambda t: True, capture_fn=lambda: object(),
                            commit_fn=lambda where: False)
     res = act.work(MoveViaLocationInfo("Bremen"), MAP)
-    assert res.status == BLOCKED and "no Move button" in res.detail
+    assert res.status == UNREAD and "no Move button" in res.detail
 
 
 def test_every_goal_the_map_serves_has_somewhere_to_land():

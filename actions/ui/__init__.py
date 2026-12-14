@@ -190,6 +190,32 @@ def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll",
     settle(dwell)
 
 
+def drag(dx: int, dy: int, *, why: str, frame=None, dwell: str = "panel") -> None:
+    """Drag a map by (dx, dy) px of FINGER, across the middle of the screen and away from the
+    controls round its edge. What the map does with it is the caller's to measure."""
+    import random
+    from actions.adb_actions import swipe
+    cx, cy = screen_centre(frame)
+    x, y = cx - dx // 2 + random.randint(-40, 40), cy - dy // 2 + random.randint(-30, 30)
+    logger.info(f"[ui] drag ({x},{y}) by ({dx},{dy}) — {why}")
+    swipe(x, y, x + dx, y + dy, _SCROLL_MS)
+    settle(dwell)
+
+
+def zoom_map_to_normal(*, why: str, frame=None, dwell: str = "panel") -> None:
+    """The world map at the level it has when nobody has touched it.
+
+    It has four levels and KEEPS THE LAST ONE, through closing it and sailing. All the way in and
+    one step out is the normal one from any of them; nothing on the screen names the level.
+    """
+    from actions.adb_actions import mouse_wheel
+    x, y = screen_centre(frame)
+    logger.info(f"[ui] zoom the map to its normal level — {why}")
+    for step in (1, 1, 1, -1):
+        mouse_wheel(x, y, step)
+    settle(dwell)
+
+
 def back(frame=None, *, why: str = "", dwell: str = "panel") -> bool:
     """Leave the current screen by ITS OWN control — never Android BACK.
 

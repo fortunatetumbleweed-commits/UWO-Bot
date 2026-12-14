@@ -84,7 +84,7 @@ def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None) -> di
         # NONE IS NOT AN EMPTY HOLD. `_sell_page` says None for "I was not looking at the
         # hold" and [] for "I was, and it holds nothing"; collapsing them is what once
         # reported a full hold as trimmed and sailed it to Tripoli.
-        return {"do": "blocked", "why": "the Sell grid could not be read"}
+        return {"do": "unread", "why": "the Sell grid could not be read"}
 
     if set_bulk_fn is None:
         from actions.market_actions import _ensure_bulk_mode as set_bulk_fn
@@ -126,7 +126,7 @@ def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None) -> di
     if state.trim_staged and not state.trim_committed:
         commit = _find_sell_commit(frame, omni_fn(frame))
         if commit is None:
-            return {"do": "blocked", "why": "no Sell button with the basket loaded"}
+            return {"do": "unread", "why": "no Sell button with the basket loaded"}
         from memory.observed_facts import forget
         forget("hold")                        # about to change — never serve a stale one
         logger.info(f"[trim] tap Sell @ ({commit.cx},{commit.cy}) for {state.trim_staged}")

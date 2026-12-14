@@ -157,6 +157,46 @@ def find_announcement_close_x(frame) -> Optional[tuple]:
     return (int(x0 + xx + k // 2), int(y0 + yy + k // 2))
 
 
+_EVENT_WINDOW_TABS = ("perk", "season", "event", "competition")
+
+
+def find_event_window_close_x(frame, elements=None) -> Optional[tuple]:
+    """The white X at the right end of the event window's own tab bar, or None.
+
+    The window the daily news opens in front of (`Joyful Holidays`, live 2026-12-12 on the way to
+    Lopburi). Its X has no black disc and sits above the band `find_announcement_close_x`
+    searches, so the run closed the news and then tapped at this window until it gave up.
+
+    FOUND BY ITS ROW AND ITS SHAPE: level with the tabs, right of the last one, and an X. The
+    game's own top-right icons are on nearly the same row, and one of them is the hamburger.
+    """
+    import numpy as np
+    if elements is None:
+        from vision.omniparser import parse_fast_cached
+        elements = parse_fast_cached(frame)
+    tabs = [e for e in elements if (e.label or "").strip().lower() in _EVENT_WINDOW_TABS]
+    if len(tabs) < 3:
+        return None
+    # THE MEDIAN, because the lit tab is sometimes boxed together with the panel under it.
+    y, last = float(np.median([(e.y1 + e.y2) / 2 for e in tabs])), max(e.x2 for e in tabs)
+    grey = np.asarray(frame.convert("L"))
+    for e in sorted(elements, key=lambda e: e.x1):
+        w, h = e.x2 - e.x1, e.y2 - e.y1
+        if e.x1 <= last or not (25 <= w <= 110 and 25 <= h <= 110) \
+                or abs((e.y1 + e.y2) / 2 - y) > 20:
+            continue
+        bright = grey[e.y1:e.y2, e.x1:e.x2] > 200
+        ys, xs = np.nonzero(bright)
+        if len(xs) < 60:
+            continue                             # dimmed: it belongs to the game behind
+        u = (xs - xs.min()) / max(1, np.ptp(xs))
+        v = (ys - ys.min()) / max(1, np.ptp(ys))
+        on_a_diagonal = (np.abs(u - v) < 0.15) | (np.abs(u + v - 1) < 0.15)
+        if on_a_diagonal.mean() > 0.9:
+            return (e.x1 + e.x2) // 2, (e.y1 + e.y2) // 2
+    return None
+
+
 def looks_like_lock_screen(text: str) -> bool:
     """The idle lock/screensaver the game drops into between steps."""
     t = (text or "").lower()
@@ -206,7 +246,7 @@ def clear_blockers(frame=None, *, llm_fn: Optional[Callable[[str], str]] = None,
         _cap = capture_fn or capture_screen
 
         def _try_dismiss(f):
-            x = find_announcement_close_x(f)
+            x = find_announcement_close_x(f) or find_event_window_close_x(f)
             if x:
                 tap_fn(*x)
                 logger.info(f"[clear_blockers] announcement — tapped close-X @ {x}")

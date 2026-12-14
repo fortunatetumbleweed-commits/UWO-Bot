@@ -17,7 +17,7 @@ import types
 import unittest
 
 from brain.activities.harbor import (Depart, HarborActivity, RecruitCrew, goal_for_blocker)
-from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED
+from brain.dispatcher import BLOCKED, FINISHED, UNREAD, UNRECOGNISED
 
 
 def _state(where="building:harbor"):
@@ -132,7 +132,7 @@ class RecruitingAnswersItsConfirmation(unittest.TestCase):
     def test_a_missing_recruit_control_is_reported_not_worked_around(self):
         a = HarborActivity(recruit_fn=lambda: False)
         r = a.work(RecruitCrew(), _state())
-        self.assertEqual(r.status, BLOCKED)
+        self.assertEqual(r.status, UNREAD)
 
     def test_it_does_not_check_whether_the_crew_is_now_enough(self):
         """The game's panel answers that on the next Depart, and it outranks any count

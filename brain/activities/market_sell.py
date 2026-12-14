@@ -96,7 +96,7 @@ def page_signature(goods: Sequence) -> tuple:
 def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
     """One action on the sell grid. Returns a dict the activity turns into a result.
 
-    Exactly one of: staged / committed / scrolled / finished / blocked.
+    Exactly one of: staged / committed / scrolled / finished / blocked / unread.
     """
     from actions.sell_goods import _find_sell_commit, _sell_page
     from vision.market_reader import sell_page_can_have_more_below
@@ -105,7 +105,7 @@ def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
     if goods is None:
         # NOT AN EMPTY HOLD — we did not manage to look at one. `None` and `[]` are different
         # answers and collapsing them is what sailed a full hold to Tripoli.
-        return {"do": "blocked", "why": "could not read the Sell grid"}
+        return {"do": "unread", "why": "could not read the Sell grid"}
 
     commit = _find_sell_commit(frame, omni_fn(frame))
     if commit is not None:

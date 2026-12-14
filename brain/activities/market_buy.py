@@ -659,14 +659,14 @@ def on_goods_info(state, goal, *, frame, tap_fn, omni_fn) -> dict:
     if state.last_intent == "tapped Max on the goods card":
         load = _find_button(frame, "load")
         if load is None:
-            return {"do": "blocked", "why": "no Load button on the goods card"}
+            return {"do": "unread", "why": "no Load button on the goods card"}
         tap_fn(*load)
         state.did("tapped Load on the goods card")
         return {"do": "staged", "why": "loading the shelf from the goods card"}
 
     mx = _find_button(frame, "max")
     if mx is None:
-        return {"do": "blocked", "why": "no Max button on the goods card"}
+        return {"do": "unread", "why": "no Max button on the goods card"}
     tap_fn(*mx)
     state.did("tapped Max on the goods card")
     return {"do": "waited", "why": "taking the whole shelf on the goods card"}

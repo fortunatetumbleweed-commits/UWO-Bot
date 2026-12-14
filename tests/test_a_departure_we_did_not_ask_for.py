@@ -29,6 +29,7 @@ import types
 import unittest
 from unittest import mock
 
+from actions import sail_actions as SA
 from actions.sail_actions import (_is_departure_notice, _looks_like_departure_notice,
                                   _notice_names)
 
@@ -77,6 +78,30 @@ def _confirm(text, destination, *, then=None, attempts=1):
          mock.patch("actions.ui.tap_text", return_value=True), \
          mock.patch("actions.ui.settle"):
         return SA.confirm_departure_notice(destination, attempts=attempts)
+
+
+class ASwallowedTapIsNotACourse(unittest.TestCase):
+    """Karibib to Natal, live 2026-12-13: City Info never changed, and the fleet left anyway."""
+
+    def _commit(self, *, still_offered, seen):
+        from brain.activities.world_map import WorldMapActivity
+        a = WorldMapActivity(capture_fn=lambda: "before", tap_fn=lambda *_: None)
+        offered = {"before": (1280, 1010), "after": (1280, 1010) if still_offered else None}
+        with mock.patch.object(SA, "destination_commit_control",
+                               lambda f, **_: offered[f]), \
+             mock.patch.object(SA, "confirm_departure_notice",
+                               lambda _w: {"seen": seen, "confirmed": seen}), \
+             mock.patch("capture.adb_capture.capture_screen", lambda: "after"):
+            return a._commit_departure("Natal")
+
+    def test_the_button_still_there_and_no_notice_means_it_was_dropped(self):
+        self.assertFalse(self._commit(still_offered=True, seen=False))
+
+    def test_the_map_gone_means_we_are_sailing(self):
+        self.assertTrue(self._commit(still_offered=False, seen=False))
+
+    def test_a_confirmed_notice_is_enough(self):
+        self.assertTrue(self._commit(still_offered=True, seen=True))
 
 
 class ANoticeForSomewhereElseIsNotNoNotice(unittest.TestCase):

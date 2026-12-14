@@ -80,7 +80,7 @@ class TheGridSaysWhatIsLeftToDo(unittest.TestCase):
 
     def test_an_unreadable_grid_is_not_an_empty_hold(self):
         out, _t, _b = _run(MarketState(), None, {"Iron": 822})
-        self.assertEqual(out["do"], "blocked")
+        self.assertEqual(out["do"], "unread")
 
     def test_a_good_whose_count_could_not_be_read_is_never_sold(self):
         st = MarketState()
@@ -143,7 +143,7 @@ class TheCommit(unittest.TestCase):
     def test_no_sell_button_is_a_refusal_not_a_finish(self):
         st = self._staged()
         out, _t, _b = _run(st, [_good("Iron", 822)], {"Iron": 822}, commit=None)
-        self.assertEqual(out["do"], "blocked")
+        self.assertEqual(out["do"], "unread")
 
 
 class ATileThatWillNotRespond(unittest.TestCase):

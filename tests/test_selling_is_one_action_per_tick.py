@@ -135,7 +135,7 @@ class NothingSellableInViewIsNotAnEmptyHold(unittest.TestCase):
 class AnUnreadableGridIsNotAnEmptyOne(unittest.TestCase):
     def test_None_is_not_empty(self):
         out = _Sell(None).run(MarketState(), _Goal())
-        self.assertEqual(out["do"], "blocked")
+        self.assertEqual(out["do"], "unread")
         self.assertIn("could not read", out["why"])
 
 
@@ -195,4 +195,4 @@ class TheScrollRuleIsTheOLD_RuleOneTickLater(unittest.TestCase):
 
     def test_None_is_still_not_empty(self):
         """The distinction that must survive: not looked at, versus looked at and empty."""
-        self.assertEqual(_Sell(None).run(MarketState(), _Goal())["do"], "blocked")
+        self.assertEqual(_Sell(None).run(MarketState(), _Goal())["do"], "unread")

@@ -536,6 +536,21 @@ def read_sea_hud(frame=None, *, elements=None) -> dict:
         if m:
             result["destination"] = m.group(1)
 
+    # THE PARSE IS AUTHORITATIVE FOR THE ETA TOO, as it is for supply above and for the same
+    # reason: it returns `ETA` and `3d` as two elements, and the crop reads the little ship
+    # between them as a digit. Live 2026-12-12 `3 d` came back as 23 after 6 and 4, the ship was
+    # taken to have stopped, and a voyage on course was sent back to the map to be set again.
+    eta_label = next((e for e in elements
+                      if (e.label or "").strip().lower() == "eta"
+                      and e.cy > _HUD_ETA_CROP[1] and _HUD_ETA_CROP[0] < e.cx < _HUD_ETA_CROP[2]),
+                     None)
+    if eta_label is not None:
+        for e in elements:
+            m = re.fullmatch(r"(\d{1,3})\s*d", (e.label or "").strip().lower())
+            if m and abs(e.cy - eta_label.cy) < 12 and 0 < e.cx - eta_label.cx < 160:
+                result["eta_days"] = int(m.group(1))
+                break
+
     logger.debug(
         f"Sea HUD — supply={result['supply_days']}d  "
         f"day={result['day_at_sea']}  "
@@ -2471,9 +2486,6 @@ def _looks_like_a_village(frame) -> bool:
         return False
 
 
-_PORT_WORLD_MAP_GLOBE = (2227, 361)   # port minimap GLOBE icon → world map (proven set-sail path)
-
-
 def _sea_minimap_center() -> tuple:
     """Centre of the live sea MINIMAP_CROP — the SAME calibrated region the nav reads every tick,
     so a tap follows the minimap (notch-aware) instead of a stale hardcoded coord that drifts onto
@@ -2495,7 +2507,7 @@ _WAIT_BEFORE_EXIT_ATTEMPT = 3
 def open_world_map(context: Optional[str] = None) -> bool:
     """ONE canonical way to open the world map — from PORT or SEA.
 
-      PORT: the minimap shows a GLOBE icon → tap it (_PORT_WORLD_MAP_GLOBE).
+      PORT: the minimap shows a GLOBE icon → find it and tap it (`find_port_globe`).
       SEA:  there is NO globe — tap the MINIMAP itself.  Use the CENTRE of the calibrated
             MINIMAP_CROP (the region the nav reads every tick) so the tap follows the minimap and
             never drifts onto the hamburger.  The old sea path hardcoded (2240, 300–420) which
@@ -2563,15 +2575,19 @@ def open_world_map(context: Optional[str] = None) -> bool:
             #
             # A village's left menu — barter / explore / gifting / loot / recruit crew —
             # appears on every village screen and on no port screen, so it is the cheap
-            # disproof. (CLAUDE.md: "if you are about to write a number that means where on
-            # the screen, find the element instead" — until the globe itself is detected,
-            # this at least refuses to tap it on the wrong screen.)
+            # disproof.
             if _looks_like_a_village(frame):
                 logger.warning("[open_world_map] classified 'port_overworld' but the left "
                                "menu is a VILLAGE's — refusing to tap the port globe here; "
                                "reporting so the caller can decide about leaving")
                 return False
-            tx, ty = _PORT_WORLD_MAP_GLOBE
+            from vision.region_detectors.port_globe import find_port_globe
+            globe = find_port_globe(frame)
+            if globe is None:
+                logger.info("[open_world_map] PORT — the globe is not on screen; looking again")
+                time.sleep(random.uniform(1.5, 2.5))
+                continue
+            tx, ty = globe
             logger.info(f"[open_world_map] PORT — tap globe @ ({tx},{ty})")
         else:
             # Not a state we can open from (transient / brief false port-overworld right
@@ -3152,6 +3168,7 @@ def _calibrate_scale_on_port_tab() -> bool:
 # worst real reading seen ('Exp1oregh', 0.75) — set by what actually collides, not by taste.
 _TAB_BAND_Y = 200
 _TAB_MIN_SCORE = 0.72
+_TAB_ROW_TOL = 35            # half a tab's height
 
 # THE BLEED IS SEPARABLE BY BRIGHTNESS (user, 2026-09-01). The bar is translucent, so the map
 # shows through it — but the game draws the tab labels in a flat UI grey, measured at exactly
@@ -3272,6 +3289,11 @@ def _world_map_tab_strip(frame) -> list:
             i += 1
         else:
             j += 1
+    # ONE ROW. The order says nothing about height, and the lit tab's own label is erased with the
+    # bleed: a map label further down, `Port Said`, stood in for `Port`, and the tap that should
+    # have chosen the tab opened that port (live 2026-12-13). Dropped, the tab is read again below.
+    row = sorted(t[2] for t in out)[len(out) // 2] if out else 0
+    out = [t for t in out if abs(t[2] - row) <= _TAB_ROW_TOL]
     return _recover_missing_tabs(frame, out)
 
 
@@ -5812,12 +5834,15 @@ def tap_world_map_control(frame=None) -> dict:
         return {"tapped": True, "via": "minimap"}
 
     if loc == "port_overworld":
-        # CORROBORATE A CALIBRATED POINT. A village's left menu is not a port's, and the
-        # globe coordinate would land on something else there.
+        # A village's left menu is not a port's, and it has no globe.
         if _looks_like_a_village(frame):
             return {"tapped": False,
                     "reason": "the left menu is a VILLAGE's — not tapping the port globe"}
-        tx, ty = _PORT_WORLD_MAP_GLOBE
+        from vision.region_detectors.port_globe import find_port_globe
+        globe = find_port_globe(frame)
+        if globe is None:
+            return {"tapped": False, "reason": "the port's globe is not on screen"}
+        tx, ty = globe
         logger.info(f"[world-map-tap] PORT — globe @ ({tx},{ty})")
         tap(tx, ty)
         return {"tapped": True, "via": "globe"}

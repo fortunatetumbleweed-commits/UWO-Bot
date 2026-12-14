@@ -11,7 +11,7 @@ from unittest import mock
 
 from brain.activities.port import PortActivity
 from brain.activities.sea import ArriveAshore, ReadHold
-from brain.dispatcher import BLOCKED, FINISHED, WORKING, Intent
+from brain.dispatcher import FINISHED, UNREAD, WORKING, Intent
 from brain.intents import dispatch, to_intent
 
 
@@ -36,12 +36,12 @@ class ThePortActivityReadsIt(unittest.TestCase):
             res = PortActivity().work(ReadHold(), _state("port_overworld"))
         self.assertEqual(res.status, FINISHED)
 
-    def test_an_unreadable_hold_is_BLOCKED_and_carries_the_reason(self):
+    def test_an_unreadable_hold_is_UNREAD_and_carries_the_reason(self):
         with mock.patch("actions.fleet_status.read_fleet_status",
                         return_value={"cargo_capacity": None, "cargo_used": None,
                                       "reason": "no ☰ there"}):
             res = PortActivity().work(ReadHold(), _state("building:market"))
-        self.assertEqual(res.status, BLOCKED)
+        self.assertEqual(res.status, UNREAD)
         self.assertIn("☰", res.observed["reason"])
 
     def test_it_reads_ONCE_with_no_sweep_and_no_retry(self):

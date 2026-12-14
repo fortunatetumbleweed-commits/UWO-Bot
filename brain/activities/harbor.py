@@ -28,7 +28,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNRECOGNISED
+from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED
 
 
 # ── The goals ────────────────────────────────────────────────────────────────
@@ -153,8 +153,8 @@ class HarborActivity:
     def _recruit_crew(self, goal: RecruitCrew) -> ActivityResult:
         recruit = self._recruit or _default_tap_recruit
         if not recruit():
-            return ActivityResult(BLOCKED, {"stopped_because": "no Recruit Crew control here"},
-                                  detail=str(goal))
+            return ActivityResult(UNREAD, {"stopped_because": "no Recruit Crew control here"},
+                                  detail="no Recruit Crew control here")
 
         answered = self._answer_any_dialog(goal)
         # ONE RUNG, NOT A LADDER. Whether the crew is now sufficient is not asked here — the

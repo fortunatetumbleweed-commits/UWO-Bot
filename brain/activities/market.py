@@ -24,7 +24,8 @@ from typing import Any, Mapping, Optional, Sequence
 from loguru import logger
 
 from brain import owned_state
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNRECOGNISED, WORKING
+from brain.dispatcher import (ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED,
+                              WORKING)
 
 
 # ── The goals ────────────────────────────────────────────────────────────────
@@ -411,6 +412,8 @@ class MarketActivity:
             # the alternative is a destructive tap — see `market_sell._cart_is_empty`.
             return ActivityResult(WORKING, {**self._observed(port), "did": "looked again"},
                                   detail=f"{what} at {port}")
+        if did == "unread":
+            return ActivityResult(UNREAD, self._observed(port), detail=out["why"])
         if did == "blocked":
             return ActivityResult(BLOCKED, self._observed(port),
                                   detail=out.get("why", f"the {what} page refused"))
@@ -826,6 +829,8 @@ class MarketActivity:
 
     def _trim_result(self, out: dict, goal: TrimHold, port: str) -> ActivityResult:
         did = out.get("do")
+        if did == "unread":
+            return ActivityResult(UNREAD, self._observed(port), detail=out["why"])
         if did == "blocked":
             return ActivityResult(BLOCKED, self._observed(port),
                                   detail=out.get("why", "the trim refused"))

@@ -81,7 +81,8 @@ _TOTAL_GAIN = re.compile(r"^([\d,.]+)\s*[/(\s]*\+\s*([\d,.]+)\)?$")
 # to every fragment joined in x order, so it does not care where the splits fall.
 _JOINED_TOTAL_GAIN = re.compile(r"(\d[\d,.]*)\s*[/()\s]*\+\s*(\d[\d,.]*)")
 _TOTAL_LABEL = "total investment"
-_GROUPED = re.compile(r"\d{1,3}(?:[,.]\d{3})*")      # 3,000 / 2.000 / 12 — never 3,0001
+_GROUPED = re.compile(r"[1-9]\d{0,2}(?:[,.]\d{3})*")   # 3,000 / 2.000 / 12 — never 3,0001 or 1,
+_CROP_SCALES = (3, 2, 4)      # no one size reads every bar; see `_total_from_crop`
 
 
 def _digits(s: str) -> Optional[int]:
@@ -147,28 +148,44 @@ def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
 
         rows: Dict[str, InvestRow] = {}
         last_label: Optional[str] = None
-        bare: Dict[str, tuple] = {}            # label -> the bare number in its field slot
+        bare: Dict[str, list] = {}             # label -> what may be its half-read field
+        line: Dict[str, tuple] = {}            # label -> its row's `Max`, which gives the height
         for _, _, lab, box in items:
             name = _row_name(lab)
             if name:
                 last_label = name
                 continue
+            if lab.lower() == "max" and last_label:
+                line.setdefault(last_label, box)
             m = _FIELD.match(lab)
             if m and last_label and last_label not in rows:
                 rows[last_label] = InvestRow(name=last_label,
                                              entered=_digits(m.group(1)),
                                              available=_digits(m.group(2)),
                                              field_box=box)
-            elif (_BARE.match(lab) and last_label and last_label not in bare
-                  and box[2] - box[0] >= 200):
-                bare[last_label] = box             # field-wide, so the field, not a price
-        for name, box in bare.items():
-            if name in rows or frame is None:
-                continue
-            got = _field_from_crop(frame, box)
-            if got:
-                rows[name] = InvestRow(name=name, entered=got[0], available=got[1],
-                                       field_box=box)
+            elif ((_BARE.match(lab) or lab.lower() == "icon") and last_label
+                  and box[2] - box[0] >= 200 and box[3] - box[1] <= 100):
+                # Field-wide, so the field and not a price. AN `icon` TOO: the green fill behind
+                # `1/2`, and the grey one behind `0/0`, leave the parse a box with no text. Live
+                # 2026-12-13 that silver row read as absent, and ducats paid for it a second time.
+                bare.setdefault(last_label, []).append(box)
+        def read_from_crops(candidates):
+            for name, boxes in candidates.items():
+                for box in boxes:                  # a greyed `Min` is as wide; it has no figure
+                    if name in rows or frame is None:
+                        break
+                    got = _field_from_crop(frame, box)
+                    if got:
+                        rows[name] = InvestRow(name=name, entered=got[0], available=got[1],
+                                               field_box=box)
+        read_from_crops(bare)
+        # NO BOX AT ALL for a field, as for an empty silver row beside an empty bronze one (live
+        # 2026-12-13 at Quelimane). The fields share one column, and `Max` sits on the row's line.
+        # AFTER the crops: at Sierra Leone no field was read whole, and the column came from them.
+        column = next((r.field_box for r in rows.values()), None)
+        if column:
+            read_from_crops({name: [(column[0], beside[1], column[2], beside[3])]
+                             for name, beside in line.items()})
 
         total_after = gain = ducats = None
         for i, (y, x, lab, box) in enumerate(items):
@@ -200,13 +217,16 @@ def _field_from_crop(frame, box):
     try:
         from vision.omniparser import parse_fast_cached
         crop = frame.crop((box[0] - 4, box[1] - 4, box[2] + 4, box[3] + 4))
-        crop = crop.convert("RGB").resize((crop.width * 3, crop.height * 3))   # see above
-        frags = sorted((int(getattr(e, "x1", 0)), (getattr(e, "label", "") or "").strip())
-                       for e in parse_fast_cached(crop))
-        m = _JOINED_FIELD.search("".join(f for _, f in frags if f and f.lower() != "icon"))
-        if not m:
-            return None
-        return _digits(m.group(1)), _digits(m.group(2))
+        crop = crop.convert("RGB")             # see `_total_from_crop`
+        for scale in _CROP_SCALES:             # 3x alone gave Willemstad's no text (2026-12-13)
+            frags = sorted((int(getattr(e, "x1", 0)), (getattr(e, "label", "") or "").strip())
+                           for e in parse_fast_cached(
+                               crop.resize((crop.width * scale, crop.height * scale))))
+            m = _JOINED_FIELD.search("".join(f for _, f in frags if f and f.lower() != "icon"))
+            # Well-formed or another size: `100,000,000,00` is a figure with its end cut off.
+            if m and all(g == "0" or _GROUPED.fullmatch(g) for g in m.groups()):
+                return _digits(m.group(1)), _digits(m.group(2))
+        return None
     except Exception as exc:              # noqa: BLE001
         logger.debug(f"[invest-dialog] field crop read failed: {exc}")
         return None
@@ -242,7 +262,7 @@ def read_point_goal(elements: Sequence) -> Tuple[Optional[int], Optional[int]]:
     """`(held, goal)` from the Invest sub-menu's right panel — `85 / 500`.
 
     THIS IS THE PER-PORT CONDITION. The leg is done when `held` reaches its target, and the
-    target is 2,000 rather than this panel's 500: 500 is only the floor for receiving any
+    target is our own rather than this panel's 500: 500 is only the floor for receiving any
     weekly reward at all, and a port left there goes red again the next week.
 
     The panel splits two ways depending on the parse — one element reading `85 / 500`, or two
@@ -297,6 +317,47 @@ def read_point_goal(elements: Sequence) -> Tuple[Optional[int], Optional[int]]:
         return None, None
 
 
+# `Investment points will fall by 451 points(5%) after calculations.` — and, when nothing was
+# invested for two weeks, the same sentence behind `With no investment records for ...`.
+_DROP = re.compile(r"fall\s+by\s+([\d,.]+)\s*points?\s*\(\s*(\d+(?:\.\d+)?)\s*%", re.I)
+
+
+def read_weekly_drop(elements: Sequence, held: Optional[int]) -> Optional[float]:
+    """The percent our points will fall by at the weekly calculation, or None.
+
+    Read with NO dialog up: the category dialog prints the same sentence in its own footer.
+
+    THE SENTENCE CHECKS ITSELF. It prints the points as well as the percent, and the port's
+    holding is on the same screen, so `70 points(7%)` of 1,000 must agree — the game rounds
+    up (451 of 9,002; 2,551 of 51,004). A `15%` that lost its 1 would otherwise read as a
+    healthy port, so a percent that fails its own arithmetic is not reported.
+    """
+    if not held:
+        return None
+    lines = []
+    for e in elements or []:
+        lab = (getattr(e, "label", "") or "").strip()
+        try:
+            if lab:
+                lines.append((int(e.y1), int(e.x1), lab))
+        except (TypeError, ValueError):
+            continue
+    for y, x, lab in lines:
+        if "will fall" not in lab.lower():
+            continue
+        # A longer figure can push the percent onto the next line of the same paragraph.
+        under = [t for yy, xx, t in sorted(lines) if 0 < yy - y <= 50 and abs(xx - x) <= 20]
+        m = _DROP.search(" ".join([lab] + under[:1]))
+        if not m:
+            continue
+        points, pct = _digits(m.group(1)), float(m.group(2))
+        if points is not None and abs(points - held * pct / 100) <= 1:
+            return pct
+        logger.warning(f"[invest-dialog] {m.group(0)!r} does not agree with {held:,} held — "
+                       f"not reported")
+    return None
+
+
 def _total_from_crop(frame, items):
     """Re-read the resulting total from a CROP between the bar's two labels, enlarged.
 
@@ -336,24 +397,27 @@ def _total_from_crop(frame, items):
             return None, None
         # RGB, ALWAYS: the runner's screencap is RGBA, and on 2026-12-11 the same bar read
         # `3,000 (+2,000)` as RGB and `30,001 (+2,000)` as RGBA.
-        crop = crop.convert("RGB").resize((crop.width * 3, crop.height * 3))
-        # JOIN THE FRAGMENTS, THEN READ THE WHOLE STRING. Enlarged, the parse splits this
-        # figure differently every time — `Y2,008` + `+1,921` on one tick, `Y2,008` + `+1,`
-        # + `921` on the next — so matching per element reads the gain as 1. Concatenating
-        # in x order and matching once is indifferent to where the splits fall.
+        crop = crop.convert("RGB")
         from vision.omniparser import parse_fast_cached
-        frags = []
-        for e in parse_fast_cached(crop):
-            lab = (getattr(e, "label", "") or "").strip()
-            if lab and lab.lower() != "icon":
-                frags.append((int(getattr(e, "x1", 0)), lab))
-        frags.sort()
-        joined = "".join(f for _, f in frags)
-        m = _JOINED_TOTAL_GAIN.search(joined)
-        if not m:
-            return None, None
-        total, gain = _digits(m.group(1)), _digits(m.group(2))
-        return (total, gain) if (total is not None and gain is not None) else (None, None)
+        for scale in _CROP_SCALES:
+            # JOIN THE FRAGMENTS, THEN READ THE WHOLE STRING. Enlarged, the parse splits this
+            # figure differently every time — `Y2,008` + `+1,921` on one tick, `Y2,008` + `+1,`
+            # + `921` on the next — so matching per element reads the gain as 1. Concatenating
+            # in x order and matching once is indifferent to where the splits fall.
+            frags = []
+            for e in parse_fast_cached(crop.resize((crop.width * scale, crop.height * scale))):
+                lab = (getattr(e, "label", "") or "").strip()
+                if lab and lab.lower() != "icon":
+                    frags.append((int(getattr(e, "x1", 0)), lab))
+            frags.sort()
+            # The badge's edge also comes back as a bracket INSIDE a figure: `+20,(` + `001`.
+            joined = re.sub(r"[()|]", "", "".join(f for _, f in frags))
+            m = _JOINED_TOTAL_GAIN.search(joined)
+            # WELL-FORMED OR LOOK AGAIN AT ANOTHER SIZE. Live 2026-12-12 the 3x parse of
+            # `2,000 +1,000` dropped the last group every time, and `+1,` was reported as 1.
+            if m and _GROUPED.fullmatch(m.group(1)) and _GROUPED.fullmatch(m.group(2)):
+                return _digits(m.group(1)), _digits(m.group(2))
+        return None, None
     except Exception as exc:              # noqa: BLE001
         logger.debug(f"[invest-dialog] crop read failed: {exc}")
         return None, None

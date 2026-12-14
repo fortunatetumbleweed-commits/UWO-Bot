@@ -36,6 +36,12 @@ def test_parse_rotation():
     assert orient._parse_rotation("no rotation field here") is None
 
 
+def test_the_phones_own_display_is_read_when_scrcpy_is_listed_first():
+    out = ("Display: mDisplayId=4\n mDisplayRotation=ROTATION_0\n"
+           "Display: mDisplayId=0 (organized)\n mDisplayRotation=ROTATION_90\n")
+    assert orient._parse_rotation(out) == 90
+
+
 def test_ensure_ok_when_canonical(monkeypatch):
     monkeypatch.setattr(orient, "_adb_out",
                         _fake_adb(CANONICAL_ROTATION, autorotate="0"))

@@ -96,3 +96,4 @@ memory/knowledge/state/last_settlement.json
 
 # Learn-mode captures — frames per touch, large; the use case itself lives in memory/knowledge/usecases
 data/learn/
+!memory/knowledge/world_map/sea.png

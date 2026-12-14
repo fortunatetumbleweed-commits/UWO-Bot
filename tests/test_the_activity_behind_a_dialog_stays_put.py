@@ -70,6 +70,16 @@ class WhereWeWereStandingIsRemembered(unittest.TestCase):
         d._standing_in = "market"
         self.assertIs(d._carry_on_standing("unknown"), m)
 
+    def test_it_works_with_the_REAL_registry_which_holds_a_list_per_state(self):
+        """Live 2026-10-10 a barter ended at step 85 on `'list' object has no attribute
+        'name'`: every test here registered one object per state, production registers lists."""
+        from brain.activities.market import SellHold
+        from brain.run_goal import default_activities
+        d = _dispatcher(_Act("market"))
+        d._activities, d.goal = dict(default_activities()), SellHold()
+        d._standing_in = "building:market"
+        self.assertEqual(d._carry_on_standing("unknown").name, "market")
+
     def test_a_NAMED_screen_is_not_carried(self):
         """`sea` is a real answer, not an unreadable one — the normal pick handles it, and
         overriding it would keep the fleet 'in the market' at sea."""

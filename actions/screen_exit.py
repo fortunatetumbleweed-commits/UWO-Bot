@@ -35,6 +35,7 @@ screen survives one.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Literal
 
 from loguru import logger
@@ -48,6 +49,27 @@ class ExitResult:
     ok:     bool
     method: ExitMethod
     note:   str = ""
+
+
+# Over 700 recorded frames a Home that is there scores 0.90 or more and one that is not 0.51 or
+# less; the `<` 0.89 or more against 0.37.
+_SHAPE_MATCH = 0.8
+
+
+def find_exit_icon(frame: Image.Image, name: str) -> Optional[tuple]:
+    """Centre of the white Home (`home`) or `<` (`back_arrow`) in the top bar, or None."""
+    import cv2
+    import numpy as np
+    from config.settings import CHROME_BACK_ARROW_REGION, CHROME_HOME_REGION
+    x1, y1, x2, y2 = CHROME_HOME_REGION if name == "home" else CHROME_BACK_ARROW_REGION
+    shape = cv2.imread(str(Path(__file__).resolve().parents[1]
+                           / "vision" / "assets" / "chrome" / f"{name}_shape.png"), 0)
+    white = (np.asarray(frame.convert("RGB").crop((x1, y1, x2, y2))).min(axis=2) > 235)
+    _, score, _, at = cv2.minMaxLoc(cv2.matchTemplate(white.astype(np.uint8) * 255, shape,
+                                                      cv2.TM_CCOEFF_NORMED))
+    if score < _SHAPE_MATCH:
+        return None
+    return x1 + at[0] + shape.shape[1] // 2, y1 + at[1] + shape.shape[0] // 2
 
 
 def exit_current_screen(
@@ -150,6 +172,21 @@ def exit_current_screen(
         if not dry_run:
             tap(*xy)
         return ExitResult(True, "back_arrow")
+
+    # 2b) THE SAME TWO ICONS BY THEIR WHITE SHAPE. The templates above carry a dark background,
+    # so on the world map a port's plate or pale land behind the icon spoils the match: Home
+    # scored 0.69 against 0.75 with a `7,0..` plate beside it, and the run stood on the map
+    # unable to leave (live 2026-12-12 at Pegu). Asked only here, where a way out is wanted.
+    if chrome is None or not chrome.has_hamburger:
+        for name in ("home", "back_arrow"):
+            xy = find_exit_icon(frame, name)
+            if xy is None:
+                continue
+            logger.info(f"[exit_current_screen] {name} by its white shape at {xy}"
+                        f" — {'would tap' if dry_run else 'tapping'}")
+            if not dry_run:
+                tap(*xy)
+            return ExitResult(True, "home_or_menu_x" if name == "home" else "back_arrow")
 
     # 3) THERE IS NO THIRD RUNG. Back would kill the game on every screen tested, so an
     # exit we cannot find is reported, never forced. The caller knows what it was trying to

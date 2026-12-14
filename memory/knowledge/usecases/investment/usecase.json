@@ -1,6 +1,6 @@
 {
   "name": "investment",
-  "goal": "This port holds at least 1,000 of OUR investment points - the right panel's 'Investment Point Goal', the same figure as our own row in the ranking. Judged from readings before and after the run (points, ducats, deeds offered in the dialog) by brain.investment.judge, never by the last step's report.",
+  "goal": "This port holds at least 2,000 of OUR investment points - the right panel's 'Investment Point Goal', the same figure as our own row in the ranking - AND the message at the foot of the Invest page says they will fall by no more than 5% (more means nothing was invested here for two weeks; any investment resets it). Judged from readings before and after the run (points, weekly drop, ducats, deeds offered in the dialog) by brain.investment.judge, never by the last step's report.",
   "created": "2026-12-08T12:44:58",
   "branch_points": {
     "payment": {

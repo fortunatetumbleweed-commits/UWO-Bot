@@ -24,11 +24,10 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from brain.activities.harbor import HarborActivity
-from brain.activities.market import MarketActivity
-from brain.activities.port import PortActivity
+from brain.activities.port import EnterBuilding, PortActivity, building_key, screens_of
 from brain.activities.sea import (ArriveAshore, ClearOfTheVillage, ReadHold,
                                   SeaActivity)
+from brain.activities.village import VillageActivity
 from brain.activities.world_map import WorldMapActivity
 from brain.dispatcher import Intent
 
@@ -93,12 +92,44 @@ def _is_inside(where: Any) -> bool:
     return (isinstance(where, str)
             and (where.startswith(("building:", "sub_menu:")) or where == "village"))
 
-# WHICH goals the market serves and WHERE it serves them are both the activity's own
-# declarations — asked, never restated. This file kept its own copy of each, and each copy
-# drifted in turn on 2026-08-26: first the states, so ENTER_BUILDING was dispatched on every
-# tick while the bot stood inside the market; then the goals, when `TrimHold` was added to
-# the activity and not here, which would have left `sell_surplus` on the port overworld
-# waiting for a market it never walked into.
+
+def _in_a_village(where: Any) -> bool:
+    """Is this the village, or a page of its menu (Barter, Gifting, Loot, Recruit Crew)?
+
+    Recruit Crew is a page of the harbour too, and the name alone cannot say which. It counts
+    as the village here, because the mistake costs a voyage one way and a step the other.
+    """
+    from brain.village_context import _VILLAGE_MENU_WORDS
+    if where in VillageActivity.SERVES:
+        return True
+    prefix, _, page = str(where or "").partition(":")
+    return prefix == "sub_menu" and any(page.startswith(w) for w in
+                                        _VILLAGE_MENU_WORDS + ("explore",))
+
+
+def _building_for(goal: Any) -> Optional[tuple]:
+    """(building, its pages) where `goal` is achieved, or None when that is not a building.
+
+    ASKED OF THE ACTIVITIES, never restated. This file kept its own copy of which goals the
+    market serves and where, and each copy drifted in turn on 2026-08-26: first the states, so
+    ENTER_BUILDING was dispatched on every tick while the bot stood inside the market; then
+    the goals, when `TrimHold` was added to the activity and not here. An activity works in a
+    building when every screen it serves is a page of ONE building, so registering the next
+    one is all it takes to be routed to.
+    """
+    if isinstance(goal, EnterBuilding):
+        return building_key(goal.name), screens_of(goal.name)
+
+    from brain.run_goal import default_activities
+    for activity in {id(a): a for served in default_activities().values()
+                     for a in served}.values():
+        if not isinstance(goal, tuple(getattr(activity, "GOALS", None) or ())):
+            continue
+        pages = tuple(activity.SERVES)
+        names = {building_key(p.split(":", 1)[1]) for p in pages if p.startswith("building:")}
+        if len(names) == 1 and all(p.startswith(("building:", "sub_menu:")) for p in pages):
+            return names.pop(), pages
+    return None
 
 
 def to_intent(goal: Any, state: Any) -> Optional[Intent]:
@@ -127,18 +158,27 @@ def to_intent(goal: Any, state: Any) -> Optional[Intent]:
             and not isinstance(goal, ClearOfTheVillage):
         return Intent("CLOSE_WORLD_MAP", {"purpose": str(goal)})
 
-    if isinstance(goal, MarketActivity.GOALS):
-        if where in MarketActivity.SERVES:
+    # WORK DONE IN A BUILDING — every building, by one rule (Guiding Principle #10): in the
+    # place, do the work; in another building, OUT, because the building list is only on the
+    # overworld; anywhere else, IN.
+    #
+    # The market and the harbour each had their own branch, and neither had the middle case.
+    # The dispatcher covered for them by routing out of a building some activity SERVES; from
+    # one nobody serves (a tavern opened by a stray tap) ENTER_BUILDING was sent inside it.
+    #
+    # Out only from a page that NAMES another building. A title nobody could read may be the
+    # right building, and leaving the market drops the cart. And never out of a VILLAGE: that
+    # puts the fleet at sea, and there is no building to enter there anyway — the entry is
+    # asked for, and the village's declared capabilities refuse it.
+    place = _building_for(goal)
+    if place is not None:
+        name, pages = place
+        if where in pages:
             return None                       # already where the work happens
-        return Intent("ENTER_BUILDING", {"name": "market", "purpose": str(goal)})
-
-    # THE HARBOUR IS A BUILDING, so reaching it is the same transition as reaching the
-    # market. `SailToGoal` had a GO_TO_HARBOR phase that walked there by hand, which is a
-    # transition written at the task layer — the class of thing this dispatch exists to own.
-    if isinstance(goal, HarborActivity.GOALS):
-        if where in HarborActivity.SERVES:
-            return None                       # already where the work happens
-        return Intent("ENTER_BUILDING", {"name": "harbor", "purpose": str(goal)})
+        if (str(where or "").startswith(("building:", "sub_menu:"))
+                and not _in_a_village(where)):
+            return Intent("EXIT_BUILDING", {"purpose": str(goal), "from": where})
+        return Intent("ENTER_BUILDING", {"name": name, "purpose": str(goal)})
 
     # THE WORLD MAP IS ENTERED FOR A PURPOSE, AND THE PURPOSE RIDES IN THE EXTRAS.
     #

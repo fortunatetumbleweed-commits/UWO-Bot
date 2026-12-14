@@ -5,7 +5,7 @@ questions against the world as it now is — where am I, is the condition met, a
 SINGLE action moves toward it — so a popup, a dropped tap or a dialog that was already open
 needs no recovery path. There is no path to lose.
 
-    the port holds >= target                 ->  done
+    the port holds >= target, falling <= 5%  ->  done
     else, no dialog open                     ->  open a category dialog
     else, a row is not set to its plan       ->  set that row
     else, the dialog's own total reaches it  ->  commit
@@ -45,7 +45,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from brain.investment import CERTIFICATES, DEFAULT_TARGET, Payment
+from brain.investment import (CERTIFICATES, DEFAULT_TARGET, DUCATS_PER_POINT,
+                              MAX_WEEKLY_DROP, Payment)
 
 # A commit may overshoot by up to one silver's worth — the slack the deeds-first top-up can
 # introduce (a port at 999 cleared with a silver lands at 2,999) — and never by more. A typo
@@ -159,7 +160,8 @@ def next_step(*, held: Optional[int],
               target: int = DEFAULT_TARGET,
               need: Optional[int] = None,
               deeds_known: bool = True,
-              held_before: Optional[int] = None) -> Step:
+              held_before: Optional[int] = None,
+              drop: Optional[float] = None) -> Step:
     """What to do about this port, right now.
 
     `held` is the port's current points, readable only while NO dialog covers the panel —
@@ -170,6 +172,9 @@ def next_step(*, held: Optional[int],
     `deeds_known=False` says the payment was sized without seeing the deeds — they are only
     shown inside the dialog. An empty payment then means "look", not "nothing can pay": a
     fleet below the ducat floor still invests with deeds.
+
+    `target` is what `brain.investment.points_to_aim_for` said to reach, and `drop` the percent
+    the page says the points will fall by. Holding the points is only half the condition.
     """
     if dialog is None or not dialog.rows:
         # Nothing is covering the panel, so this is where the holding is READ and the need
@@ -179,7 +184,16 @@ def next_step(*, held: Optional[int],
             # irreversible part. Refuse rather than assume (Guiding Principle #3).
             return Step(BLOCKED, why="cannot read what this port holds")
         if held >= target:
-            return Step(DONE, why=f"the port holds {held:,} of {target:,}")
+            if drop is None:
+                return Step(UNREADABLE, why=f"the port holds {held:,} of {target:,}, but how "
+                                            f"much it will fall by was not in this parse")
+            if drop > MAX_WEEKLY_DROP:
+                # The points aimed for are there and the drop did not move. Paying again on
+                # the same theory is how a run spends without end; stop and say so.
+                return Step(BLOCKED, why=f"the port holds {held:,} of the {target:,} aimed for "
+                                         f"and still falls by {drop:g}% — not paying again")
+            return Step(DONE, why=f"the port holds {held:,} of {target:,} and falls by "
+                                  f"{drop:g}%")
         if payment.is_empty and not deeds_known:
             return Step(OPEN_DIALOG,
                         why=f"holds {held:,}, needs {target - held:,}; the deeds are only "
@@ -207,6 +221,15 @@ def next_step(*, held: Optional[int],
     # opens with the Regular row pre-filled at its 50,000 minimum; left there, it spends
     # ducats the rule says the deeds should have saved (user, 2026-12-10). Last, because the
     # row only goes below 50,000 once a deed is staged.
+    if payment.ducats:
+        # A ROW THAT WAS NOT READ IS NOT A ROW WITH NO DEEDS. The game draws both at 0/0, so a
+        # missing one is a bad look. Live 2026-12-13 at Sofala the staged silver went unread,
+        # the plan became all ducats, and the port was paid for twice: 99.8M too much.
+        unread = [n for n in ("Bronze", "Silver")
+                  if getattr(dialog.row(n), "available", None) is None]
+        if unread:
+            return Step(UNREADABLE, why=f"the {' and '.join(unread)} row was not read, so "
+                                        f"ducats may not be needed")
     reg = dialog.row(_REGULAR)
     if reg is None:
         return Step(UNREADABLE, why="the Regular Investment row was not in this parse")
@@ -237,6 +260,21 @@ def next_step(*, held: Optional[int],
                     why=f"the bar reads {dialog.total_after:,} (+{gain:,}) but the port "
                         f"holds {held_before:,} — misread, looking again")
 
+    if dialog.total_after > target + MAX_OVERSHOOT:
+        return Step(BLOCKED,
+                    why=f"committing would reach {dialog.total_after:,} against a target of "
+                        f"{target:,} — refusing an overshoot that large")
+
+    # PAY FOR THE PLAN AND NOTHING ELSE. The total is what every filled-in row buys together, so
+    # it is the one figure that shows a row nobody planned for.
+    worth = dict(CERTIFICATES)
+    planned = (sum(n * worth[k] for k, n in payment.certificates.items())
+               + payment.ducats // DUCATS_PER_POINT)
+    if held_before is not None and dialog.total_after != held_before + planned:
+        return Step(UNREADABLE,
+                    why=f"committing would reach {dialog.total_after:,}, but the plan is "
+                        f"{held_before:,} + {planned:,} — something else is filled in")
+
     if dialog.total_after < target and payment.shortfall and payment.certificates \
             and not payment.ducats and dialog.total_after > (held or 0):
         # DEEDS FIRST, AS LONG AS THERE ARE DEEDS (user, 2026-12-10): the plan spends every
@@ -250,11 +288,6 @@ def next_step(*, held: Optional[int],
         return Step(BLOCKED,
                     why=f"rows are set but committing would only reach "
                         f"{dialog.total_after:,} of {target:,}")
-
-    if dialog.total_after > target + MAX_OVERSHOOT:
-        return Step(BLOCKED,
-                    why=f"committing would reach {dialog.total_after:,} against a target of "
-                        f"{target:,} — refusing an overshoot that large")
 
     return Step(COMMIT, expect=dialog.total_after,
                 why=f"committing leaves the port at {dialog.total_after:,}")

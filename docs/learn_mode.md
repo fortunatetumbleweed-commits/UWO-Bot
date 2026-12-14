@@ -167,11 +167,12 @@ and AFTER it finishes, and the relation between them that means it worked. It is
 | success | `P1 ≥ target`, and `P1 − P0` and `R0 − R1` match what the dialog's bottom bar said would be spent and gained | |
 | progress | `P1 > P0` but below target | not a failure; the goal is not met yet |
 
-**Built 2026-12-10** as `brain.investment.judge`, with the user's rule: target 1,000 of OUR
-points (`Investment Point Goal`); deeds first, at any ducat balance; ducats only for what
+**Built 2026-12-10** as `brain.investment.judge`, with the user's rule: target 2,000 of OUR
+points (`Investment Point Goal`; 1,000 until 2026-12-12) AND a weekly drop of at most 5%, read from
+the message at the foot of the Invest page; deeds first, at any ducat balance; ducats only for what
 the deeds cannot cover, never below 10 billion. Verdicts: `success`, `stopped` (the rules
 allow no more), `short`, `nothing_spent`, `spent_not_gained`, `rule_broken` (met, but money
-spent against the rule), `unreadable`. `run_invest.py` logs it as `RESULT` at the end.
+spent against the rule), `unreadable`. `BureauActivity.verdict` logs it as `RESULT` at the end.
 
 **Two levels of check, not one:**
 
@@ -285,7 +286,7 @@ Any failure → ask Claude, and the frame joins the review set.
 
 | Piece | Where | Role in learn mode |
 |---|---|---|
-| Investment as a condition, one action per step | `brain/invest_leg.py`, `run_invest.py` (`9f47e11`) | the baseline the learned runner is compared against |
+| Investment as a goal, one action per step | `brain/activities/bureau.py` (`Invest`), `brain/invest_leg.py` | the baseline the learned runner is compared against |
 | What to spend | `brain/investment.py` (`5cb9baa`) | stays in code; called by the runner |
 | Invest dialog reader, bottom-bar check | `vision/region_detectors/invest_dialog.py` (`a7e7d26`) | the success criterion's "what the dialog said" |
 | Investment pill, map-mode selector | `vision/region_detectors/investment_pill.py`, `map_mode.py` | before/after readings |
@@ -304,13 +305,12 @@ as edges, the next intent rather than a plan), `docs/screen_knowledge_as_kb.md`,
 
   1. **Capture: the touch recorder first** (`getevent` while the user plays). Keypresses, as
      `capture_flow.py` did, only if the recorder proves unworkable.
-  2. **Existing investment code stays as the BASELINE** (`run_invest.py`, `brain/invest_leg.py`)
+  2. **Existing investment code stays as the BASELINE** (`BureauActivity`, `brain/invest_leg.py`)
      until the learned runner matches it on a live leg. Compare on the success criterion,
-     steps taken and Claude calls — not raw time, since the two run in different loops.
+     steps taken and Claude calls. Both run in the dispatcher since 2026-12-12, so time compares too.
   3. **Runner placement: a `UseCaseActivity` inside the dispatcher, routed by GOAL**
-     (confirmed — it leaves the existing activities untouched). The baseline is the other shape — `run_invest.py` runs its own
-     `for n in range(max_ticks)` loop and handles dialogs itself, and can only start at the
-     port the fleet is already in. Inside the dispatcher the use case inherits obstruction
+     (confirmed — it leaves the existing activities untouched). The baseline was the other shape, with
+     its own loop in `run_invest.py`, until it became the `Invest` goal on 2026-12-12. Inside the dispatcher the use case inherits obstruction
      clearing, dialogs through `game_rules`, re-orientation on LOST, and can be one leg of a
      mission (sail to Kilwa, then invest).
        * The task layer hands `RunUseCase(name, slots)`; the dispatcher routes any such goal to

@@ -31,7 +31,7 @@ from loguru import logger
 
 from dataclasses import dataclass
 
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, WORKING
+from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNREAD, WORKING
 
 
 @dataclass(frozen=True)
@@ -264,6 +264,8 @@ class SeaActivity:
 
         if len(self._etas) < self._READINGS_BEFORE_JUDGING:
             return None                      # not enough evidence yet — keep sailing
+        if self._etas[-1] > self._etas[0]:
+            return None                      # the days left never RISE: a misread, so look again
         return self._etas[-1] < self._etas[0]
 
     def _read_speed(self, state):
@@ -370,14 +372,14 @@ def read_the_hold(where, port) -> ActivityResult:
     """
     from actions.fleet_status import read_fleet_status
 
-    status = read_fleet_status() or {}
+    status = read_fleet_status(attempts=1) or {}     # looking again is the dispatcher's
     capacity, used = status.get("cargo_capacity"), status.get("cargo_used")
     if capacity is None or used is None:
-        # BLOCKED, not FINISHED-with-nothing. The dispatcher clears obstructions and
+        # UNREAD, not FINISHED-with-nothing. The dispatcher clears obstructions and
         # re-perceives between ticks, so the retry that used to be spelled out here happens
         # by itself — and if the hamburger is missing because we are standing in a building,
         # the next tick routes out of it rather than reading a third time.
-        return ActivityResult(BLOCKED, {"port": port, "state": where,
+        return ActivityResult(UNREAD, {"port": port, "state": where,
                                         "reason": status.get("reason")},
                               detail=f"the hold did not read: {status.get('reason')}")
     # CAPACITY IS THE SHIP, NOT THE CARGO. It changes when the fleet changes, not when

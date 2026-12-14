@@ -57,6 +57,16 @@ FINISHED = "finished"          # the work is done; `observed` says what came of 
 BLOCKED = "blocked"            # could not do the work, but still knows where it is
 UNRECOGNISED = "unrecognised"  # does not recognise this screen — end NOW, hand back
 WORKING = "working"            # did ONE action; still in this context, goal NOT yet done
+UNREAD = "unread"              # should be my screen, but what I need on it cannot be seen
+
+# NOT SEEING IT IS NOT A REFUSAL (user, 2026-12-12: "make it a rule for any activity that if it
+# still does not recognise it, return to the dispatcher, so the dispatcher can dispatch to the
+# right activity"). An activity says UNREAD and returns; it never retries in place and never
+# answers BLOCKED for a failed look, because BLOCKED ends the leg. `_look_again` turns each
+# UNREAD into a hand-back — perceive, route, ask again — so a notice, a closed panel or a
+# misread state goes to whichever activity serves what is REALLY on screen. Only this many in
+# a row, on the same screen for the same order, is told to the task runner as BLOCKED.
+_MAX_UNREAD_LOOKS = 4
 
 
 def still_working(result: Any) -> bool:
@@ -340,6 +350,8 @@ class Dispatcher:
                  dialog: Optional[Callable[[Any], Any]] = None) -> None:
         self._perceive = perceive
         self._undrawn_looks = 0          # consecutive looks at a port whose UI has not landed
+        self._unread: Any = None         # (state, order) the last UNREAD was about
+        self._unread_looks = 0           # how many in a row
         self._in_flight_looks = 0        # consecutive unchanged looks at one dispatched intent
         self._activities = dict(activities)
         # THE TASK RUNNER IS TOLD THE STATE; IT MUST NEVER NEED TO UNDERSTAND IT. It decides
@@ -1279,7 +1291,10 @@ class Dispatcher:
             return None
         if self._standing_in is None:
             return None
-        activity = self._activities.get(self._standing_in)
+        # RESOLVED LIKE ANY OTHER STATE. The registry holds a LIST per state, so `.get` handed
+        # back a list and the step died on `activity.name`: live 2026-10-10 that ended a barter
+        # at step 85, on the one path meant to survive an unreadable screen.
+        activity = self._pick(self._standing_in, self.goal)
         if activity is None:
             self._standing_in = None
             return None
@@ -1355,6 +1370,30 @@ class Dispatcher:
             self._refresh(state)
         return state
 
+    def _look_again(self, result: ActivityResult, state: Any) -> ActivityResult:
+        """Turn an UNREAD into a hand-back, or into BLOCKED once the looks are spent.
+
+        The ONE place the looks are counted, so no activity needs a private policy. The count
+        travels in `observed` so that the stall guard, which compares what steps amounted to,
+        does not end the run before the bound does.
+        """
+        if result.status != UNREAD:
+            self._unread, self._unread_looks = None, 0
+            return result
+        about = (getattr(state, "state", None), str(self.goal))
+        self._unread_looks = self._unread_looks + 1 if about == self._unread else 1
+        self._unread = about
+        looks = self._unread_looks
+        observed = {**result.observed, "unread_looks": looks}
+        if looks >= _MAX_UNREAD_LOOKS:
+            logger.warning(f"[dispatch] {result.detail} — {looks} looks in a row; telling the "
+                           "task runner")
+            self._unread, self._unread_looks = None, 0
+            return ActivityResult(BLOCKED, observed, detail=result.detail)
+        logger.info(f"[dispatch] {result.detail} — handing back to look and route again "
+                    f"({looks}/{_MAX_UNREAD_LOOKS})")
+        return ActivityResult(UNRECOGNISED, observed, detail=result.detail)
+
     def _advance(self, result: ActivityResult, state: Any) -> dict:
         """Re-perceive, hand the result up, take the next goal, turn it into an intent.
 
@@ -1372,6 +1411,7 @@ class Dispatcher:
         have been told "you are at the idle lock" about a bot that had just woken into a
         village.
         """
+        result = self._look_again(result, state)
         self.last = result
         self._note_any_progress(result)
         # THE LOOK BELOW SHOWS WHAT THE ACTION PRODUCED, so it is read under the action that
@@ -1454,7 +1494,14 @@ class Dispatcher:
                 settle = _INTENT_SETTLE_S.get(name)
                 exit_is_safe_here = (name != "EXIT_BUILDING"
                                      or str(where or "").split(":", 1)[0] in _RETRY_EXIT_FROM)
-                if (name in _RETRY_ONCE_IF_UNCHANGED and exit_is_safe_here
+                # THE MAP, while the world itself is still what we see. Its button toggles, so a
+                # repeat could close a map that did open, but then this would read `world_map`.
+                # At sea the tap is dropped like anywhere else: live 2026-12-13 one was, off
+                # Karibib, and the run waited three looks for it and stopped with days of supplies
+                # going. The next tap on the same spot opened the map.
+                retriable = (name in _RETRY_ONCE_IF_UNCHANGED
+                             or (name == "OPEN_WORLD_MAP" and where in ("port_overworld", "sea")))
+                if (retriable and exit_is_safe_here
                         and self._in_flight_looks == 1):
                     # ONCE, not once per tick. Repeating on every unchanged look would be the
                     # 2026-08-26 Lisboa failure again at 20-second spacing. One re-tap takes a
@@ -1479,7 +1526,12 @@ class Dispatcher:
                     self._standing_in, self._standing_looks = None, 0
                 self._in_flight = (str(intent), where, self._screen_signature(state))
                 self._in_flight_looks = 0
-                self._dispatch(intent)      # the ONE place a transition happens
+                sent = self._dispatch(intent)      # the ONE place a transition happens
+                if isinstance(sent, dict) and sent.get("tapped") is False:
+                    # REFUSED, SO NOTHING IS ON ITS WAY. Waiting for it to land spent the whole
+                    # stall budget on one failed look for the map's exit (live 2026-12-12 at
+                    # Pegu). Asked again on the next look; the stall guard still bounds it.
+                    self._in_flight = None
                 # AN INTENT CHANGES THE SCREEN, SO THE LOOK THAT PRECEDED IT IS SPENT.
                 # `_fresh` is captured above, BEFORE this dispatch, and handed to the next
                 # tick — which would then decide on a world this intent has already moved.

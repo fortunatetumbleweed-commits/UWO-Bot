@@ -111,7 +111,9 @@ class TheGoalPersistsUntilThePhaseEnds(unittest.TestCase):
 
         ready = _course_set("Lisboa")
         goal = ready.next_goal(None, _st("building:market"))
-        self.assertEqual(to_intent(goal, _st("building:market")).name, "ENTER_BUILDING",
+        # OUT FIRST: the building list that leads to the harbour is on the overworld.
+        self.assertEqual(to_intent(goal, _st("building:market")).name, "EXIT_BUILDING")
+        self.assertEqual(to_intent(goal, _st("port_overworld")).extras["name"], "harbor",
                          "with a course set, the leg wants the harbour")
 
     def test_time_in_the_harbour_is_not_a_new_attempt(self):

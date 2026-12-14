@@ -85,5 +85,20 @@ class TestPaymentPlan(unittest.TestCase):
         self.assertEqual(p.points, 1)
 
 
+def test_a_deed_the_bigger_one_made_needless_is_kept():
+    """Massawa, live 2026-12-13: 537 held, the last 50 bronze AND a silver were paid."""
+    from brain.investment import plan_payment
+    plan = plan_payment(537, {"bronze": 50, "silver": 9, "gold": 3}, 202_000_000_000)
+    assert (plan.certificates, plan.ducats, plan.shortfall) == ({"silver": 1}, 0, 0)
+
+
+def test_only_the_needless_ones_are_kept():
+    """3,900 short: a silver, all 50 bronze, and still 900 to go. The second silver makes the
+    bronze needless and not the first silver."""
+    from brain.investment import plan_payment
+    plan = plan_payment(100, {"bronze": 50, "silver": 9}, 0, target=4000)
+    assert plan.certificates == {"silver": 2}
+
+
 if __name__ == "__main__":
     unittest.main()

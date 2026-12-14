@@ -27,6 +27,7 @@ from PIL import Image
 from actions import sail_actions
 
 FRAME = Image.new("RGB", (2400, 1080))
+GLOBE = (2344, 357)
 VILLAGE_MENU = ["Explore", "Gifting", "Loot", "Recruit Crew", "Barter"]
 PORT_MENU = ["Purchase", "Sell"]
 
@@ -74,6 +75,8 @@ class TheGlobeIsNotTappedOnAVillage(unittest.TestCase):
              patch.object(sail_actions, "capture_screen", return_value=FRAME), \
              patch.object(sail_actions, "tap", side_effect=lambda x, y: taps.append((x, y))), \
              patch("vision.omniparser.parse_fast_cached", return_value=[]), \
+             patch("vision.region_detectors.port_globe.find_port_globe",
+                   return_value=GLOBE), \
              patch("vision.region_detectors.left_menu.detect_left_menu",
                    return_value=_menu(menu)), \
              patch("time.sleep", lambda *_a, **_k: None):
@@ -87,7 +90,7 @@ class TheGlobeIsNotTappedOnAVillage(unittest.TestCase):
 
     def test_it_still_taps_the_globe_at_a_real_port(self):
         _result, taps = self._open(menu=PORT_MENU)
-        self.assertIn(sail_actions._PORT_WORLD_MAP_GLOBE, taps)
+        self.assertIn(GLOBE, taps)
 
 
 if __name__ == "__main__":

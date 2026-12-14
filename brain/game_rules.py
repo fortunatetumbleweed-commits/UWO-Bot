@@ -77,6 +77,14 @@ _POSITIVE_WORDS = ("ok", "okay", "confirm", "yes", "continue", "accept", "procee
 # pass `spends_red_gem` explicitly rather than relying on the text match.
 _RED_GEM_PHRASES = ("red gem", "red gems", "redgem")
 
+# THE INVEST DIALOG'S ONLY GOLD BUTTON SPENDS, whatever is in its fields. `detect_dialog` names
+# a gold button whose word it could not read "Ok", and live 2026-12-12 the default pressed that
+# "Ok" at (1200,963) — `Invest`, with 50 bronze letters staged by a dry run. Only a swallowed
+# tap saved them. Committing belongs to the invest leg, which checks the total first. Any ONE
+# of these settles it, so a label the parse drops does not reopen the hole.
+_INVEST_PHRASES = ("total investment", "regular investment", "sponsorship letter",
+                   "share certificate")
+
 
 def answer_dialog(options: Sequence[str], text: Sequence[str], *,
                   positive: Optional[str] = None,
@@ -111,6 +119,11 @@ def answer_dialog(options: Sequence[str], text: Sequence[str], *,
     if spends_red_gem or any(p in blob for p in _RED_GEM_PHRASES):
         logger.warning("[game_rules] this dialog spends RED GEMS (real money) — refusing to "
                        "answer it automatically; escalate to a human")
+        return None
+
+    if any(p in blob for p in _INVEST_PHRASES):
+        logger.warning("[game_rules] this is the invest dialog and its button SPENDS — only "
+                       "the invest leg may press it; leaving it alone")
         return None
 
     choice = positive if positive in options else _default_positive(options)

@@ -89,6 +89,8 @@ def test_the_tap_actually_RUNS():
 
     with mock.patch("actions.sail_actions.where_am_i",
                     return_value={"location": "port_overworld"}), \
+         mock.patch("vision.region_detectors.port_globe.find_port_globe",
+                    return_value=(2344, 357)), \
          mock.patch("actions.sail_actions.tap") as tap:
         res = tap_world_map_control(Image.new("RGB", (2400, 1080)))
 

@@ -22,7 +22,7 @@ import types
 
 import brain.world_map_context as C
 from brain.activities.world_map import ChooseDestination, WorldMapActivity
-from brain.dispatcher import BLOCKED, FINISHED, WORKING
+from brain.dispatcher import BLOCKED, FINISHED, UNREAD, WORKING
 
 MAP = types.SimpleNamespace(state="world_map", port=None)
 
@@ -45,7 +45,7 @@ def test_an_unreadable_panel_does_not_commit_a_route():
     """THE CASE THAT SAILED. None means nothing identified the destination."""
     act, log = _act(None)
     res = _route(act)
-    assert res.status == BLOCKED
+    assert res.status == UNREAD
     assert log == [], "a bare Move must not be pressed on an unconfirmed panel"
 
 

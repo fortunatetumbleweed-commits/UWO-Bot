@@ -48,6 +48,24 @@ _HEAD_Y = (0.10, 0.18)        # 108-194 px at 1080 tall
 _FIELD_X = (0.04, 0.25)       #  96-600 px — the field, left of the X
 
 
+_MY_LOCATION_X = 35           # its left edge with the phone in the landscape this was measured in
+
+
+def left_margin_shift(elements: Optional[Sequence]) -> int:
+    """How far right of the measured positions the map's left-hand controls are drawn.
+
+    THE PHONE HAS TWO LANDSCAPES, and the camera's margin moves from one side to the other with
+    them. Read from `My Location`, which is always on the map: over 1,930 recorded maps its left
+    edge is at 32-37 in one and at 153-154 in the other. Live 2026-12-12 the port list was open
+    and read as closed, because its X was at 640 and was looked for at 456-600.
+    """
+    for e in elements or ():
+        if "my location" in (getattr(e, "label", "") or "").lower():
+            shift = int(getattr(e, "x1", _MY_LOCATION_X)) - _MY_LOCATION_X
+            return shift if 60 <= shift <= 200 else 0
+    return 0
+
+
 @dataclass(frozen=True)
 class DestinationRail:
     """The rail, found. `field` is whatever the parse gave for the search box — the box, the
@@ -76,7 +94,8 @@ def detect_destination_rail(frame, elements: Optional[Sequence] = None
         from config.settings import SCREEN_HEIGHT, SCREEN_WIDTH
         w = getattr(frame, "width", None) or SCREEN_WIDTH
         h = getattr(frame, "height", None) or SCREEN_HEIGHT
-        x_lo, x_hi = _X_BAND[0] * w, _X_BAND[1] * w
+        shift = left_margin_shift(elements)
+        x_lo, x_hi = _X_BAND[0] * w + shift, _X_BAND[1] * w + shift
         y_lo, y_hi = _HEAD_Y[0] * h, _HEAD_Y[1] * h
 
         # ONE ELEMENT WITHOUT COORDINATES MUST NOT BLIND THE WHOLE DETECTOR. Reading `e.cx`
@@ -91,7 +110,7 @@ def detect_destination_rail(frame, elements: Optional[Sequence] = None
         close = next((e for e in elements
                       if _at(e, (x_lo, x_hi), (y_lo, y_hi))
                       and (getattr(e, "element_type", "") or "") == "icon"), None)
-        f_lo, f_hi = _FIELD_X[0] * w, _FIELD_X[1] * w
+        f_lo, f_hi = _FIELD_X[0] * w + shift, _FIELD_X[1] * w + shift
         field = next((e for e in elements
                       if _at(e, (f_lo, f_hi), (y_lo, y_hi))
                       and (getattr(e, "element_type", "") or "") != "icon"), None)

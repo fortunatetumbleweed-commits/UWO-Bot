@@ -145,8 +145,16 @@ class ADroppedBackIsRetriedToo(unittest.TestCase):
             d.step()
         self.assertEqual(len(sent), 2, "repeating per tick is the 2026-08-26 failure")
 
-    def test_open_world_map_is_NOT_retried(self):
-        """The rail toggles: a second tap closes the map it just opened."""
+    def test_a_dropped_map_tap_at_sea_is_repeated_once(self):
+        from brain.dispatcher import Intent
+        d, sent = self._dispatcher("sea")
+        d._to_intent = lambda g, s: Intent("OPEN_WORLD_MAP", {})
+        for _ in range(6):
+            d.step()
+        self.assertEqual(len(sent), 2, "live 2026-12-13: never repeated, and the run stopped")
+
+    def test_open_world_map_is_not_retried_everywhere(self):
+        """Its button toggles: from a screen where the map may be open, a second tap closes it."""
         from brain.dispatcher import _RETRY_ONCE_IF_UNCHANGED
         self.assertNotIn("OPEN_WORLD_MAP", _RETRY_ONCE_IF_UNCHANGED)
         self.assertIn("EXIT_BUILDING", _RETRY_ONCE_IF_UNCHANGED)

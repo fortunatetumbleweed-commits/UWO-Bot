@@ -421,6 +421,19 @@ def wake() -> None:
     _human_delay()
     _acted('wake', 1.5)
 
+def mouse_wheel(x: int, y: int, step: int) -> None:
+    """One notch of a mouse wheel: 1 is up, -1 is down. The world map zooms by it.
+
+    `pinch_zoom` below needs to write to the touchscreen's own device, which a phone without root
+    refuses (Permission denied, live 2026-12-13). This needs nothing. The size of `step` changes
+    nothing: the game moves one level for each event.
+    """
+    _adb(["shell", "input", "mouse", "scroll", str(int(x)), str(int(y)),
+          "--axis", f"VSCROLL,{1 if step > 0 else -1}"])
+    _human_delay()
+    _acted("mouse_wheel", 1.0)
+
+
 def pinch_zoom(
     center_x: int,
     center_y: int,

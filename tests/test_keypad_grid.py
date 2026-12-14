@@ -156,20 +156,79 @@ class TestTypingLoop:
 
     def test_an_empty_field_is_not_backspaced(self):
         """user 2026-08-22: it 'kept tapping the back arrow key when it was already 0'."""
-        ok, taps, grid = self._type([None])
+        # Unreadable after the first try, and empty when the second one starts.
+        ok, taps, grid = self._type([None, None])
         assert grid["backspace"] not in taps, "backspaced an already-empty field"
 
     def test_enter_is_pressed_once_the_value_matches(self):
         """user 2026-08-22: 'should be tapping the return button when the desired number
         is in it'."""
-        ok, taps, grid = self._type([None])
+        ok, taps, grid = self._type([])
         assert ok is True
         assert taps[-1] == grid["enter"], f"last tap was {taps[-1]}, not Enter"
 
     def test_the_digits_typed_are_the_requested_ones(self):
-        _ok, taps, grid = self._type([None])
+        _ok, taps, grid = self._type([])
         typed = [t for t in taps if t in [grid[d] for d in "0123456789"]]
         assert typed == [grid["9"], grid["8"], grid["1"]]
+
+
+class _Keypad:
+    """The game's keypad: what is in the field, and whether the next digit replaces it."""
+
+    def __init__(self, shown, fresh=True, drop=()):
+        self.shown, self.fresh, self.drop = str(shown), fresh, list(drop)
+        self.keys, self.entered = [], None
+        self.grid = detect_keypad_grid(None, _live_keypad())
+
+    def tap(self, x, y):
+        key = next(k for k, v in self.grid.items() if v == (x, y))
+        self.keys.append(key)
+        if key == "enter":
+            self.entered = int(self.shown)
+        elif key == "backspace":
+            self.shown, self.fresh = self.shown[:-1] or "0", False
+        elif len(self.keys) in self.drop:
+            pass                                       # the tap was swallowed
+        else:
+            self.shown = str(int(("" if self.fresh else self.shown) + key))
+            self.fresh = False
+
+    def type(self, want):
+        from unittest import mock
+        from actions import market_actions as ma
+        with mock.patch.object(ma, "detect_keypad_grid", return_value=self.grid), \
+             mock.patch.object(ma, "keypad_display_value",
+                               side_effect=lambda *_: int(self.shown)), \
+             mock.patch("time.sleep"):
+            return ma.type_quantity_on_keypad(want, capture_fn=object, tap_fn=self.tap)
+
+
+class TestTheDefaultNeedsNoClearing:
+    """User, 2026-12-13: "there is no need to clear the default 50000, just tap a number"."""
+
+    def test_the_digits_and_enter_are_all_that_is_tapped(self):
+        k = _Keypad(50_000)
+        assert k.type(60_000_000)
+        assert k.keys == list("60000000") + ["enter"]
+        assert k.entered == 60_000_000
+
+    def test_zero_replaces_it_too(self):
+        k = _Keypad(50_000)
+        assert k.type(0)
+        assert (k.keys, k.entered) == (["0", "enter"], 0)
+
+    def test_a_keypad_left_open_with_a_number_in_it_is_cleared_after_one_try(self):
+        """There the digits are added on: never entered, and put right by the second try."""
+        k = _Keypad(57_500, fresh=False)
+        assert k.type(57_500_000)
+        assert k.entered == 57_500_000
+        assert k.keys.count("enter") == 1
+
+    def test_a_dropped_first_digit_is_not_entered(self):
+        k = _Keypad(50_000, drop=(1,))
+        assert k.type(99_800_000)
+        assert (k.entered, k.keys.count("enter")) == (99_800_000, 1)
 
 
 class TestDisplayValueIsRelativeToTheElement:

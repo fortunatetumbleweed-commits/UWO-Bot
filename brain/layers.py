@@ -29,6 +29,7 @@ TASK_MODULES = (
     "brain/barter_runner.py",
     "brain/voyage_runner.py",
     "brain/sail_runner.py",
+    "brain/investment_runner.py",
     "brain/mission_runner.py",
     "brain/barter_command.py",
     "brain/mission.py",
@@ -92,11 +93,13 @@ DRIVER_CALLS = ("run_goal", "Dispatcher", "dispatch_once", "run_to_completion")
 
 # Per-module ceilings, all GENERATED (see the note on KNOWN_VIOLATIONS — never typed).
 PERCEPTION_BUDGET = {
+    "brain/investment_runner.py": 0,    # born clean, and held there
     "brain/barter_runner.py": 0,        # born clean, and held there
     "brain/barter_command.py": 0,   # CLEAN
     "brain/barter_mission_live.py": 6,
 }
 DRIVER_BUDGET = {
+    "brain/investment_runner.py": 0,    # born clean, and held there
     "brain/barter_runner.py": 0,        # born clean, and held there
     "brain/voyage_runner.py": 0,        # born clean, and held there
     "brain/sail_runner.py": 0,          # born clean, and held there

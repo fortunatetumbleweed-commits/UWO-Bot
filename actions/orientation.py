@@ -48,8 +48,13 @@ def _adb_out(args: list[str]) -> str:
 
 def _parse_rotation(dumpsys_output: str) -> Optional[int]:
     """Extract the game-surface rotation in degrees (0/90/180/270) from
-    `dumpsys window displays` output.  Returns None if not present."""
-    m = _ROTATION_RE.search(dumpsys_output)
+    `dumpsys window displays` output.  Returns None if not present.
+
+    THE PHONE'S OWN DISPLAY IS NUMBER 0, and it is not always listed first: scrcpy adds a
+    virtual one that never turns, and reading that answered ROTATION_0 for a phone in
+    landscape (live 2026-12-12)."""
+    own = re.search(r"mDisplayId=0\b", dumpsys_output)
+    m = _ROTATION_RE.search(dumpsys_output, own.start() if own else 0)
     return int(m.group(1)) if m else None
 
 

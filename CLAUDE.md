@@ -141,6 +141,33 @@ launcher.
   - Full note, with the precondition mirror and what it supersedes:
     `docs/an_action_declares_what_it_promises.md`.
 
+**10. EVERYTHING THE BOT DOES IS A GOAL, AND EVERY GOAL HAS A PLACE WHERE IT IS ACHIEVED**
+(user, 2026-12-12).
+*Hold 200 Iron* — the market. *Enough crew to sail* — the harbour. *2,000 investment points
+here* — the Bureau. The goal is the CONDITION (#8); the place is the only screen where it can be
+made true. Together they are enough to recover from anything, because the way back is worked
+out from where I AM and where the goal IS ACHIEVED, and is never remembered.
+
+So a wrong tap into the tavern needs no recovery path: the goal is achieved in the Bureau, this
+is not the Bureau, a building shows no building list — so leave; now the overworld, which has
+the list — so enter the Bureau. **The overworld is the hub: between buildings it is always OUT,
+then IN.** A notice, the idle lock or a swallowed tap is the same case. It costs steps, never
+the order: *"a subloop can get stuck, but the dispatcher will not"*.
+
+**Corollaries.**
+  - The place is declared ONCE, by the activity that serves the goal (`GOALS` + `SERVES`) — or,
+    for a learned use case, in its KB file (a field it does not have yet) — never in a second
+    list.
+  - A new capability is a goal + an activity that takes one step per call. **Never a script
+    with its own loop.** `Invest` / `BureauActivity` is the worked example; `run_invest.py`
+    only states the goal.
+  - What an activity remembers between steps dies when it leaves the place, so a goal resumed
+    after a detour re-reads before it pays (#4).
+  - Where no building list can be reached (a village, the sea), getting to the place is a
+    VOYAGE, which is the mission's goal and not a detour the dispatcher may take.
+  - The table of goals and places, and the test to copy:
+    `docs/goals_and_where_they_are_achieved.md`.
+
 **Terminology — a STEP is not a TICK** (user, 2026-12-08). The two loops have opposite costs
 (`docs/navigation_is_not_a_business_run.md`), so they get different words:
   - **tick** — one cycle of MANUAL NAVIGATION / shoreline exploration at sea
@@ -379,20 +406,24 @@ appear to disagree, the principle wins and the rule is out of date.*
 - **Surgical changes** — touch only what the task requires.  Don't refactor
   adjacent code, don't add unrequested features, don't introduce
   abstractions for hypothetical use.
-- **Scoped test runs** — run only the tests for modules you edited;
-  escalate to the full suite when changes touch ≥3 subdirs or critical-
-  path modules (perception, recovery, planner, FSM core).
-  - **THE SUITE HAS TWO HALVES, and a change usually belongs to one** (user, 2026-09-13:
-    *"changing one does not affect the other"*).  `pytest -m "not business"` is the
-    navigation half, `pytest -m "not navigation"` the business half; plain `pytest` is
-    still everything.  The markers are DERIVED from the modules each file names, not
-    declared in it (`tests/groups.py`), so a test joins a half the day it starts touching
-    one, and a file naming both halves — or neither — runs in every group.
-  - **The exception is what they share.**  `brain/perceive.py`, `brain/dispatcher.py`,
-    `vision/sea_hud.py` and `vision/omniparser.py` are read by both halves; change one and
-    run the WHOLE suite.  That is not hypothetical — the 2026-09-12 navigation regression
-    was a `read_speed` change made for the business run, and one group would have missed it.
-    conftest prints a warning when a group filter is used with one of these modified.
+- **Scoped test runs — CHECK THIS BEFORE EVERY TEST RUN** (user, 2026-12-12: *"the tests do
+  not need to be run in total"*).  This replaces the older "escalate to the full suite" rule,
+  here and in the global guidelines.  Decide the list of files first, then run it by name:
+  - **One activity, reader or module changed** → its own tests.  Nothing else.
+  - **Something shared changed** (`brain/dispatcher.py`, `brain/intents.py`,
+    `brain/run_goal.py`, `brain/perceive.py`) → its own tests, the activity the change was made
+    for, **and ONE other activity**.  An investment feature that touches the dispatcher is
+    tested on investment and on market buying.  One other, not all of them: a second activity
+    shows whether the shared part still works for somebody else; a tenth repeats the answer.
+  - **Pick the other one to differ.**  For `brain/perceive.py`, `vision/sea_hud.py` and
+    `vision/omniparser.py` it comes from the OTHER HALF (navigation for a business change, and
+    the reverse).  On 2026-09-12 a `read_speed` change made for the business run doubled the
+    navigation tick, and only a navigation test could have said so.
+  - **The full suite runs only when the user asks for it.**  Say what was run and what was not.
+  - The two halves are still there as filters (`pytest -m "not business"`,
+    `pytest -m "not navigation"`, derived in `tests/groups.py`), but a half is a broad run too.
+  - Where the time goes, and the plan for picking tests from the change itself:
+    `docs/test_strategy_TODO.md`.
 - **Flow completeness** — a flow is complete only when it (1) ends at a
   recognised state AND (2) contains at least one positive transaction
   (confirm / buy / sell / recruit / set-sail).  Back / Home = Cancel,
@@ -561,6 +592,14 @@ appear to disagree, the principle wins and the rule is out of date.*
   itself before the sweep looked, then a sub-menu with no ☰ at all.  Every layer rediscovered
   "something is in the way" separately because each owned its own private recovery policy.
   That is the argument for the one loop (below), not for a fifth patch.
+  - **The rule for EVERY activity (user, 2026-12-12): still not recognised → back to the
+    dispatcher, so it can dispatch the right activity.**  An activity that is on what should
+    be its screen but cannot see what it needs answers `UNREAD` and returns.  It never retries
+    in place and never answers `BLOCKED` for a failed look: `BLOCKED` ends the leg, and a
+    notice fading out is not a refusal.  `Dispatcher._look_again` counts the looks — the one
+    place that does — perceiving and routing afresh after each, and tells the task runner
+    `BLOCKED` only after `_MAX_UNREAD_LOOKS` (4) in a row on the same screen for the same
+    order.  Enforced by `tests/test_a_screen_not_seen_goes_back_to_the_dispatcher.py`.
 - **Anti-cheat tap discipline** — the game fingerprints automated input:
   - **Never burst-tap** (≥ 3 taps in < 1 s).  Burst-tapping the L/R
     arrows caused the spiral that fired the anti-cheat popup.  Use
@@ -767,8 +806,22 @@ Detail:
   followed first, the local way is tried at the disagreeing steps if it fails, and **the world
   decides which model was right** — but never past something irreversible that was paid for.
   Investment first; market buy proves the runner is generic.  **Decided (user, 2026-12-08)**:
-  capture by touch recorder; `run_invest.py` stays as the baseline; runner as a
+  capture by touch recorder; `BureauActivity` is the hand-written baseline; runner as a
   `UseCaseActivity` in the dispatcher, routed by goal, so the existing activities are untouched.
+- **★ The investment run — every low port in sight (BUILT, 2026-12-12)** →
+  `docs/investment_run.md`.  `python run_investment.py` opens the map, sails to the nearest port
+  below 1,000, invests up to 2,000 and looks again, until none in sight is low.  One new goal
+  (`FindLowPort`, on the world map) and one passive runner (`brain/investment_runner.py`); sailing
+  and investing already existed.  **Starting a run approves paying at every port it visits, up to
+  5** (user; `--max-ports`, 0 for no limit, and `--dry-run` pays nothing).  `--below 2000` tops up
+  every port under 2,000, and `--start <port>` sails somewhere first.  It reads the PLATE and not the number,
+  because the parser misses a lone red digit, and a port nobody could judge is reported, never
+  called fine.  With nothing low in view it drags the map **an inch further each way**, then goes
+  back to where earlier maps showed a low port that dropped out of view (user, 2026-12-13); a drag
+  is measured from the picture, because the map moves ~2.1x as far as the finger.  **Nearest is by sea** (user, 2026-12-13):
+  `brain/sea_distance.py` over a chart of the game's map, after Beirut was picked 42 days away on 13
+  days of supplies; a port the supplies cannot reach is not offered.  The map keeps its zoom, so the
+  run sets it (`ui.zoom_map_to_normal`, by mouse wheel — a pinch is refused).
 - **★ NAVIGATION IS NOT A BUSINESS RUN (RULE, 2026-09-12)** →
   `docs/navigation_is_not_a_business_run.md`.  Two loops drive this bot and they have OPPOSITE
   costs.  A business run meets anything — port, market, dialog, notice — and must perceive what

@@ -1,6 +1,7 @@
 """An investment run is judged by what the screen showed before and after — not replayed.
 
-The rule (user, 2026-12-10): this port must hold >= 1,000 of our investment points; deeds
+The rule (user, 2026-12-10; goal revised 2026-12-12): this port must hold >= 2,000 of our
+investment points and fall by no more than 5% a week; deeds
 first, as long as there are deeds, at any ducat balance; ducats only for what the deeds cannot
 cover, and never below 10 billion. The recorded sessions show HOW to invest; these pin how the
 bot tells whether it WORKED, and whether the money was spent the way the rule says.
@@ -10,28 +11,43 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 from brain.invest_leg import COMMIT, LANDED, OPEN_DIALOG, Seen, Step, next_step, verify
+from brain import investment
 from brain.investment import (DEFAULT_TARGET, DUCAT_RESERVE, NOTHING_SPENT, RULE_BROKEN,
                               SHORT, SPENT_NOT_GAINED, STOPPED, SUCCESS, UNREADABLE,
-                              Reading, judge, plan_payment)
+                              plan_payment)
 
 RICH = 200_997_099_816            # the balance in the 2026-12-09 recording
 POOR = 9_000_000_000              # under the floor
+
+# The payment and verdict cases below were written at a 1,000 target with the drop not yet part
+# of the goal, so both are pinned: what they check is how the money is judged.
+T = 1_000
+
+
+def Reading(points, ducats, deeds=None, drop=5):
+    return investment.Reading(points, ducats, deeds, drop)
+
+
+def judge(before, after):
+    return investment.judge(before, after, target=T)
 
 
 class TheRuleItself(unittest.TestCase):
 
     def test_the_users_numbers(self):
-        self.assertEqual(DEFAULT_TARGET, 1_000)
+        self.assertEqual(DEFAULT_TARGET, 2_000)
+        self.assertEqual(investment.MAX_WEEKLY_DROP, 5)
         self.assertEqual(DUCAT_RESERVE, 10_000_000_000)
 
     def test_deeds_are_spent_below_the_ducat_floor(self):
         """As long as there are deeds, invest with deeds — the floor binds ducats only."""
-        p = plan_payment(0, {"silver": 3}, ducats=POOR)
+        p = plan_payment(0, {"silver": 3}, ducats=POOR, target=T)
         self.assertEqual(p.certificates, {"silver": 1})
         self.assertTrue(p.reaches_target)
 
     def test_ducats_stop_at_the_floor(self):
-        p = plan_payment(0, {}, ducats=DUCAT_RESERVE + 20_000_000)     # 400 points above it
+        p = plan_payment(0, {}, ducats=DUCAT_RESERVE + 20_000_000,     # 400 points above it
+                         target=T)
         self.assertEqual(p.points, 400)
         self.assertEqual(p.shortfall, 600)
 
@@ -59,8 +75,9 @@ class TheLegKeepsInvestingWithDeeds(unittest.TestCase):
 
     def test_a_silver_top_up_from_999_is_not_an_overshoot(self):
         """Deeds first means a silver clears a port at 999 to 2,999 — within the bound."""
-        p = plan_payment(999, {"silver": 1}, ducats=RICH)
-        s = next_step(held=None, payment=p, dialog=_dialog(silver=(1, 1), total_after=3_000))
+        p = plan_payment(999, {"silver": 1}, ducats=RICH, target=T)
+        s = next_step(held=None, payment=p, target=T,
+                      dialog=_dialog(silver=(1, 1), total_after=3_000))
         self.assertEqual(s.action, COMMIT)
 
 
@@ -203,7 +220,8 @@ class TheCropsAreReadInRGB(unittest.TestCase):
         with mock.patch("vision.omniparser.parse_fast_cached", parse):
             idg._total_from_crop(frame, items)
             idg._field_from_crop(frame, (1078, 508, 1448, 572))
-        self.assertEqual(seen, ["RGB", "RGB"])
+        self.assertEqual(set(seen), {"RGB"})
+        self.assertGreaterEqual(len(seen), 2)
 
 
 class AMalformedTotalIsNotRead(unittest.TestCase):
@@ -226,3 +244,31 @@ class AMalformedTotalIsNotRead(unittest.TestCase):
                E(label="Total Investment", x1=1207, y1=865, x2=1471, y2=901)]
         d = read_invest_dialog(els)
         self.assertEqual((d.total_after, d.gain), (3_000, 2_000))
+
+
+class AHalfReadFigureIsReadAgainAtAnotherSize(unittest.TestCase):
+    """Live 2026-12-12 at Jolo: the 3x crop of `2,000 +1,000` parsed as `2,000` `+1,` on four
+    looks running, read as a gain of 1, and stopped a correct payment."""
+
+    def _read(self, by_look):
+        from types import SimpleNamespace as E
+        from unittest import mock
+        from PIL import Image
+        from vision.region_detectors import invest_dialog as idg
+        looks = iter(by_look)
+
+        def parse(_img):
+            return [E(label=t, x1=i * 100) for i, t in enumerate(next(looks))]
+        items = [(863, 653, "Investment Point", (653, 863, 903, 899)),
+                 (863, 1207, "Total Investment", (1207, 863, 1470, 899))]
+        with mock.patch("vision.omniparser.parse_fast_cached", parse):
+            return idg._total_from_crop(Image.new("RGB", (2400, 1080)), items)
+
+    def test_a_dropped_last_group(self):
+        self.assertEqual(self._read([["2,000", "+1,"], ["P2,000/+1,000|"]]), (2_000, 1_000))
+
+    def test_the_badge_edge_inside_the_figure(self):
+        self.assertEqual(self._read([["29,003", "+20,(", "001"]]), (29_003, 20_001))
+
+    def test_never_well_formed_is_not_read(self):
+        self.assertEqual(self._read([["2,000", "+1,"]] * 3), (None, None))

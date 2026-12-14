@@ -1,60 +1,84 @@
-# Test suite: what to run when, and what to retire
+# Test suite: what to run when, and how to make it more targeted
 
-**Status:** plan, 2026-08-28. Not yet implemented.
-**Why now:** a day of running the full suite (~3,400 tests, 17–20 min) after every change,
-including a stretch where repeated launches piled up 41 concurrent pytest processes and
-starved each other. The suite is not uniformly slow — a handful of tests dominate — so most
-of that time bought nothing.
+**Status:** the rule for what to run is DECIDED (user, 2026-12-12) and lives in `CLAUDE.md` →
+*Scoped test runs*. Making the tests themselves more targeted (§3) is future work, not started.
+First written 2026-08-28; §1-§3 rewritten 2026-12-12 with new measurements.
 
-## 1. Where the time actually goes
+## 1. What the suite covers, and where the time goes
 
-Measured on a mid-size slice, 2026-08-28:
+6,053 tests, 15.5 minutes, run one at a time (2026-12-12).
 
-    92.6s  test_globe_tap_is_corroborated::test_it_still_taps_the_globe_at_a_real_port
-    60.4s  test_mission_runner::test_a_short_supply_stops_the_mission_before_the_village_leg
-    57.7s  test_the_device_defaults_are_reachable::test_the_village_defaults
-     6.3s  test_bootstrap_establishes_position::test_a_screen_nothing_can_clear...
-     5.2s  test_the_migrated_nodes_wire_up::BarterRunsFromTheVillage::*
-     3.1s  test_village_badge_recovered_from_its_tile::*
-     ...   everything else, well under a second
+| area (`tests/groups.py`) | tests | files | covers |
+|---|---|---|---|
+| business | 3,429 | 317 | market, harbour, villages, barter, missions, dialogs, investment |
+| both, or neither | 2,094 | 177 | shared screen reading, general code; 527 are two hygiene sweeps (imports resolve, nothing defined twice) |
+| navigation | 530 | 41 | mini-map, steering, speed, shoreline |
 
-**Three tests = 210 seconds.** They are slow for a reason — they load models, parse real
-frames, or resolve every default import — but they do not need to run on a logic change.
+**The time is not spread like the tests.** The two heavy files were timed in full. The next two
+rows are scaled up from samples (14 of 64 files, 80 of 470), so they are rough:
 
-Note even the "pure logic" tests cost seconds, because importing `default_activities()`
-pulls in the whole activity graph and its models. That is worth a separate look: an import
-side-effect is paid by every test that touches the dispatcher.
+| tests | time | why |
+|---|---|---|
+| `test_tactical_scenarios.py`, its 7 slowest | 4.4 min | each replays a recorded voyage through the real `AiNavPipeline`, 20-78s each |
+| `functional/test_stages.py` | about 1 min | real screenshots through the vision models |
+| 64 other files that read real frames | about 4 min (estimated) | one OmniParser read costs seconds, so 2-8s a test is common |
+| 470 files of plain logic | about 3 min (estimated) | over 5,000 tests, nearly all well under a second |
+| not traced | about 3 min | probably slow tests the samples missed |
 
-## 2. Proposed tiers
+For scale: the 98 tests chosen for a routing change took 7 seconds. They check decisions with the
+screen readings faked.
 
-    fast     (default)   everything not marked slow           seconds      every edit
-    slow     (marked)    models, real frames, import sweeps    ~4 min      perception changes
-    stages   (marked)    the frame corpus in tests/stage_suite ~2 min      reader changes
-    full                 all of it                             ~18 min     see below
+**What each kind can and cannot catch:**
 
-**THE TRIGGER FOR `full` IS THE SCOPE OF THE CHANGE, NOT THE FACT THAT A LIVE RUN FOLLOWS**
-(user, 2026-08-28). This restates CLAUDE.md's *Scoped Test Runs*, which was already the rule
-and which a day of full-suite runs ignored:
+- **Plain logic tests** catch a wrong DECISION. They cannot catch a misread screen, because the
+  reading is faked.
+- **Screenshot tests** catch a wrong READING. They are needed when a reader changes and tell us
+  nothing when only a decision does.
+- **The voyage replays** say nothing about a business change, and are over a quarter of the run.
 
-  * **Localised change** — everything inside the market, or inside one reader — run THAT
-    area's tests and go live. A full suite before it buys nothing: no other module was
-    touched, so no other module can have broken.
-  * **Major refactor** — a concept introduced or removed across the codebase. Today
-    qualifies: activities as contexts, several sub-loops deleted, the activity registry
-    changed shape from one activity per state to a list. That is the case `full` exists for,
-    and it is rare.
+## 2. What to run today
 
-The distinguishing question is not "how risky does this feel?" but **"could a module I did
-not edit behave differently now?"** Changing `MarketActivity` cannot alter the village.
-Changing the registry's shape alters everything that reads it — which is exactly how a single
-`AshoreActivity` registration silently overwrote `VillageActivity`, and only a broad run
-would have caught it.
+`CLAUDE.md` is the authority. In short: the changed module's own tests; when something shared
+changed, ONE other activity as well; the full suite only when the user asks.
 
-Mechanically: `@pytest.mark.slow` on anything over ~5s, `addopts = -m "not slow"` by default,
-and `-m slow` / `--all` when it matters. The markers are the cheap part; deciding WHICH tests
-deserve which mark is the work.
+The question for choosing is not "how risky does this feel?" but **"could a module I did not
+edit behave differently now?"** Changing `MarketActivity` cannot alter the village. Changing the
+registry's shape alters everything that reads it: one `AshoreActivity` registration once silently
+overwrote `VillageActivity`. A second activity is there to catch that.
 
-## 3. Retire or rewrite — candidates seen today
+When a screen READER changed, include that screen's screenshot tests.
+
+## 3. Making the tests more targeted: future work
+
+Today the files are picked by hand, and a wrong pick is silent. In order of value for effort:
+
+1. **Mark the slow tests.** `pytest.ini` has no `slow` marker. Put one on the voyage replays and
+   anything over about 5s, and leave them out by default. Removes the biggest cost at once. The
+   marked ones must still be easy to ask for, or they stop being run at all.
+2. **Find the 3 untraced minutes.** The next time the full suite runs, add `--durations=50` and
+   put the result here.
+3. **Choose the files from the diff.** A small tool: changed modules in, test files out, plus the
+   one other activity when a shared module changed. `tests/groups.py` already reads each test
+   file's imports, so it can answer "which tests name this module?". Two things to get right: a
+   module everybody imports must not select everything, and the tool should print WHY each file
+   was chosen.
+4. **One smoke test per activity.** "The one other activity" needs an obvious short file to run:
+   the goal reached end to end against a pretend screen, interrupted at every step.
+   `tests/test_investing_is_a_goal.py` is the model; `test_the_market_loop_end_to_end.py` is the
+   nearest the market has. Harbour, village and world map need one each.
+5. **Pair each reader with its frames.** So that changing a reader selects its screenshot tests,
+   and nothing else does.
+6. **Read a frame once.** Many screenshot tests parse the same saved frame again. Keeping the
+   parse per frame and per model version would help, as long as tests OF the parser skip it.
+7. **Run in parallel.** The machine has 8 cores and the suite uses one. The vision models are the
+   obstacle, since each process loads its own copy, so start with the plain logic tests. In
+   August, 41 pytest processes at once starved each other; keep the number bounded.
+
+**How to tell it worked:** a change to one activity verifies in under 30 seconds, a change to the
+dispatcher in under a minute, and a live failure that a skipped test would have caught is written
+down here. That last one is the real cost of running less, so it has to be visible.
+
+## 4. Retire or rewrite — candidates seen 2026-08-28
 
 Several tests were found asserting contracts that no longer exist. Each was rewritten rather
 than deleted, but they suggest a systematic pass is overdue:
@@ -74,7 +98,7 @@ than deleted, but they suggest a systematic pass is overdue:
 - **Tests for deleted machinery.** `run_barter_phase`, `_await_route_arrival` and
   `run_phase_fn` are gone or dead; their coverage moved, and the leftovers should follow.
 
-## 4. What "obsolete" means here, concretely
+## 5. What "obsolete" means here, concretely
 
 A test earns removal when the behaviour it protects no longer exists AND nothing else
 asserts the rule behind it. A test earns REWRITING when the rule survives but the mechanism

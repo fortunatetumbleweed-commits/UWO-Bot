@@ -109,6 +109,7 @@ def default_activities() -> Mapping[str, Any]:
     listing states itself. Two lists of where the market works is what caused ENTER_BUILDING
     to be dispatched on every step while the bot stood inside the market (2026-08-26).
     """
+    from brain.activities.bureau import BureauActivity
     from brain.activities.harbor import HarborActivity
     from brain.activities.idle_lock import IdleLockActivity
     from brain.activities.main_menu import MainMenuActivity
@@ -125,7 +126,7 @@ def default_activities() -> Mapping[str, Any]:
     # state is served by its own activity AND by `PositionKnownActivity` for the bootstrap.
     # Keying one activity per state silently overwrote whichever registered first.
     registry: dict = {}
-    for activity in (MarketActivity(), HarborActivity(), VillageActivity(), SeaActivity(),
+    for activity in (MarketActivity(), HarborActivity(), BureauActivity(), VillageActivity(), SeaActivity(),
                      PortActivity(), WorldMapActivity(), PositionKnownActivity(),
                      IdleLockActivity(), TransientActivity(), MainMenuActivity(),
                      UnrecognizedChromedActivity()):
@@ -283,10 +284,17 @@ def port_is_underfoot(where: Any) -> Optional[bool]:
     """
     if where in _COVERS_A_WORLD:
         return None
+    # ANY BUILDING IS IN A PORT. A wrong tap into the tavern leaves the market a door away, and
+    # answering "no market here" would fail the sale over a screen the dispatcher walks out
+    # of in one step (user, 2026-12-12: a wrong building must not stop the goal). A village's
+    # pages are never named `building:`.
+    if str(where or "").startswith("building:"):
+        return True
+    from brain.activities.bureau import BureauActivity
     from brain.activities.harbor import HarborActivity
     from brain.activities.market import MarketActivity
-    ashore = set(MarketActivity.SERVES) | set(HarborActivity.SERVES) | {"port_overworld",
-                                                                        "port_map"}
+    ashore = (set(MarketActivity.SERVES) | set(HarborActivity.SERVES)
+              | set(BureauActivity.SERVES) | {"port_overworld", "port_map"})
     return where in ashore
 
 
@@ -347,6 +355,15 @@ def run_goal(goal: Any, *, max_ticks: int = 120, max_stalled: int = _MAX_RETRIES
     outcome: dict = {}
 
     def next_goal(result, _state):
+        # DONE IS AN OBSERVATION (Guiding Principle #8). A goal that can read its own
+        # condition off the screen is asked first, on every consult — including the very
+        # first, so a goal already met costs nothing.
+        met = getattr(goal, "met", None)
+        if met is not None and _state is not None and met(_state):
+            outcome["result"] = ActivityResult(
+                FINISHED, {"state": getattr(_state, "state", None)},
+                detail=f"{goal}: the screen says so")
+            return None
         if result is None:
             return goal
         if result.status in (FINISHED, BLOCKED):

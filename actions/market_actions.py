@@ -1563,11 +1563,10 @@ def type_quantity_on_keypad(quantity: int, *, x_min: int = _SELL_KEYPAD_X_MIN,
             return False
         # ANTI-CHEAT: keypad entry is the densest tap sequence in the whole bot, so it
         # needs the most discipline (CLAUDE.md: never ≥3 taps in <1s, never a fixed
-        # cadence).  Two measures: (1) clear only as many digits as are actually SHOWN
-        # instead of a blind fixed burst, and (2) jitter every gap to ≥0.5s so no three
-        # taps ever fall inside a second.
+        # cadence).  Two measures: (1) clear only a failed try, and only as many digits as
+        # are actually SHOWN, and (2) jitter every gap to ≥0.5s so no three taps ever fall
+        # inside a second.
         dbox = grid.get("display_box")
-        shown_now = keypad_display_value(frame, grid)
         bs = grid.get("backspace") or _keypad_backspace_pos(digits)
         # Clear ONLY what is actually there, re-reading between presses, and stop as soon
         # as the field is empty. The old loop pressed a fixed count derived from a misread
@@ -1575,8 +1574,12 @@ def type_quantity_on_keypad(quantity: int, *, x_min: int = _SELL_KEYPAD_X_MIN,
         # an already-empty field — and when the display was right it wiped it again
         # (user: "kept tapping the back arrow key when it was already 0, and it cleared
         # the number typed in").
-        if bs:
-            for _ in range(8):
+        # NOT ON THE FIRST TRY: the first digit tapped replaces the number the keypad opened
+        # with (user, 2026-12-13). Should it be added to it instead, the display does not
+        # match, Enter is not pressed, and the next try clears.
+        if bs and attempt:
+            shown_now = keypad_display_value(frame, grid)
+            for _ in range(16):            # the old number and the new one, at their longest
                 if not shown_now:
                     break
                 tap_fn(*bs)

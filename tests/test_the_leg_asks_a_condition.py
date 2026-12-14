@@ -21,12 +21,14 @@ from brain.invest_leg import next_step as _next_step
 from brain.investment import plan_payment
 
 # These pin the MECHANISM on the Kilwa case they were written from, at the 2,000 target of
-# the time. The target itself is now 1,000 (user, 2026-12-10); it is pinned here, not assumed.
+# the time. The target has moved since and may again; it is pinned here, not assumed. So is a
+# healthy weekly drop, the other half of the goal (`test_the_weekly_drop_is_half_the_goal`).
 T = 2_000
 
 
 def next_step(**kw):
     kw.setdefault("target", T)
+    kw.setdefault("drop", 5)
     return _next_step(**kw)
 
 
