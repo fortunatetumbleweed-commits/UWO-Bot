@@ -255,6 +255,10 @@ def select_buildings_tab(frame) -> dict:
     return {"ok": False, "frame": frame, "reason": f"none of {len(candidates)} tabs listed buildings"}
 
 
+# How far down the screen the HUD's top row of icons reaches, as a share of its height.
+_HUD_ROW = 0.09
+
+
 def _nameplate_for(target: str, frame):
     """The floating nameplate above a building entrance, if it names *target*.
 
@@ -307,6 +311,13 @@ def tap_building_entry(building_name: str, frame=None) -> dict:
     frame = frame if frame is not None else capture_screen()
 
     plate = _nameplate_for(target, frame)
+    if plate is not None and plate.y1 < _HUD_ROW * frame.height:
+        # UNDER THE HUD'S TOP ROW the calendar and shop icons are drawn OVER the plate and take
+        # the tap. Live 2026-12-13 at Porto both taps on 'Market' @ (1187,83) went into the
+        # calendar icon and the mission stalled, with Market in plain sight in the list.
+        logger.info(f"  Nameplate {plate.label!r} @ ({plate.cx},{plate.cy}) is under the top "
+                    "icons — using the building list")
+        plate = None
     if plate is not None:
         logger.info(f"  Nameplate {plate.label!r} @ ({plate.cx},{plate.cy}) — tapping to enter")
         tap(plate.cx, plate.cy)

@@ -46,6 +46,7 @@ class _Card:
         self.tiles = [types.SimpleNamespace(qty=q, element=_el(str(q), x))
                       for _n, q, x in ROW]
         self.cargo_used, self.cargo_capacity = 4952, 4952
+        self.free_space = 0
 
 
 def _run(taps):
@@ -110,6 +111,80 @@ class TheDumpsRunRightToLeft(unittest.TestCase):
         _run(taps)
         x = {n: pos for n, _q, pos in ROW}
         self.assertEqual(taps, sorted(taps, key=lambda n: x[n], reverse=True))
+
+
+# The Svear row of 2026-12-13, left to right, with the y1 the parser really gave each tile.
+SVEAR = [("Water", 368, 557, 524), ("Food", 368, 687, 524), ("Flour", 583, 814, 523),
+         ("Honey", 140, 943, 522), ("Butter", 226, 1069, 522), ("Ginger", 226, 1198, 523)]
+
+
+class _SvearHold:
+    """The card as the game runs it: a dump hands over as much as it frees.
+
+    `pending` reads None once it is 0 because the parser never returns that digit."""
+
+    def __init__(self):
+        self.waiting, self.free, self.tapped, self.looks = 330, 0, [], 0
+        self.receive = _el("Receive", 1140, 900)
+        self.elements = {n: _el(str(q), x, y1=y) for n, q, x, y in SVEAR}
+
+    def card(self):
+        from actions.overflow_dialog import CargoTile, OverflowState, _reading_order
+        self.looks += 1
+        names = {id(e): n for n, e in self.elements.items()}
+        qty = {n: q for n, q, _x, _y in SVEAR}
+        return OverflowState(
+            pending=self.waiting or None, cargo_used=5373 - self.free, cargo_capacity=5373,
+            tiles=[CargoTile(qty[names[id(e)]], e)
+                   for e in _reading_order(self.elements.values())],
+            receive=self.receive)
+
+    def tap(self, el, **_kw):
+        if el is self.receive:
+            self.tapped.append("Receive")
+        elif el.label == "Ok":
+            freed = {n: q for n, q, _x, _y in SVEAR}[self.tapped[-1]]
+            taken = min(freed, self.waiting)
+            self.waiting -= taken
+            self.free += freed - taken
+        else:
+            self.tapped.append(next(n for n, e in self.elements.items() if e is el))
+
+
+class ItStopsWhenEverythingIsAboard(unittest.TestCase):
+    """User, 2026-12-14, of frame 119: "all the cookies are already loaded, there is no need
+    to continue to check. It can simply receive"."""
+
+    def _clear(self):
+        hold = _SvearHold()
+        probe = lambda _c, _t, state, **_kw: [
+            {"name": n, "qty": t.qty, "tile": t}
+            for t in state.tiles for n, e in hold.elements.items() if e is t.element]
+        discard = lambda _els: types.SimpleNamespace(
+            name=hold.tapped[-1], selected=None, held=None, qty_field=None,
+            ok=_el("Ok", 1300), cancel=None)
+        with mock.patch("actions.overflow_dialog.read_overflow", lambda _e: hold.card()), \
+             mock.patch("actions.overflow_dialog.probe_tiles", probe), \
+             mock.patch("actions.overflow_dialog.read_discard", discard):
+            res = clear_overflow(
+                output_good="Holiday Cookie",
+                needs_per_round={"Flour": 191, "Honey": 148, "Butter": 74, "Ginger": 74},
+                reserves={"water": 368, "food": 368}, last_round=True,
+                capture_fn=lambda: object(), tap_fn=lambda *a: None, omni_fn=lambda _f: [],
+                ui_mod=types.SimpleNamespace(tap_element=hold.tap),
+                type_qty_fn=lambda *a, **k: True)
+        return hold, res
+
+    def test_it_receives_as_soon_as_nothing_waits(self):
+        hold, res = self._clear()
+        # 226 + 226 cover the 330; Honey and Flour are never opened.
+        self.assertEqual(hold.tapped, ["Ginger", "Butter", "Receive"])
+        self.assertEqual(res["sacrificed"], 0)
+
+    def test_a_PIXEL_of_y_does_not_change_the_order(self):
+        """It ran Ginger, FLOUR, then missed Butter and Honey, whose tiles had slid left."""
+        hold, _res = self._clear()
+        self.assertEqual(hold.tapped[:2], ["Ginger", "Butter"])
 
 
 if __name__ == "__main__":

@@ -98,7 +98,8 @@ which is now wired.
   (`plan_barter_rounds(cushion=…)`, `run_barter.py --cushion=`): reserve `(1+c) × peak` of the
   hold and buy `(1+c) ×` the materials. Sized from the observed per-tier output steps of ~5-10%
   (Camas 709 Neutral → 744 Favorable → 813 Friendly). It can cost a round when the hold is
-  nearly full — `--cushion=0` plans on the snapshot exactly. **The cushion is a pre-sail hedge,
+  nearly full — `--cushion=0` plans on the snapshot exactly. **At Friendly the default is 0** (user, 2026-12-14): no tier is left to
+  cross, so only the 6-hour re-roll can still catch the plan out. **The cushion is a pre-sail hedge,
   not a substitute for gap #6**: the on-arrival panel is still the only ground truth.
 
 ## Live-time model (user 2026-08-20)
@@ -168,3 +169,19 @@ the village-leg round-trip supply monitor (`task_runner._ensure_supply` gates on
 one-way `eta + 2`, but a village has no harbour), and the
 `actions/village_remote_reader.read_barter_ratios` prototype now superseded by
 `village_check.parse_trade_list` (two readers for one concern — consolidate).
+
+## Where to gather: the whole trip, not the nearest port (2026-12-14)
+
+User: *"Narvik is nearest, but the bot needs to buy Myrrh, that is close to Antalya, so go to
+Antalya for mutton will save the overall sailing time"*.
+
+`brain/gathering_solver._shortest_trip` compares whole trips, from where the fleet is, through a
+port for each material, to the village, in days by sea (`brain/sea_distance.py`). Argan Oil from
+Kokkola: about 34 days at most by way of Narvik, 30 by way of Antalya. Two things count besides
+sailing: each stop is a day, and a port where the material is scarce this season is about four.
+
+`MissionRunner` asks the same question again after every leg, for the gathers still left, so a
+detour changes the plan instead of breaking it.
+
+Not covered: ports this fleet cannot reach. See "Waters the fleet is not fit for" in
+`docs/investment_run.md`.

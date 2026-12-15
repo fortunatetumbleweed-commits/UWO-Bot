@@ -50,6 +50,19 @@ def port_position(name: Optional[str]) -> Optional[Tuple[int, int]]:
 
 
 @lru_cache(maxsize=1)
+def _villages() -> dict:
+    from memory.places import fold_name
+    raw = json.loads((_DIR / "village_coordinates.json").read_text())["villages"]
+    return {fold_name(v["name"]): (v["x"], v["y"]) for v in raw.values()}
+
+
+def village_position(name: Optional[str]) -> Optional[Tuple[int, int]]:
+    """Where the village is, in the same units, or None."""
+    from memory.places import fold_name
+    return _villages().get(fold_name(name)) if name else None
+
+
+@lru_cache(maxsize=1)
 def _nearest_water():
     from scipy import ndimage
     return ndimage.distance_transform_edt(~_chart(), return_indices=True)
@@ -77,6 +90,7 @@ def _cells_from(cell) -> np.ndarray:
     return np.minimum(far[:, :w], far[:, w:])
 
 
+@lru_cache(maxsize=4096)
 def sailing_days(origin, to) -> Optional[float]:
     """Days under sail from one catalogue position to another, at most. None when the chart has no
     answer, which is not the same as near."""

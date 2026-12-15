@@ -194,3 +194,60 @@ def read_trade_count(frame=None, *, elements=None) -> list:
             slots.append((e.cx, int(text)))
     return [v for _cx, v in sorted(slots)]
 
+
+_FLAT = 12.0            # an empty slot's plate: grey levels vary 2-6 down a column
+_PLATE_LIT = 100.0      # and it is light (~155); the night sea showing beside the strip is ~30
+_PLATE_OF_HEIGHT = 0.5  # its width against the slot's height: measured 0.8, next widest 0.2
+
+
+def read_open_rounds(frame, *, elements=None) -> Optional[int]:
+    """How many of the day's rounds can still be played: the EMPTY, UNLOCKED slots.
+
+    None when the strip cannot be found, which is not zero.
+
+    A slot is one of three pictures: the good a spent round made, a red padlock ribbon, or a
+    bare grey plate. Only the last is a round, and it is the one with nothing on it, so it is
+    read as a wide stretch of columns with nothing drawn down them. The parser returns all
+    three as `icon`, and reads a spent slot's number only sometimes, so neither can be
+    counted from its labels.
+
+    THE NUMBER MOVES DURING A VISIT: amity opens slots. Live 2026-12-13 at Svear it was 4
+    open of 4, then 3 of 5 after two rounds, then 2 of 6 after four.
+    """
+    if frame is None:
+        return None
+    if elements is None:
+        from vision.omniparser import parse_fast_cached
+        elements = parse_fast_cached(frame)
+    anchor = next((e for e in elements or []
+                   if "trade count" in (getattr(e, "label", "") or "").strip().lower()), None)
+    if anchor is None:
+        return None
+    lo, hi = anchor.cy + _TRADE_COUNT_BAND[0], anchor.cy + _TRADE_COUNT_BAND[1]
+    # FROM THE LABEL RIGHTWARDS. The village behind the panel is parsed too: at Svear, frame 63,
+    # a box at x[0,452] joined this row and the flat sea in it read as two more open rounds.
+    below = [e for e in elements
+             if getattr(e, "element_type", "") in ("icon", "button") and lo <= e.cy <= hi
+             and e.cx >= anchor.x1]
+    if not below:
+        return None
+    # The row is where MOST of them start; the Exchange button is in the band and not in it.
+    top = sorted(e.y1 for e in below)[len(below) // 2]
+    row = [e for e in below if abs(e.y1 - top) <= 12]
+    x1, x2 = min(e.x1 for e in row), max(e.x2 for e in row)
+    height = sorted(e.y2 - e.y1 for e in row)[len(row) // 2]
+
+    import numpy as np
+    grey = np.asarray(frame.convert("L")).astype(float)
+    band = grey[top + height // 6: top + height - height // 6, max(x1, 0):x2]
+    if band.size == 0:
+        return None
+    count = run = 0
+    plate = (band.std(axis=0) < _FLAT) & (band.mean(axis=0) > _PLATE_LIT)
+    for flat in list(plate) + [False]:
+        if flat:
+            run += 1
+            continue
+        count += run >= height * _PLATE_OF_HEIGHT
+        run = 0
+    return int(count)

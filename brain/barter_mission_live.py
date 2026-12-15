@@ -186,9 +186,13 @@ def plan_barter_task(recipe: BarterRecipe, village: str, sell_port: str,
     sources = material_sources_from_recipe(recipe, village, shared_material_sources())
     # THE SEASON RANKS THE PORTS. A drained shelf still refreshes, at about a quarter the
     # yield, so coverage alone will happily route the fleet to one and grind it.
+    from brain.sea_distance import sailing_days, village_position
     from memory.market_kb import season_of, shelf_of
     gp = plan_gathering(list(needs), sources, port_coords, start, quantities=needs,
-                        season_fn=season_of, shelf_fn=shelf_of)
+                        season_fn=season_of, shelf_fn=shelf_of,
+                        end=village_position(village), days_fn=sailing_days)
+    logger.info(f"[plan] gathering {gp.route}, {gp.total_distance:.0f} days of sailing at most "
+                f"before {village}")
     if gp.low_everywhere:
         logger.warning(f"[plan] every known source is scarce this season for "
                        f"{sorted(gp.low_everywhere)} — this task is not profitable now")

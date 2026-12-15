@@ -199,7 +199,13 @@ Measured live at San Village, 2026-08-24, across one session:
 
 Two effects, both tied to amity, and bartering itself raises amity:
 
-1. **Round count** — every amity GRADE opens one more barter; reaching **Friendly** is where
+0. **The limit is the village's, not 7**: the count is made of parts (user, 2026-12-14): a baseline, +1 when the player's NATION
+   sets the barter policy, +1 for the season pass (the player has none), and amity; 8 with
+   everything. Read off Svear (2026-12-13) and Berber (2026-12-14) without the policy: 4 at Neutral, 4 at Favorable, 5 at Trusting, 6
+   at Friendly; with it, Neutral reads 5, Trusting 6, Friendly 7.
+   At **Friendly** the locked slots can no longer be unlocked, so the Base tab's total is
+   exact there. `brain.barter_quantity.rounds_today` is the one place that says so.
+1. **Round count** — reaching Trusting and reaching Friendly open one barter each; reaching **Friendly** is where
    the daily allowance reaches **7**. The Base tab's "Daily Barter Progress N/M" shows the
    total for the grade you ARRIVE with (San read 0/5 at Neutral, Hutu 0/4 at Favorable), so
    it rises as you trade. 7 is the best hope, not a promise: if amity does not climb to

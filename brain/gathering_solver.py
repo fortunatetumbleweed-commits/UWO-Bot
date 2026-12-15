@@ -8,11 +8,9 @@ on this exact task (the LLM ignored the exit-direction gradient, e.g. picking
 Carrot@Kerch over the far-closer Montpellier — see
 project_llm_vs_solver_routing_2026-08-14).
 
-Heuristic: greedily extend the route with the port maximizing
-(newly-covered materials) / (marginal distance from the route's current end) —
-which jointly rewards multi-material ports AND geographic proximity. Capacity is
-checked (total units vs hold) and flagged; multi-trip splitting is left to the
-caller. Pure + testable.
+The whole trip is compared, from where the fleet is to where the materials are wanted, not
+one hop at a time: see `_shortest_trip`. Capacity is checked (total units vs hold) and
+flagged; multi-trip splitting is left to the caller. Pure + testable.
 """
 from __future__ import annotations
 
@@ -72,6 +70,69 @@ def _shelf(shelf_fn, port: str, material: str) -> int:
         return 0
 
 
+# A day of sailing for each stop: putting in, buying and setting out again. It also decides between
+# two ports that each sell one material and one port that sells both.
+_STOP_DAYS = 1.0
+# The catalogue's units in days, in a straight line. Only for a caller that has no chart.
+_DAYS_PER_UNIT = 0.006
+# A port the chart cannot place is not near. Further than any voyage, so it is used last.
+_NO_WAY_KNOWN = 60.0
+
+
+def _shortest_trip(needed, material_sources, port_coords, start, end, days_fn, season_fn) -> tuple:
+    """The ports that cover `needed` in the fewest days, from `start` THROUGH to `end`.
+
+    This took the nearest port, then the one nearest to that. Live 2026-12-14 for Argan Oil it
+    chose Narvik for Mutton, a short hop north, with everything else in the Mediterranean (user:
+    *"Narvik is nearest, but the bot needs to buy Myrrh, that is close to Antalya, so go to Antalya
+    for mutton will save the overall sailing time"*). By the chart 34 days against 30.
+
+    Best trip for every (materials aboard, port we are in), each built from a smaller one. A stop
+    buys everything there that is still needed, as `assign_purchases` does.
+    """
+    def days(a, b) -> float:
+        if a is None or b is None:
+            return 0.0                       # no origin, or no end: nothing to measure
+        if a == b:
+            return 0.0
+        straight = _dist(a, b) * _DAYS_PER_UNIT
+        if days_fn is None:
+            return straight
+        d = days_fn(a, b)
+        return d if d is not None else _NO_WAY_KNOWN + straight
+
+    sells = {}
+    for m in sorted(needed):
+        for p in material_sources.get(m, ()):
+            if p in port_coords:
+                sells.setdefault(p, set()).add(m)
+
+    legs = {(a, b): days(port_coords[a], port_coords[b]) for a in sells for b in sells}
+    first = {p: days(start, port_coords[p]) for p in sells}
+
+    best = {(frozenset(), None): (0.0, 0.0, ())}        # -> (cost, days sailed, ports)
+    for size in range(len(needed)):
+        for (have, at), (cost, sailed, ports) in [x for x in best.items() if len(x[0][0]) == size]:
+            for port, goods in sells.items():
+                new = goods - have
+                if not new:
+                    continue
+                leg = legs[at, port] if at else first[port]
+                # SCARCE HERE THIS SEASON IS A LONGER STOP, about four times, by the measured ratio
+                # (110 Raisin against 457 Pig for the same gems, 2026-09-06).
+                worth = sum(_LOW_SEASON_WEIGHT if _season(season_fn, port, m) == "low" else 1.0
+                            for m in new) / len(new)
+                key = (frozenset(have | new), port)
+                trip = (cost + leg + _STOP_DAYS / worth, sailed + leg, ports + (port,))
+                if key not in best or trip[0] < best[key][0]:
+                    best[key] = trip
+
+    whole = [(cost + days(port_coords[at] if at else None, end), sailed, ports)
+             for (have, at), (cost, sailed, ports) in best.items() if have == frozenset(needed)]
+    _cost, sailed, ports = min(whole, key=lambda t: t[0], default=(0.0, 0.0, ()))
+    return list(ports), sailed
+
+
 def plan_gathering(needed: Sequence[str],
                    material_sources: Mapping[str, Sequence[str]],
                    port_coords: Mapping[str, tuple],
@@ -79,14 +140,20 @@ def plan_gathering(needed: Sequence[str],
                    quantities: Optional[Mapping[str, int]] = None,
                    cargo_capacity: Optional[int] = None,
                    season_fn: Optional[Callable[[str, str], Optional[str]]] = None,
-                   shelf_fn: Optional[Callable[[str, str], Optional[int]]] = None) -> GatheringPlan:
+                   shelf_fn: Optional[Callable[[str, str], Optional[int]]] = None,
+                   end: Optional[tuple] = None,
+                   days_fn: Optional[Callable[[tuple, tuple], Optional[float]]] = None
+                   ) -> GatheringPlan:
     """Plan a gathering route covering `needed` materials from their source ports.
 
     needed:            materials to gather.
     material_sources:  {material: [ports that sell it]}.
     port_coords:       {port: (x, y)} for the sourceable ports.
-    start:             (x, y) current position, or None when it cannot be read — the legs
-                       then run unordered (by coverage) rather than the plan failing.
+    start:             (x, y) current position, or None when it cannot be read: the trip is
+                       then measured from its first port rather than the plan failing.
+    end:               (x, y) where the materials are wanted (the village), when known.
+    days_fn:           days BY SEA between two positions, or None when nobody can say. Without
+                       it the trip is measured in straight lines.
     """
     needed = set(needed)
     # TWO SPELLINGS OF ONE PORT MUST NOT BE TWO PORTS. `port_coords` arrives keyed
@@ -118,54 +185,10 @@ def plan_gathering(needed: Sequence[str],
                  if not any(p in port_coords for p in material_sources.get(m, ()))}
     uncovered = needed - unsourced
 
-    route: list = []
-    covered: set = set()
-    total = 0.0
-    cur = start
-    while uncovered:
-        best, best_score, best_new, best_d = None, -1.0, None, 0.0
-        for port, coords in port_coords.items():
-            if port in route:
-                continue
-            new = {m for m in uncovered if port in material_sources.get(m, ())}
-            if not new:
-                continue
-            # NO ORIGIN? ORDER BY COVERAGE ALONE. `start` is what makes this a ROUTE rather
-            # than a set: without it we cannot say which port is nearer, so we choose the one
-            # that covers the most materials and accept the extra sailing.
-            #
-            # A missing origin is normal, not exceptional: the remote check that reads the
-            # recipe leaves the fleet on the WORLD MAP, which paints no port name (user,
-            # 2026-08-31: "from port is only for good logging, for sailing it is really not
-            # important"). Refusing instead cost two runs on consecutive days.
-            #
-            # What is NOT allowed is inventing an origin — on 2026-08-21 a made-up one sent
-            # the fleet to Atuona at 5,948 instead of Masulipatnam at 294. Dropping the
-            # distance term is not the same as guessing at it.
-            d = _dist(cur, coords) if cur is not None else 0.0
-            # A MATERIAL THAT IS SCARCE HERE THIS SEASON IS WORTH LESS THAN ONE.
-            #
-            # Coverage alone treats every shelf as equal, so the plan will happily send the
-            # fleet to a drained port and refresh it — the refresh always "works", it just
-            # pays a quarter rate. Live 2026-09-06: Faro returned ~457 Pig per refresh and
-            # Madeira ~110 Raisin for the same 11 gems, and Raisin still finished 655 short,
-            # capping the barter at 6 rounds instead of 7.
-            #
-            # The weight IS that ratio (110/457 ~ 0.24), so a low-season port has to cover
-            # about four times as many materials to beat an ordinary one — which is the
-            # trade-off the numbers actually describe, not a knob.
-            worth = sum(_LOW_SEASON_WEIGHT if _season(season_fn, port, m) == "low" else 1.0
-                        for m in new)
-            score = worth if cur is None else worth / (d + 1.0)
-            if score > best_score:
-                best, best_score, best_new, best_d = port, score, new, d
-        if best is None:
-            break
-        route.append(best)
-        covered |= best_new
-        uncovered -= best_new
-        total += best_d
-        cur = port_coords[best]
+    route, total = _shortest_trip(uncovered, material_sources, port_coords, start, end, days_fn,
+                                  season_fn)
+    covered = {m for m in uncovered if any(p in material_sources.get(m, ()) for p in route)}
+    uncovered = uncovered - covered
 
     # EVERY SOURCE SCARCE IS A DIFFERENT ANSWER FROM "NO SOURCE". Both leave the mission
     # unable to gather, but one is worth waiting out and the other never will be.

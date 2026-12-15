@@ -127,8 +127,12 @@ class WhatItChangesInTheRoute(unittest.TestCase):
                               season_fn=lambda p, m: "low" if (p, m) == ("Madeira",
                                                                         "Raisin") else None).route
 
-    def test_the_stale_start_picks_the_scarce_port(self):
-        self.assertEqual(self._route("Madeira")[0], "Madeira")
+    def test_even_a_stale_start_no_longer_buys_at_the_scarce_port(self):
+        """It did, by 165 to 1, for being where we supposedly stood. The whole trip is compared
+        now, and a scarce shelf costs about three days more than an ordinary one."""
+        self.assertNotIn("Madeira", self._route("Madeira"))
+        self.assertNotEqual(self._route("Madeira")[0], self._route("London")[0],
+                            "the start still decides the order")
 
     def test_the_true_start_picks_Bordeaux(self):
         self.assertEqual(self._route("London")[0], "Bordeaux")

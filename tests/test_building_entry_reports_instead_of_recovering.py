@@ -13,6 +13,7 @@ The tap is this function's own effect. Where the bot IS belongs to the task.
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import actions.port_panel as pp   # the port panel moved here 2026-09-11
@@ -64,6 +65,31 @@ class RefusingToTap(unittest.TestCase):
             res = pp.tap_building_entry("Market", frame=object())
         self.assertEqual((res["tapped"], res["via"], res["position"]), (True, "list", (2180, 400)))
         tap.assert_called_once_with(2180, 400)
+
+
+class APlateUnderTheTopIcons(unittest.TestCase):
+    """Porto, 2026-12-13: the plate ran off the top of the screen and the calendar icon, drawn
+    over it, took both taps. The list names the same building with nothing on top of it."""
+
+    def _enter(self, y1, y2):
+        plate = SimpleNamespace(label="Market", y1=y1, y2=y2, cx=1187, cy=(y1 + y2) // 2)
+        frame = SimpleNamespace(height=1080)
+        with patch.object(pp, "_nameplate_for", return_value=plate), \
+             patch.object(pp, "select_buildings_tab",
+                          return_value={"ok": True, "frame": frame, "reason": ""}), \
+             patch("vision.ocr.read_building_menu", return_value=MARKET_LIST), \
+             patch.object(pp, "tap") as tap:
+            return pp.tap_building_entry("Market", frame=frame), tap
+
+    def test_the_list_is_used_instead(self):
+        res, tap = self._enter(3, 165)
+        self.assertEqual(res["via"], "list")
+        tap.assert_called_once_with(2180, 400)
+
+    def test_a_clear_plate_is_still_tapped(self):
+        res, tap = self._enter(210, 330)
+        self.assertEqual(res["via"], "nameplate")
+        tap.assert_called_once_with(1187, 270)
 
 
 class TheTitleTest(unittest.TestCase):

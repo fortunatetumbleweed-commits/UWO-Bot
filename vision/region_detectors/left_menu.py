@@ -72,8 +72,11 @@ _REWARD_WORDS = ("reward", "achievement", "weekly", "discoveries", "village stat
 
 # Left-menu commands, across the screens the bot works: village, market, and other chromed
 # buildings. A cluster naming several of these IS the menu — no measurement required.
+# `Trade Points` and `Trade Info` are NOT among them: they are the market's widget boxes. Listed
+# here they tied 2-2 with `Purchase` and `Sell` and won by being three boxes to two, so the run had
+# no Purchase tab and stopped (live 2026-12-14, Benghazi, with Myrrh the last material to buy).
 _MENU_WORDS = ("explore", "gifting", "loot", "recruit crew", "barter",
-               "purchase", "sell", "trade info", "trade points",
+               "purchase", "sell",
                "harbor", "harbour", "market", "shipyard", "bank", "inn",
                "cathedral", "bureau", "item shop", "union", "palace",
                "fortune teller", "base", "notice", "quest", "supply")
@@ -131,7 +134,7 @@ def detect_left_menu(
     if not candidates:
         return None
 
-    cluster = _largest_left_column(candidates, frame_width)
+    cluster = _largest_left_column(candidates, frame_width, nested=frame is not None)
     if not cluster or len(cluster) < _MIN_CLUSTER_SIZE:
         return LeftMenuRegion(items=[])
 
@@ -226,10 +229,15 @@ def _collect_candidates(
     cx_max = _ZONE_CX_NORM * frame_width
     cy_min = _ZONE_CY_MIN_NORM * frame_height
     cy_max = _ZONE_CY_MAX_NORM * frame_height
+    boxes = opaque_boxes(frame) if frame is not None else []
 
     out: List[DetectedElement] = []
     for el in elements:
         if el.element_type not in ("text", "button"):
+            continue
+        # A LABEL PAINTED ON A SOLID BOX IS ANOTHER REGION'S. The menu sits on the see-through
+        # layer over the scene; see `opaque_boxes`.
+        if any(x1 <= el.cx <= x2 and y1 <= el.cy <= y2 for x1, y1, x2, y2 in boxes):
             continue
         label = (el.label or "").strip()
         # A ROW THAT NAMES A REWARD IS NEVER A MENU COMMAND. Rejecting these here — per
@@ -255,9 +263,59 @@ def _collect_candidates(
     return out
 
 
+# THE LEFT COLUMN HOLDS TWO REGIONS, AND THE BACKGROUND TELLS THEM APART (user, 2026-12-14).
+# The menu is drawn on a darkened, SEE-THROUGH layer over the scene; the market's widgets
+# (Trade Points, Trade Info, Language Effect) are SOLID boxes. Measured: the widget fill is the
+# same two colours, (216,206,196) and (235,230,225), at Benghazi and at London — a median pixel
+# difference of 0 — while the menu's background changed with the market picture behind it.
+# Font size was no help: the lit menu item is drawn larger than the others.
+_OPAQUE_STRIP_NORM = 0.20          # the left column searched for boxes
+_OPAQUE_MIN_LUMA = 90              # the fills are ~210-230, ~110 under a dialog's dim;
+                                   # the menu's see-through layer is ~10-60
+_OPAQUE_MAX_SAT = 30               # and neutral; the lit item's gold sweep is not
+_OPAQUE_FLAT_STEP = 3              # a painted fill: each pixel equals its neighbours
+_OPAQUE_MIN_W_NORM = 0.06          # wider than a glyph...
+_OPAQUE_MIN_H_NORM = 0.025         # ...taller than a stroke...
+_OPAQUE_MIN_AREA_NORM = 0.0015     # ...and big enough to be a box (a title strip joins its
+                                   # body in an L, so fill ratio is no test; pixel count is)
+
+
+def opaque_boxes(frame) -> List[Tuple[int, int, int, int]]:
+    """(x1, y1, x2, y2) of every SOLID box in the left column of `frame`: flat, light, neutral
+    paint. Not a menu: the menu has no paint of its own, the scene shows through it.
+
+    On the market these are the four widgets. Over 400 recorded frames, those that turned up
+    anything above y=550 found popup tabs, speech bubbles, the search box and the loading
+    screen's panels, and never a menu row.
+    """
+    try:
+        import numpy as np
+        from scipy import ndimage
+        a = np.asarray(frame.convert("RGB")).astype(int)
+        H, W, _ = a.shape
+        a = a[:, :int(W * _OPAQUE_STRIP_NORM)]
+        luma, sat = a.mean(2), a.max(2) - a.min(2)
+        flat = np.zeros(luma.shape, bool)
+        flat[:-1, :-1] = ((np.abs(a[:-1, :-1] - a[1:, :-1]).max(2) <= _OPAQUE_FLAT_STEP)
+                          & (np.abs(a[:-1, :-1] - a[:-1, 1:]).max(2) <= _OPAQUE_FLAT_STEP))
+        lab, n = ndimage.label(flat & (luma >= _OPAQUE_MIN_LUMA) & (sat <= _OPAQUE_MAX_SAT))
+        sizes = ndimage.sum_labels(np.ones_like(lab), lab, range(1, n + 1))
+        out = []
+        for i, sl in enumerate(ndimage.find_objects(lab)):
+            ys, xs = sl
+            if (xs.stop - xs.start >= _OPAQUE_MIN_W_NORM * W
+                    and ys.stop - ys.start >= _OPAQUE_MIN_H_NORM * H
+                    and sizes[i] >= _OPAQUE_MIN_AREA_NORM * W * H):
+                out.append((xs.start, ys.start, xs.stop, ys.stop))
+        return out
+    except Exception:                                  # noqa: BLE001 — no pixels, no boxes
+        return []
+
+
 def _largest_left_column(
     candidates: List[DetectedElement],
     frame_width: int,
+    nested: bool = False,
 ) -> Optional[List[DetectedElement]]:
     """Cluster candidates by their LEFT EDGE and return the largest cluster.
 
@@ -292,6 +350,31 @@ def _largest_left_column(
         else:
             clusters.append([el])
 
+    # ONE ROW BOXED INSIDE ITS NEIGHBOUR'S SPAN IS THE SAME COLUMN — once the solid boxes are
+    # out. Live 2026-12-14 at Benghazi: `Purchase` boxed tight at x 148-300, `Sell` across 0-418,
+    # two columns of one; only the widgets had kept Purchase company. Without the pixels the
+    # widgets are still candidates and would nest the same way, so this waits for `nested`.
+    # NEIGHBOUR: full-row boxes tile the column, so the next row's centre is within the taller
+    # box's height (Purchase to Sell 120px, Sell 134 tall). Hutu's place sign, inside Barter's
+    # span but 157px below a 133px row, is not a row.
+    # Whole columns merge, after the left-edge grouping: joining row by row made the result
+    # depend on the order the rows came in (the Bureau's Event went with Invest, Manage Mark not).
+    def _within(a, b):
+        return (b.x1 <= a.x1 and a.x2 <= b.x2
+                and abs(a.cy - b.cy) <= max(a.y2 - a.y1, b.y2 - b.y1))
+
+    merged = nested
+    while merged:
+        merged = False
+        for i, c in enumerate(clusters):
+            other = next((d for d in clusters[i + 1:]
+                          if any(_within(p, q) or _within(q, p) for p in c for q in d)), None)
+            if other is not None:
+                c.extend(other)
+                clusters.remove(other)
+                merged = True
+                break
+
     # Pick the MENU column: a cluster of narrow text rows, not the wide
     # reward/info boxes. Deprioritise reward-box clusters (typical member spans
     # the full panel), then prefer more members, then leftmost. This keeps the
@@ -313,7 +396,35 @@ def _largest_left_column(
     # What the rows SAY did not change between those captures, and never does.
     clusters.sort(key=lambda c: (-_menu_word_hits(c), -len(c),
                                  sum(x.cx for x in c) / len(c)))
-    return clusters[0]
+    return _with_the_rows_on_its_pitch(clusters[0], candidates)
+
+
+def _with_the_rows_on_its_pitch(column: List[DetectedElement],
+                                candidates: List[DetectedElement]) -> List[DetectedElement]:
+    """`column`, plus any row one step above or below it: a menu is EVENLY SPACED.
+
+    The left edge splits one menu in two when some rows are boxed whole and others around the
+    word. Live 2026-12-14 at Svear: Explore, Gifting and Loot at x1=0, `Recruit Crew` and
+    `Barter` at 149, all 115px apart. Barter was left out, its red `Cannot Exchange` ribbon went
+    unread, and a mission whose bartering was complete stopped as if it could not begin.
+    """
+    if len(column) < 2:
+        return column
+    column = sorted(column, key=lambda e: e.cy)
+    pitch = min(b.cy - a.cy for a, b in zip(column, column[1:]))
+    if pitch <= 0:
+        return column
+    left, right = min(e.x1 for e in column), max(e.x2 for e in column)
+    rest = [e for e in candidates if e not in column and e.x1 < right and e.x2 > left]
+    for step in (-pitch, pitch):
+        while True:
+            end = (column[0] if step < 0 else column[-1]).cy + step
+            row = next((e for e in rest if abs(e.cy - end) <= 0.2 * pitch), None)
+            if row is None:
+                break
+            rest.remove(row)
+            column = sorted(column + [row], key=lambda e: e.cy)
+    return column
 
 
 # A RED RIBBON IS THE GAME'S "YOU CANNOT" AND IT IS A STYLE, NOT A SENTENCE (user,
@@ -331,6 +442,15 @@ def _largest_left_column(
 #     'Recruit Crew', 'Loot'                                red    0       ( 0%)
 #
 # So the ribbon is read off its FILL, which no wording can slip past.
+#
+# THE RIBBON IS CRIMSON, A SUNSET IS ORANGE (2026-12-14). The menu is see-through, so the
+# scene behind it shows: at Berber an orange sky put Explore and Gifting at 77% and 65% "red"
+# and both were dropped as ribbons. Brightness cannot separate them — the ribbon is painted
+# over the scrim at R=244, but a dialog's dim brings it down to R=123, below the sky's 137.
+# The HUE does: the ribbon's blue sits above its green, the sky's green far above its blue.
+#
+#     'Cannot Exchange' / 'Unavailable'   median (244,34,69), dimmed (123,17,35)   crimson 62-81%
+#     Berber's sky behind Explore         median (114,45,1)                        crimson  0%
 _RIBBON_RED_FRACTION = 0.40
 
 
@@ -345,7 +465,7 @@ def _is_red_ribbon(el, frame) -> bool:
         if sub.size == 0:
             return False
         R, G, B = sub[:, :, 0], sub[:, :, 1], sub[:, :, 2]
-        red = ((R > G + 55) & (R > B + 55) & (R > 90)).sum()
+        red = ((R > G + 55) & (R > B + 55) & (R > 90) & (B >= G)).sum()
         return bool(red / max(R.size, 1) >= _RIBBON_RED_FRACTION)
     except Exception:                                  # noqa: BLE001 — no pixels is not a ribbon
         return False

@@ -14,12 +14,17 @@ before Raisin's shortfall could be known, so no cap could have seen it coming. T
 the scarce material is gathered first, or when a later leg would top up one already past the
 cap. Knowing in advance that Madeira's Raisin is thin is the season flag's job
 (`docs/low_stock_as_a_planning_input.md`); the two are meant to compound.
+
+THE LIMIT NEVER RAN LIVE UNTIL 2026-12-14. These tests handed it `{"Pig": 183, ...}`, while the
+saved recipe is `{"good", "obtain", "materials", "amity"}`; live it failed on every call and said
+so only at DEBUG. So the recipe here goes through the real `mission_progress.start`.
 """
 
 from __future__ import annotations
 
 import types
 import unittest
+from contextlib import contextmanager
 from unittest import mock
 
 from brain.mission_runner import MissionRunner
@@ -35,37 +40,62 @@ def _runner(orders, aboard):
     return m
 
 
-def _with_recipe(recipe):
-    return mock.patch("brain.mission_progress.current",
-                      return_value={"recipe": dict(recipe)} if recipe else {})
+@contextmanager
+def _with_recipe(materials):
+    """The recipe exactly as `barter_command` pins it, through the real save."""
+    from brain import mission_progress
+    saved = {}
+    with mock.patch.object(mission_progress, "remember", lambda key, value: saved.update(value)):
+        mission_progress.start("San Village", "Bambara Groundnut", 6,
+                               recipe={"good": "Bambara Groundnut", "obtain": 739,
+                                       "materials": dict(materials), "amity": "Neutral"}
+                               if materials else None)
+    with mock.patch.object(mission_progress, "current", return_value=saved):
+        yield
 
 
 class TheWantIsCappedByTheScarcestMaterial(unittest.TestCase):
 
     def test_a_FINISHED_material_caps_the_one_still_being_bought(self):
-        """Raisin's gathers are done at 1,100 — 6 rounds — so Pig is wanted for 6, not 1,755."""
+        """Raisin's gathers are done at 1,100, so Pig past 1,100 can never be bartered."""
         m = _runner({"Pig": 1755}, {"raisin": 1100, "pig": 457})
         with _with_recipe(RECIPE):
-            self.assertEqual(m._everything_still_wanted(), {"Pig": 1098})
+            self.assertEqual(m._everything_still_wanted(), {"Pig": 1100})
+
+    def test_the_cap_follows_the_recipe_when_the_amounts_differ(self):
+        m = _runner({"Pig": 1755}, {"raisin": 881})
+        with _with_recipe({"Pig": 218, "Raisin": 248}):
+            self.assertEqual(m._everything_still_wanted(), {"Pig": 775})   # 881 * 218 / 248
+
+    def test_the_extra_is_kept_when_nothing_is_short(self):
+        """San, 2026-12-14: 6 rounds of 248 plus 15%. Raisin came in full, so Pig is not cut."""
+        m = _runner({"Pig": 1712}, {"raisin": 1712})
+        with _with_recipe({"Raisin": 248, "Pig": 248}):
+            self.assertEqual(m._everything_still_wanted(), {"Pig": 1712})
 
     def test_A_MATERIAL_STILL_BEING_BOUGHT_IS_NOT_A_CONSTRAINT(self):
-        """Otherwise the cap is self-fulfilling: the want falls to what is already aboard and
-        no more can ever be bought. Pig at 200 mid-gather would cap the mission to 1 round.
-
-        Raisin DOES stop here, and that is the bottleneck rule below doing its job — it is
-        1,464 against Pig's 200, seven rounds ahead, and the hold is needed for the material
-        that is behind. What must never happen is Pig being capped."""
+        """Neither on itself nor on the others: it can still catch up."""
         m = _runner({"Pig": 1755, "Raisin": 1755}, {"raisin": 1464, "pig": 200})
         with _with_recipe(RECIPE):
-            out = m._everything_still_wanted()
-        self.assertEqual(out["Pig"], 1755, "the bottleneck must always be free to grow")
-        self.assertEqual(out["Raisin"], 1464, "already far ahead — stop topping it up")
-
-    def test_an_UNREAD_material_yields_no_cap(self):
-        """Unread is not zero — capping on a material nobody has looked at would want 0."""
-        m = _runner({"Pig": 1755, "Raisin": 1755}, {"pig": 1828})
-        with _with_recipe(RECIPE):
             self.assertEqual(m._everything_still_wanted(), {"Pig": 1755, "Raisin": 1755})
+
+    def test_leftovers_of_one_material_do_not_close_its_leg(self):
+        """Some Pig left over and no Raisin yet: holding Pig back to what is aboard closed the
+        Gijón leg without a voyage, and the mission would have bartered one round."""
+        m = _runner({"Pig": 1712}, {"pig": 472, "raisin": 0})
+        m.completed = []
+        m.subtasks.append(types.SimpleNamespace(kind="gather", id="gather:Madeira", done=False,
+                                                params={"orders": {"Raisin": 1712}}))
+        with _with_recipe({"Raisin": 248, "Pig": 248}):
+            m._settle_gathers_already_aboard()
+        self.assertEqual([t.done for t in m.subtasks], [False, False])
+
+    def test_an_UNREAD_or_ZERO_material_yields_no_cap(self):
+        """A misread must not cancel the rest of the gather."""
+        for aboard in ({"pig": 500}, {"pig": 500, "raisin": 0}):
+            m = _runner({"Pig": 1755}, aboard)
+            with _with_recipe(RECIPE):
+                self.assertEqual(m._everything_still_wanted(), {"Pig": 1755})
 
     def test_NO_RECIPE_means_no_cap(self):
         """A cap computed from a guess is worse than none."""
@@ -78,60 +108,6 @@ class TheWantIsCappedByTheScarcestMaterial(unittest.TestCase):
         with _with_recipe(RECIPE):
             self.assertEqual(m._everything_still_wanted(), {"Pig": 1755, "Raisin": 1755})
 
-    def test_a_recipe_the_orders_do_not_mention_still_constrains(self):
-        """Raisin is not on the list any more — which is exactly what makes it the cap."""
-        m = _runner({"Pig": 1755}, {"raisin": 1100, "pig": 1828})
-        with _with_recipe(RECIPE):
-            self.assertEqual(m._everything_still_wanted(), {"Pig": 1098})
-
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class NotBoughtAHEADOfTheBottleneck(unittest.TestCase):
-    """Rounds are limited by the SCARCEST material, so buying more of a plentiful one buys no
-    rounds — it buys cargo space away from the material that would.
-
-    Live 2026-09-07 at Faro. Pig read 1,505 against a padded 1,755 and so read SHORT, and the
-    buy round did as told. Raisin stood at 881 — three rounds — needing 654 Pig, so the hold
-    already carried more than twice what any round could use. The ship finished at
-    4,952/4,952, FULL OF PIG, with no room for the Raisin that gates the barter.
-
-    The padded target was not wrong; it answered "how much would seven rounds take?" rather
-    than "how much can we currently use?".
-    """
-
-    def test_the_plentiful_material_stops_and_the_scarce_one_does_not(self):
-        m = _runner({"Pig": 1755, "Raisin": 1997}, {"pig": 1505, "raisin": 881})
-        with _with_recipe({"Pig": 218, "Raisin": 248}):
-            out = m._everything_still_wanted()
-        self.assertEqual(out["Pig"], 1505, "Pig is 6 rounds against Raisin's 3 — stop")
-        self.assertEqual(out["Raisin"], 1997, "Raisin is the bottleneck — keep buying")
-
-    def test_THE_BOTTLENECK_ITSELF_IS_NEVER_CAPPED(self):
-        """Capping on what is aboard is self-fulfilling — the scarce one must always grow."""
-        m = _runner({"Pig": 1755, "Raisin": 1997}, {"pig": 200, "raisin": 1464})
-        with _with_recipe({"Pig": 218, "Raisin": 248}):
-            out = m._everything_still_wanted()
-        self.assertEqual(out["Pig"], 1755, "Pig is the bottleneck — keep buying")
-        self.assertEqual(out["Raisin"], 1464, "Raisin is 5 rounds ahead — stop")
-
-    def test_materials_LEVEL_with_each_other_both_keep_buying(self):
-        m = _runner({"Pig": 1755, "Raisin": 1997}, {"pig": 436, "raisin": 496})
-        with _with_recipe({"Pig": 218, "Raisin": 248}):
-            out = m._everything_still_wanted()
-        self.assertEqual((out["Pig"], out["Raisin"]), (1755, 1997))
-
-    def test_an_UNREAD_material_yields_no_bottleneck(self):
-        m = _runner({"Pig": 1755, "Raisin": 1997}, {"pig": 1505})
-        with _with_recipe({"Pig": 218, "Raisin": 248}):
-            out = m._everything_still_wanted()
-        self.assertEqual((out["Pig"], out["Raisin"]), (1755, 1997))
-
-    def test_it_resumes_once_the_bottleneck_catches_up(self):
-        """Stopping is not permanent — it is a "not yet", and the next look re-decides."""
-        m = _runner({"Pig": 1755, "Raisin": 1997}, {"pig": 1505, "raisin": 1500})
-        with _with_recipe({"Pig": 218, "Raisin": 248}):
-            out = m._everything_still_wanted()
-        self.assertEqual(out["Pig"], 1755, "Raisin now funds 6 rounds; Pig may grow again")

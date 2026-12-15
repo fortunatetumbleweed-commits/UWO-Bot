@@ -1,4 +1,4 @@
-"""The orientation guard must not lock the sensor off before the display is correct.
+"""The orientation guard must not lock the sensor off before the display is in landscape.
 
 The game is landscape-locked but follows the SENSOR, so Android's rotation setting cannot
 force it — `adb shell settings put system user_rotation 3` plus a full
@@ -6,9 +6,8 @@ overworld->world-map->overworld round trip left the display at ROTATION_90 (live
 2026-08-25). Only the sensor moves it.
 
 So a guard that locks auto-rotate off FIRST and checks afterwards disables the one mechanism
-that could fix a mismatch, then asks for a physical rotation that can no longer take effect.
-The phone had been in the right position the whole time; enabling the sensor moved it to 270
-at once. Lock only once canonical.
+that could fix a mismatch. Enabling the sensor moved it at once. Since 2026-12-13 either landscape
+is fine, so this only matters when the display is in portrait: lock only once in landscape.
 """
 
 from __future__ import annotations
@@ -40,30 +39,30 @@ class TheGuardLocksOnlyWhenItIsSafeTo(unittest.TestCase):
              mock.patch.object(orientation, "unlock_autorotate", _unlock), \
              mock.patch.object(orientation, "lock_autorotate", _lock), \
              mock.patch.object(orientation.time, "sleep", lambda _s: None):
-            ok = orientation.ensure_canonical_orientation(raise_on_mismatch=False)
+            ok = orientation.hold_landscape(raise_on_mismatch=False)
         return ok, seen
 
     def test_a_wrong_rotation_with_the_sensor_off_hands_it_back(self):
         """The display cannot move while the sensor is disabled — give it back first."""
-        ok, seen = self._run([90, 90], autorotate_on=False)
+        ok, seen = self._run([0, 0], autorotate_on=False)
         self.assertTrue(seen["unlocked"], "the sensor was never re-enabled, so a physical "
                                           "rotation could not have taken effect")
         self.assertFalse(ok)
 
     def test_re_enabling_the_sensor_can_resolve_it(self):
         """Exactly what happened live: the phone was already in the right position."""
-        ok, seen = self._run([90, orientation.CANONICAL_ROTATION], autorotate_on=False)
+        ok, seen = self._run([0, 90], autorotate_on=False)
         self.assertTrue(seen["unlocked"])
-        self.assertTrue(ok, "the sensor reported the canonical rotation once asked")
+        self.assertTrue(ok, "the sensor reported a landscape once asked")
 
-    def test_it_locks_once_canonical(self):
+    def test_it_locks_once_in_landscape(self):
         """Freezing the CORRECT orientation is the point of the lock."""
-        ok, seen = self._run([orientation.CANONICAL_ROTATION], autorotate_on=True)
+        ok, seen = self._run([90], autorotate_on=True)
         self.assertTrue(ok)
         self.assertTrue(seen["locked"], "a correct orientation should be pinned")
 
     def test_it_does_not_lock_a_wrong_orientation(self):
-        ok, seen = self._run([90, 90], autorotate_on=True)
+        ok, seen = self._run([0, 0], autorotate_on=True)
         self.assertFalse(ok)
         self.assertFalse(seen["locked"], "locking here freezes the WRONG rotation")
 

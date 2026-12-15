@@ -23,7 +23,7 @@
 #
 # --cushion=0.15 (default) hedges the village check going stale under the mission: the
 # quantities re-roll every ~6h, and bartering moves amity — crossing a tier changes the
-# ratio.  --cushion=0 plans on the snapshot exactly (more rounds, no headroom).
+# ratio.  At Friendly the default is 0: no tier is left to cross.  --cushion=0 plans on the snapshot exactly (more rounds, no headroom).
 
 import os
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -147,11 +147,11 @@ if _others:
     print("\nStop them first (pkill -f run_barter.py / pkill -f pytest), then re-run.")
     sys.exit(2)
 
-# ALWAYS lock orientation — --dry-run still TAPS (the remote village check drives the
-# world map, the Village Info tabs and the material pins), and every one of those coords
-# is orientation-specific.  See actions/orientation.py.
-from actions.orientation import ensure_canonical_orientation
-ensure_canonical_orientation()
+# ALWAYS hold the orientation — --dry-run still TAPS (the remote village check drives the
+# world map, the Village Info tabs and the material pins).  Either landscape will do; what a
+# run cannot have is a flip half-way.  See actions/orientation.py.
+from actions.orientation import hold_landscape
+hold_landscape()
 
 session_dir = None
 if trace:

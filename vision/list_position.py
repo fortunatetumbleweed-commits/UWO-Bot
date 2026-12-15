@@ -19,6 +19,25 @@ from __future__ import annotations
 from loguru import logger
 
 
+def panel_right_edge(img):
+    """The x where the list's panel ends, from its own beige border; None when not found.
+
+    THE PHONE HAS TWO LANDSCAPES and the camera margin moves the whole panel between them: the
+    border is at 2238 in one (201 recorded frames, all the same) and at 2356 in the other.
+    Live 2026-12-13 the scrollbar was looked for at 2200-2250 with the bar at 2342; what it
+    found there was inside the row cards, so a list at its end never read as ended.
+    """
+    import numpy as np
+    a = np.asarray(img.convert("RGB"), dtype=int)
+    h, w = a.shape[:2]
+    a = a[int(0.39 * h):int(0.87 * h), int(0.7 * w):]
+    red, green, blue = a[..., 0], a[..., 1], a[..., 2]
+    beige = ((red > 200) & (red < 228) & (green > 190)
+             & (red - blue > 10) & (red - blue < 40))
+    xs = np.where(beige.mean(axis=0) > 0.9)[0]
+    return int(xs.max()) + int(0.7 * w) if len(xs) else None
+
+
 def scrollbar_thumb(img, vp):
     """(thumb_y1, thumb_y2) of the list's scrollbar, or None.
 
@@ -35,14 +54,15 @@ def scrollbar_thumb(img, vp):
     "mid-list".
     """
     import numpy as np
-    if not vp:
+    edge = panel_right_edge(img) if vp else None
+    if edge is None:
         return None
     a = np.asarray(img.convert("RGB"), dtype=int)
     top, bot = max(0, vp[0] - 12), min(a.shape[0], vp[1] + 12)
     track = bot - top
 
     runs_at = {}
-    for x in range(2200, 2250):
+    for x in range(edge - 38, min(edge + 12, a.shape[1])):
         col = a[top:bot, x]
         white = (col.min(axis=1) > 205) & (col.max(axis=1) - col.min(axis=1) < 22)
         ys = np.where(white)[0]
@@ -109,8 +129,11 @@ def content_shift(prev, cur, max_px: int = 400):
     absolute difference — 0 means the list did not move, whatever the gesture asked for.
     """
     import numpy as np
-    a = np.asarray(prev.convert("L").crop((1690, 382, 2260, 967)), dtype=float)
-    b = np.asarray(cur.convert("L").crop((1690, 382, 2260, 967)), dtype=float)
+    edge = panel_right_edge(cur)
+    box = ((edge - 548, 382, edge, 967) if edge is not None
+           else (int(0.7 * cur.width), 382, cur.width, 967))
+    a = np.asarray(prev.convert("L").crop(box), dtype=float)
+    b = np.asarray(cur.convert("L").crop(box), dtype=float)
     # THE SEARCH CANNOT EXCEED THE OVERLAP. The comparison crop is one viewport tall (~585px),
     # so a shift larger than that leaves no shared content to align and the slice goes empty.
     # This is a real limit, not a tuning knob: a scroll that advances more than a full screen

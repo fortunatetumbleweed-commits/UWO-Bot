@@ -127,7 +127,7 @@ the navigation path without a parse, a model or a perceive.
 
 - `docs/one_loop_task_drives_state.md` — the business-run loop and why it has no sub-loops.
 - `docs/navigation_models_status.md` — the mini-map and shoreline models the nav tick uses.
-- `actions/orientation.py` — `CANONICAL_ROTATION` is 270 and the business run enforces it;
-  the navigation constants measure correct at ROTATION_90 (wheel, mini-map and gauge alike,
-  2026-09-12). The two disagree and it is unresolved; `run_ai_nav_live` has no orientation
-  guard at all, which is how a run at the wrong rotation tapped the combat button.
+- `actions/orientation.py` — holds whichever landscape the phone is in (2026-12-13). The
+  navigation constants measure correct at ROTATION_90 (wheel, mini-map and gauge alike,
+  2026-09-12); `run_ai_nav_live` re-finds the wheel and mini-map at startup, but the fixed
+  rudder point in `actions/sea_actions.py` is still for one landscape only.

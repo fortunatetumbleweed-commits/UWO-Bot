@@ -201,7 +201,7 @@ class TheCountSurvivesABoughtOutShelf(unittest.TestCase):
         """The flag the buy handler reads. It used to drop the ledger for EVERY good because
         ONE good's tile could not be read."""
         st = MarketState(ledger=MarketLedger())
-        st.credited_by_card = True
+        st.credited_by_card = "Honey"
         self.assertTrue(st.credited_by_card)
         self.assertIsNotNone(st.ledger)
 
@@ -221,8 +221,37 @@ class TheBuyHandlerNoLongerThrowsTheCountAway(unittest.TestCase):
         src = inspect.getsource(market_buy)
         self.assertIn("state.credited_by_card", src)
         drop = src.index("state.ledger = None")
-        guard = src.index("if not credited and state.credited_by_card")
+        guard = src.index("if not credited and by_card")
         self.assertLess(guard, drop, "the card credit must be considered BEFORE the drop")
+
+
+class OnePurchaseIsCreditedOnce(unittest.TestCase):
+    """The card and the shelf are two readings of the SAME units. Live 2026-12-13 at
+    Groningen both were added: the card's 667 Honey, then the shelf's 454, so the visit
+    stopped at a believed 1,334 of 1,192 with 880 aboard."""
+
+    def test_the_shelf_does_not_credit_the_cards_good_again(self):
+        from brain.activities.market_buy import credit_the_shelf_drop
+        led = MarketLedger()
+        led.seed({"honey": 213})
+        led.bought("Honey", 667)
+        st = MarketState(ledger=led)
+        after = {"honey": type("G", (), {"available_qty": 213})()}
+        self.assertEqual(
+            credit_the_shelf_drop(st, (("honey", 667),), after, except_for="Honey"), [])
+        self.assertEqual(led.believed("Honey"), 880)
+
+    def test_the_shelf_still_answers_for_the_OTHER_good_in_the_cart(self):
+        """The card is read for one good. A cart can hold two."""
+        from brain.activities.market_buy import credit_the_shelf_drop
+        led = MarketLedger()
+        led.bought("Iron", 517)
+        st = MarketState(ledger=led)
+        g = lambda q: type("G", (), {"available_qty": q})()
+        got = credit_the_shelf_drop(st, (("iron", 517), ("matchlock gun", 173)),
+                                    {"iron": g(0), "matchlock gun": g(0)}, except_for="Iron")
+        self.assertEqual(got, [("matchlock gun", 173)])
+        self.assertEqual((led.believed("Iron"), led.believed("Matchlock Gun")), (517, 173))
 
 
 if __name__ == "__main__":

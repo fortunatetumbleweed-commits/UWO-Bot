@@ -126,12 +126,14 @@ class MarketState:
     # is about to sell us, per good, and it does not care what the tile behind it reads.
     purchase_in_flight: Optional[Tuple] = None
 
-    # Set when the result card credited the ledger from what the confirm card said. Read and
+    # THE GOOD the result card credited, from what the confirm card named. A name and not a
+    # flag, because a cart can hold several goods and the card is read for one: the shelf must
+    # still answer for the others, and must not answer again for this one. Read and
     # cleared by the buy handler, which used to DROP the whole ledger whenever the shelf could
     # not be read — for every good, because one good's tile was unreadable. A credit that
     # already happened makes that unnecessary, and keeping the count is what removes the trip
     # to the Sell grid.
-    credited_by_card: bool = False
+    credited_by_card: Optional[str] = None
 
     # Per-control attempt counts — the retry bound, replacing every `for attempt in range`.
     # The bound lives here because the GOAL's lifetime is the right lifetime for it.

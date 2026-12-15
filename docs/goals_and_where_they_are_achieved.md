@@ -67,6 +67,14 @@ Read off the activities' own `GOALS` and `SERVES`:
 and getting one means a voyage. That is a goal of its own, owned by the mission: the dispatcher
 refuses rather than sailing the fleet somewhere to find a Bureau.
 
+**Selling the excess is a step toward holding the goods** (user, 2026-12-14: *"just sell
+excessives ... wire that at any step if no room"*, *"they are all part of a goal rather than a
+strict sequence"*). When the market reports `cargo_full`, the mission answers with `FreeHold`, then
+`TrimHold` down to what the plan needs, then the same `Hold` again: `MissionRunner._make_room`. The
+market says there is no room; the mission says what may be sold, because only the plan knows what is
+excess. It stops when nothing is over the plan, or when the same excess is still aboard after a
+trim.
+
 ## Where the place is written down
 
 **Once, with the activity that does the work**: its `GOALS` say what it serves and its `SERVES`

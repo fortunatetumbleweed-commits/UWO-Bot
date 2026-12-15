@@ -427,7 +427,9 @@ class MarketActivity:
             # only the sentence. Live 2026-09-07 the Madeira result reached the runner as
             # {'sold': [], 'port': 'Madeira', 'stopped_because': "'Raisin' is scarce here..."}
             # and the reroute, which reads a different field, had nothing to act on.
-            for key in ("season", "good"):
+            # `cargo_full` TRAVELS FOR THE SAME REASON: what may be sold to make room is the
+            # plan's to say, and the plan is the mission's.
+            for key in ("season", "good", "cargo_full"):
                 if out.get(key) is not None:
                     observed[key] = out[key]
             return ActivityResult(FINISHED, observed, detail=f"{what} at {port}")
@@ -658,7 +660,7 @@ class MarketActivity:
         if in_flight is not None and self._state.ledger is not None:
             good, qty = in_flight
             self._state.ledger.bought(good, qty)
-            self._state.credited_by_card = True
+            self._state.credited_by_card = good
 
         sold = list(sold) + [n for n in self._state.sold_pending if n not in sold]
         for name in sold:
@@ -867,6 +869,7 @@ class MarketActivity:
             logger.info(f"[market] trimmed at {port}: {trimmed or 'nothing'}")
             return ActivityResult(FINISHED,
                                   {"trimmed": trimmed, "port": port,
+                                   "owned": dict(out.get("owned") or {}),
                                    "stopped_because": out.get("why") or "nothing to trim"},
                                   detail=str(goal))
         return ActivityResult(WORKING,

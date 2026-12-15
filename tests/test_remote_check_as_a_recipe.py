@@ -61,8 +61,9 @@ def _act(context, *, screens=None, complete_after=None, log=None):
         # Seeded through the goal key too: `work()` clears `_base` when the goal changes
         # (the reading belongs to the village, not to the activity), so setting it here alone
         # would be wiped on the first tick.
-        act._goal_key = (GOAL.where, GOAL.kind)
+        act._goal_key = ("RemoteCheck", GOAL.where, GOAL.kind, None, None, None)
         act._base = {"barters_used": 0, "barters_total": 5}
+        act._top_seen = True             # these lists start at their top; rewinding has its own test
     return act, log
 
 
@@ -154,7 +155,7 @@ def test_the_panel_may_open_on_BARTER_and_the_rounds_are_still_read():
     """
     act, log = _act(C.VILLAGE_INFO_BARTER, screens=[["a"]], complete_after=1)
     act._base = {}                      # the panel opened on Barter; nothing read yet
-    act._goal_key = (GOAL.where, GOAL.kind)
+    act._goal_key = ("RemoteCheck", GOAL.where, GOAL.kind, None, None, None)
 
     res = act.work(GOAL, MAP)
     assert res.status == WORKING
@@ -168,3 +169,24 @@ def test_it_does_not_go_back_for_rounds_it_already_has():
     res = act.work(GOAL, MAP)
     assert "switch:base" not in log
     assert res.status in (WORKING, FINISHED)
+
+
+def test_screens_seen_while_rewinding_are_not_part_of_the_read():
+    """Live 2026-12-13 the list was left at its bottom: Holiday Cookie's screen was kept, the
+    rows above it were joined on after it, and it was given Juniper Berry's materials."""
+    act, log = _act(C.VILLAGE_INFO_BARTER, screens=[["bottom"], ["middle"], ["top"], ["next"]])
+    act._seen_list_top = lambda: act._screens[:1] == [["top"]]
+    act._list_has_ended = lambda: False
+    for _ in range(4):
+        act.work(GOAL, MAP)
+    assert act._screens == [["top"], ["next"]]
+
+
+@pytest.mark.parametrize("list_ended", [False, True])
+def test_a_new_good_in_the_last_row_is_closed_by_the_end_of_the_list(monkeypatch, list_ended):
+    from actions.village_check import _target_complete
+    monkeypatch.setattr("memory.barter_kb.load_recipe", lambda _g: None)
+    trades = [types.SimpleNamespace(good="Meteorite", materials={"Compass": 147}),
+              types.SimpleNamespace(good="Holiday Cookie", materials={"Flour": 191})]
+    assert _target_complete(trades, "Holiday Cookie", "Svear Village", list_ended) is list_ended
+    assert _target_complete(trades, "Meteorite", "Svear Village")

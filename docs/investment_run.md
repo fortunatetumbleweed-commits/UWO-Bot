@@ -215,3 +215,28 @@ By the chart, from São Tomé up the coast to Las Palmas (Cape Verde included):
 So the saving is in ordering the ports already seen, not in better distances. Two things it needs:
 the low ports seen so far as a list to plan over (today only their places on the map are kept), and
 a new plan after every port, since each map shows ports the last one did not.
+
+### Waters the fleet is not fit for (user, 2026-12-14)
+
+Some waters need the fleet to reach a figure for **Seaworthiness**, **Momentum** or **Ice
+Breaking**. When it does not, choosing the port brings this card:
+
+> Notice: There is an area that requires **80 or above Ice Breaking** within the Sailing Route.
+> Proceed to move to location?   `Cancel` `OK`
+
+**It means the fleet cannot sail there** without better ships or better parts, whatever its OK
+says. Seen for Narvik, which needed Ice Breaking 80; the same fleet could go once the user had
+changed its parts at Bergen. The card names the stat and the figure in red, so it is also how the
+bot can learn what each route needs.
+
+*Built:* the departure taps Cancel and the mission stops with the reason
+(`actions.sail_actions.confirm_departure_notice`, `cannot_sail`).
+
+*For smart sailing:*
+1. Read the fleet's three figures from the ☰ panel and compare before choosing a port.
+2. Remember, per port or sea, the stat and figure the card gave. The map's own filter
+   (lower left: `Seaworthiness`, `Momentum`, `Ice Breaking`) shows these waters before any course
+   is set; see "The world map has a FILTER" in `docs/architecture_DRAFT.md`.
+3. When a source port is out of reach, gather from another one that sells the same material
+   (Mutton: Antalya instead of Narvik), and say so.
+4. Say which stat is short and by how much, so the user can refit.

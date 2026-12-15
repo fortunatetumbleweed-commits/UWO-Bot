@@ -30,7 +30,8 @@ def _plan(needs, held):
                     return_value={m: ["Jakarta", "Kolkata"] for m in needs}), \
          mock.patch("brain.barter_mission_live.plan_gathering") as pg, \
          mock.patch("brain.barter_mission_live.assign_purchases") as ap:
-        pg.return_value = mock.MagicMock(route=["Jakarta"], unsourced=set())
+        pg.return_value = mock.MagicMock(route=["Jakarta"], unsourced=set(),
+                                         total_distance=3.0)
         ap.return_value = {"Jakarta": {"Ebony": 1}}
         plan_barter_task(recipe, "Melanesian Village", "", 1,
                          {}, (0, 0), needs=needs, output_per_round=679,

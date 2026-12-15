@@ -73,7 +73,8 @@ def _runner(check=None, status=None, **kw):
     r.status = HAVE_RECIPE if c.ok else FAILED
     r.reason = c.reason
     r.trades = list(c.trades) if c.ok else []
-    r.base = {"barters_used": c.barters_used, "barters_total": c.barters_total}
+    r.base = {"barters_used": c.barters_used, "barters_total": c.barters_total,
+              "amity_grade": c.amity_grade}
     st = status or {}
     r.capacity, r.used = st.get("cargo_capacity"), st.get("cargo_used")
     r.reason = r.reason or str(st.get("reason") or "")
@@ -135,11 +136,36 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(plan.rounds, 4)
         self.assertEqual(plan.limited_by, "space")
         self.assertEqual(plan.output_qty, 3724)   # what COMES HOME: 4x953 is 88 more
-        # materials carry the cushion: ceil(130×4×1.15), ceil(150×4×1.15)
-        self.assertEqual(plan.total_needs, {"Avocado": 598, "Cassava": 690})
+        # No cushion at Friendly (user, 2026-12-14): 130×4, 150×4.
+        self.assertEqual(plan.total_needs, {"Avocado": 520, "Cassava": 600})
+
+    def test_below_friendly_the_materials_carry_the_cushion(self):
+        for grade in ("Trusting", "Neutral", None):
+            res = self._run("barter Camas at Apache Village", _check(amity_grade=grade))
+            # ceil(130×4×1.15), ceil(150×4×1.15)
+            self.assertEqual(res["plan"].total_needs, {"Avocado": 598, "Cassava": 690}, grade)
+
+    def test_a_resumed_run_plans_for_the_grade_it_was_started_at(self):
+        for grade, want in (("Friendly", 520), ("Neutral", 598), (None, 598)):
+            prog = {"village": "Apache Village", "good": "Camas", "phase": "planning",
+                    "rounds_remaining": 7, "age_s": 60,
+                    "recipe": {"good": "Camas", "obtain": 953, "amity": grade,
+                               "materials": {"Avocado": 130, "Cassava": 150}}}
+            with mock.patch("brain.mission_progress.current", return_value=prog), \
+                 mock.patch("brain.barter_command.establish_position",
+                            return_value={"ok": True, "port": "London"}), \
+                 mock.patch("brain.barter_command._recipe_is_partial", return_value=False), \
+                 mock.patch("brain.barter_command._last_known_hold", return_value={}), \
+                 mock.patch("brain.barter_command._run_mission_for",
+                            return_value={"ok": True}), \
+                 mock.patch("brain.run_goal.run_task", side_effect=AssertionError("re-read")):
+                res = run_barter_command("barter Camas at Apache Village",
+                                         cargo_capacity=4108, cargo_used=0)
+            self.assertEqual(res["plan"].total_needs["Avocado"], want, grade)
 
     def test_cushion_can_be_overridden_from_the_command_line(self):
-        res = self._run("barter Camas at Apache Village", _check(), cushion=0.0)
+        res = self._run("barter Camas at Apache Village", _check(amity_grade="Neutral"),
+                        cushion=0.0)
         self.assertEqual(res["plan"].total_needs, {"Avocado": 520, "Cassava": 600})
         self.assertEqual(res["plan"].cushion, 0.0)
 
@@ -356,10 +382,10 @@ class CommandToGraphTests(unittest.TestCase):
 
     def test_gather_orders_come_from_the_live_check_not_the_kb_ratios(self):
         # KB says 130/150 per round; the check says the same here, but the ORDER must be
-        # the cushioned total for the planned rounds, not the KB's raw ratio.
+        # the total for the planned rounds, not the KB's raw ratio.
         res, _ = self._run("barter Camas at Apache Village, and sail to Edinburgh")
         self.assertEqual(res["task_plan"].purchases["Havana"],
-                         {"Avocado": 598, "Cassava": 690})
+                         {"Avocado": 520, "Cassava": 600})
 
     def test_an_unsourced_material_stops_before_sailing(self):
         from memory.barter_kb import BarterRecipe, RecipeInput

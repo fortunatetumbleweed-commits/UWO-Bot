@@ -3,9 +3,8 @@
 Screenshots and `adb input tap` both work in on-screen coordinates, at ROTATION_90 and at
 ROTATION_270 alike, so a control found on the frame is tapped correctly whatever way the phone
 is held. What the rotation moves is the camera-notch margin, ~110px, from one side to the other
-— and with it every FIXED coordinate. The orientation guard (`ensure_canonical_orientation`)
-exists only to protect those; once none are left, the bot has no reason to know the rotation
-(user, 2026-12-09: *"the layout and UI components do not change … recognize the components
+— and with it every FIXED coordinate. The bot runs in either landscape since 2026-12-13
+(`actions/orientation.py`), so a fixed one is wrong half the time (user, 2026-12-09: *"the layout and UI components do not change … recognize the components
 instead of relying on fixed positions"*).
 
 A RATCHET, like the layering test: `KNOWN` lists the fixed taps that remain, and

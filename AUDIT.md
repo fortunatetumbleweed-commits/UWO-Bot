@@ -185,6 +185,8 @@ bakes the identical 270 offset the coords expect. Reversible with
 `… put system accelerometer_rotation 1`.
 
 **Durable fixes (this branch):**
+   *Superseded 2026-12-13: the bot runs in either landscape; `hold_landscape()` only stops a
+   flip mid-run. Controls are found on the frame (durable fix 2).*
 1. **Orientation guard in the bot** — ✅ DONE (`actions/orientation.py`,
    `ensure_canonical_orientation()`). Locks auto-rotate off and asserts
    `mDisplayRotation == CANONICAL_ROTATION` (270, in `config/settings.py`).

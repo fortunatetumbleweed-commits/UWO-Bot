@@ -23,7 +23,7 @@ graph and from where the fleet is.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from loguru import logger
 
@@ -153,6 +153,8 @@ class _OneGoalLeg:
     status: str = RUNNING
     reason: str = ""
     _asked: bool = False
+    # Help for the step after it, not work of its own: a refusal is reported and stepped over.
+    support: bool = False
 
     def next_goal(self, result, state):
         if result is not None and self._asked:
@@ -163,6 +165,10 @@ class _OneGoalLeg:
             if s == BLOCKED:
                 self.status = FAILED
                 self.reason = getattr(result, "detail", "") or "the leg was blocked"
+                if self.support:
+                    logger.warning(f"[mission_runner] {self.goal} refused ({self.reason}) — "
+                                   "it only helps the step after it, so carrying on")
+                    self.status = DONE
                 return None
             # WORKING / UNRECOGNISED: still going, or the dispatcher is routing to it.
             # This runner had it right from the start, and `brain.dispatcher.still_working`
@@ -209,6 +215,8 @@ class MissionRunner:
     village: str
     keep: tuple = ()
     min_supply_days: Optional[float] = None
+    # Days by sea between two positions. Without it the next gather is simply the nearest.
+    days_fn: Optional[Callable] = None
 
     status: str = RUNNING
     reason: str = ""
@@ -227,6 +235,9 @@ class MissionRunner:
     # Material -> the port that reported it scarce this season. The market says so outright;
     # the reroute acts on it without having to infer a gap from a breakdown it may not have.
     _cannot_supply: dict = field(default_factory=dict)
+    # Leg id -> the excess aboard when room was last made for it. The same excess a second
+    # time means selling it did not work, so it is not tried again.
+    _room_made: dict = field(default_factory=dict)
 
     # A LEG IS ONE OR MORE STEPS, and the mission advances through them exactly as it
     # advances through legs. `_SailThenLeg` used to nest a sequencer inside a sequencer to
@@ -275,6 +286,11 @@ class MissionRunner:
             if _obs.get("season") == "low" and _obs.get("good"):
                 port = str(_obs.get("port") or getattr(self._leg, "location", "") or "")
                 self._cannot_supply[str(_obs["good"]).lower()] = port
+            for material, have in (_obs.get("owned") or {}).items():
+                if str(material).lower() in self._materials_aboard:   # a trim just changed it
+                    self._materials_aboard[str(material).lower()] = int(have)
+            if _obs.get("cargo_full") and self._make_room():
+                result = None                    # the trim is a fresh step
 
         for _ in range(len(self.subtasks) * 4 + 8):     # a leg cannot need more turns
             if self._runner is None:
@@ -338,130 +354,97 @@ class MissionRunner:
                 wanted[material] = max(wanted.get(material, 0), int(qty))
         return self._capped_to_fundable_rounds(wanted)
 
+    def _planned_amounts(self) -> dict:
+        """What the plan keeps of each material — every gather leg, finished ones included."""
+        keep: dict = {}
+        for t in self.subtasks:
+            if t.kind != "gather":
+                continue
+            p = getattr(t, "params", None) or {}
+            for amounts in (p.get("orders") or {}, p.get("keep_qty") or {}):
+                for material, qty in amounts.items():
+                    keep[material] = max(keep.get(material, 0), int(qty))
+        return keep
+
+    def _make_room(self) -> bool:
+        """THE HOLD HAS NO ROOM: sell the excess here, then ask for the same goods again.
+
+        Buying, trimming and bartering are parts of one goal and not a fixed order (user,
+        2026-12-14: *"just sell excessives ... wire that at any step if no room"*). Buying
+        takes whole shelves, so by the last material the hold can be full of the others' excess,
+        and the trim that clears it waited for the gathers to finish. Live that day: 708 Honey
+        and 1,394 Butter over the plan, no room for the Flour, and the mission ended at Porto.
+
+        Excess is what the PLAN does not need — other goods first, then each material down to
+        its planned amount. False once there is none left, or the same excess was already tried.
+        """
+        keep = self._planned_amounts()
+        excess = {m: self._materials_aboard.get(str(m).lower(), 0) - q for m, q in keep.items()}
+        excess = {m: n for m, n in excess.items() if n > 0}
+        leg = self._leg
+        if leg.id in self._room_made and (not excess or self._room_made[leg.id] == excess):
+            return False
+        self._room_made[leg.id] = excess
+        logger.info(f"[mission_runner] no room at {leg.location} — selling the excess "
+                    f"({excess or 'goods the plan does not name'}), then buying on")
+        self._runner = _OneGoalLeg(FreeHold(keep=tuple(self.keep)), support=True)
+        self._steps = [_OneGoalLeg(TrimHold(keep_qty=keep), support=True),
+                       _OneGoalLeg(Hold(orders=self._everything_still_wanted()))]
+        return True
+
     def _capped_to_fundable_rounds(self, wanted: dict) -> dict:
-        """Never want more of a material than the rounds we can actually run will consume.
+        """Never want more of a material than the scarcest FINISHED one can be bartered with.
 
-        A ROUND CONSUMES ALL ITS MATERIALS, so the barter is capped by the SCARCEST one, and
-        every unit of the others bought past that cap is dead weight — money, gems, hold
-        space, and the refreshes that fetched it.
+        A ROUND CONSUMES ALL ITS MATERIALS, so every unit bought past the scarcest is dead
+        weight. Live 2026-09-06, the Hutu run: Pig 1,828 bought and 1,099 used, because Raisin
+        had stopped at 1,100.
 
-        Live 2026-09-06, the Hutu run: Pig 1,828 bought and 1,099 used; Raisin 1,100 bought
-        and 1,099 used. Raisin capped the barter at 6 rounds, so 729 Pig — 40% of what was
-        bought — was carried to the village and back unused. The plan had bought each
-        material to its own padded 1,755 as though they were independent.
+        ONLY A MATERIAL WE HAVE STOPPED BUYING IS A CONSTRAINT. One still on the shopping list
+        can still grow. A second rule here also held back whatever was ahead of a material
+        still being bought, and it never ran, because the recipe was read in the wrong shape.
+        Run on the real shape (2026-12-14) it cut Pig to the 472 already aboard while Raisin
+        was simply not bought YET, and closed the Gijón leg without a voyage. It is gone; a
+        full hold is `_make_room`'s job.
 
-        WHAT THIS DOES NOT FIX, stated because the numbers above are exactly the case it
-        misses: Pig was gathered FIRST, before Raisin's shortfall could be known, so no cap
-        computed here could have seen it coming. This guard bites when the scarce material is
-        gathered first, or when a later leg would top up a material already past the cap.
-        Knowing in ADVANCE that Madeira's Raisin is thin is the season flag's job
-        (`docs/low_stock_as_a_planning_input.md`), and the two are meant to compound.
+        MATCHED TO THE AMOUNT, NOT TO WHOLE ROUNDS, so the 15% extra survives: the extra is
+        wanted below Friendly (user, 2026-12-14 — the goods are worth far more than the
+        material), and it is only useful if every material carries it.
 
-        Silent when the recipe is unknown: a cap computed from a guess is worse than none.
+        No cap from a material unread or at 0: a misread there would cancel the whole gather.
         """
         recipe = self._per_round_needs()
-        if not recipe or not wanted:
-            return wanted
-        # THE BOTTLENECK RULE RUNS FIRST, and that ordering is the whole of it: the cap below
-        # needs a FINISHED material and returns early without one — which is the very case
-        # this is for, two materials both still being gathered. Placed after, it was dead code
-        # in the situation it exists to fix.
-        capped = self._not_ahead_of_the_bottleneck(dict(wanted), recipe)
-        rounds = self._rounds_fundable(recipe, still_shopping=set(wanted))
-        if rounds is None:
-            return capped
-        for material, per_round in recipe.items():
-            if per_round <= 0:
-                continue
-            key = next((k for k in capped if k.lower() == material.lower()), None)
-            if key is None:
-                continue
-            cap = rounds * per_round
-            if cap < capped[key]:
-                logger.info(f"[mission_runner] {key}: wanting {cap} rather than {capped[key]} "
-                            f"— the scarcest material funds {rounds} round(s), and a round "
-                            "consumes them all")
-                capped[key] = cap
-        return capped
-
-    def _not_ahead_of_the_bottleneck(self, wanted: dict, recipe: dict) -> dict:
-        """Stop topping up a material that is already further ahead than the bottleneck.
-
-        THE HOLD IS THE THING THIS PROTECTS. Rounds are limited by the SCARCEST material, so
-        buying more of a plentiful one buys no rounds at all — it buys cargo space away from
-        the material that would.
-
-        Live 2026-09-07 at Faro. Pig read 1,505 against a padded 1,755 and so read SHORT, and
-        the buy round did what it was told: it kept buying. Raisin stood at 881 — three rounds
-        — which needs 654 Pig, so the hold already carried more than twice what any round
-        could use. The ship finished at 4,952/4,952, FULL OF PIG, with no room left for the
-        Raisin that actually gates the barter.
-
-        The padded target was not wrong, it was answering the wrong question: "how much would
-        seven rounds take?" rather than "how much can we currently use?".
-
-        NOT THE SAME AS CAPPING ON WHAT IS ABOARD, which is self-fulfilling and was caught by
-        a test earlier: the BOTTLENECK itself is never capped, so it always keeps buying. Only
-        materials that are AHEAD of it stop, and they resume the moment it catches up.
-        """
-        rounds = {}
-        for material, per_round in recipe.items():
-            have = self._materials_aboard.get(str(material).lower())
-            if have is None:
-                return wanted                 # unread — no honest bottleneck to find
-            rounds[str(material).lower()] = have // per_round
-        if len(rounds) < 2:
-            return wanted
-        floor = min(rounds.values())
-        for material in list(wanted):
-            key = str(material).lower()
-            if key not in rounds or rounds[key] <= floor:
-                continue                      # the bottleneck, or level with it — keep buying
-            have = self._materials_aboard.get(key, 0)
-            if have < wanted[material]:
-                logger.info(f"[mission_runner] {material}: {have} is already "
-                            f"{rounds[key]} round(s) against the bottleneck's {floor} — not "
-                            "topping it up while that is short; the hold is needed for the "
-                            "material that is behind")
-                wanted[material] = have
-        return wanted
-
-    def _per_round_needs(self) -> dict:
-        """The pinned recipe's per-round materials, or {} when it is not known."""
-        try:
-            from brain import mission_progress
-            cur = mission_progress.current() or {}
-            return {str(m): int(q) for m, q in (cur.get("recipe") or {}).items() if int(q) > 0}
-        except Exception as exc:              # noqa: BLE001 — no cap is better than a wrong one
-            logger.debug(f"[mission_runner] could not read the recipe: {exc}")
-            return {}
-
-    def _rounds_fundable(self, recipe: dict, *, still_shopping: set) -> Optional[int]:
-        """How many rounds the FINISHED materials can run, or None while that is unknown.
-
-        ONLY A MATERIAL WE HAVE STOPPED BUYING IS A CONSTRAINT. One still on the shopping
-        list can still grow, and capping on it makes the cap self-fulfilling — the want falls
-        to what is already aboard, so no more can ever be bought. (Caught by
-        `test_a_material_still_UNDER_the_cap_is_untouched`: Pig at 200 mid-gather would have
-        capped the whole mission to one round.)
-
-        A material we have not READ yet makes the answer unknown, not zero — the same rule
-        the ledger follows, and for the same reason: an unread amount is not an absent one.
-        """
-        held = self._materials_aboard
-        if not held:
-            return None
-        shopping = {str(m).lower() for m in still_shopping}
-        rounds = None
+        shopping = {str(m).lower() for m in wanted}
+        scarcest = None                                  # (aboard, per round) of the scarcest
         for material, per_round in recipe.items():
             key = str(material).lower()
             if key in shopping:
-                continue                      # still being gathered — not a constraint yet
-            have = held.get(key)
-            if have is None:
-                return None                   # unread — no honest cap to compute
-            rounds = have // per_round if rounds is None else min(rounds, have // per_round)
-        return rounds
+                continue
+            have = self._materials_aboard.get(key)
+            if not have:
+                return wanted
+            if scarcest is None or have / per_round < scarcest[0] / scarcest[1]:
+                scarcest = (have, per_round)
+        if scarcest is None:
+            return wanted
+        per_round_of = {str(m).lower(): q for m, q in recipe.items()}
+        capped = dict(wanted)
+        for material, qty in wanted.items():
+            per_round = per_round_of.get(str(material).lower())
+            if not per_round:
+                continue
+            cap = -(-scarcest[0] * per_round // scarcest[1])          # rounded up
+            if cap < qty:
+                capped[material] = cap
+                logger.info(f"[mission_runner] {material}: wanting {cap} rather than {qty} — "
+                            f"the scarcest material aboard is {scarcest[0]} at {scarcest[1]} "
+                            "a round, and a round consumes them all")
+        return capped
+
+    def _per_round_needs(self) -> dict:
+        """The pinned recipe's per-round materials, or {} when it is not known."""
+        from brain import mission_progress
+        recipe = (mission_progress.current() or {}).get("recipe") or {}
+        return {str(m): int(q) for m, q in (recipe.get("materials") or {}).items() if int(q) > 0}
 
     def _settle_gathers(self, met: bool, materials: Optional[dict] = None) -> None:
         """Finish every gather leg whose OWN materials are aboard.
@@ -916,7 +899,8 @@ class MissionRunner:
             # `run_mission` used, and the reason it re-evaluated after every leg. Where we
             # are is read from `state`, not remembered from the last leg's destination.
             here = self._here(state)
-            leg = min(runnable, key=lambda t: self._distance(here, t.location))
+            leg = (self._first_of_the_trip(here, runnable)
+                   or min(runnable, key=lambda t: self._distance(here, t.location)))
 
         # CHECK BEFORE ACTING, NOT AFTER (Guiding Principle #6). A leg whose precondition the
         # world does not meet is reported now, rather than dispatched and refused downstream
@@ -980,6 +964,22 @@ class MissionRunner:
     def _here(self, state) -> Optional[tuple]:
         port = getattr(state, "port", None)
         return self.coords.get(port) if port else None
+
+    def _first_of_the_trip(self, here, runnable):
+        """The gather to sail to next, by the whole trip that is left and not by the next hop.
+
+        Nearest first would undo the plan: from Palma it takes Málaga before Antalya, and then
+        has the whole Mediterranean to come back through to a village that is just past Málaga.
+        """
+        if self.days_fn is None or here is None or len(runnable) < 2 \
+                or any(t.kind != "gather" for t in runnable):
+            return None
+        from brain.gathering_solver import plan_gathering
+        from brain.sea_distance import village_position
+        trip = plan_gathering([t.id for t in runnable], {t.id: [t.location] for t in runnable},
+                              self.coords, here, end=village_position(self.village),
+                              days_fn=self.days_fn)
+        return next((t for t in runnable if trip.route and t.location == trip.route[0]), None)
 
     def _distance(self, here, location) -> float:
         there = self.coords.get(location)

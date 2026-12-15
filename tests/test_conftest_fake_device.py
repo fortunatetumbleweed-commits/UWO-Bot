@@ -6,12 +6,12 @@ fake emitted `mCurrentRotation=` instead — which parses to None, i.e. "rotatio
 unreadable". Every orientation-gated test would then exercise the failure path while
 appearing to pass for the wrong reason.
 """
-from actions.orientation import CANONICAL_ROTATION, get_display_rotation, is_autorotate_on
+from actions.orientation import LANDSCAPES, get_display_rotation, is_autorotate_on
 from capture.adb_capture import capture_screen
 
 
-def test_fake_dumpsys_parses_to_canonical_rotation():
-    assert get_display_rotation() == CANONICAL_ROTATION
+def test_fake_dumpsys_parses_to_a_landscape():
+    assert get_display_rotation() in LANDSCAPES
 
 
 def test_fake_reports_autorotate_locked():

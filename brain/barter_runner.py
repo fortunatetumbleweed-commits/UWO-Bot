@@ -28,7 +28,7 @@ from loguru import logger
 from brain.activities.sea import ClearOfTheVillage, ReadHold
 from brain.activities.village import ReadBarterPanel
 from brain.activities.world_map import RemoteCheck
-from brain.barter_quantity import MAX_DAILY_BARTER_ROUNDS
+from brain.barter_quantity import rounds_today
 from brain.dispatcher import BLOCKED, FINISHED, still_working
 
 # Task status. The mission's own vocabulary, not the screen's.
@@ -232,16 +232,14 @@ class BarterTaskRunner:
         return self.base.get("barters_total")
 
     @property
+    def amity_grade(self) -> Optional[str]:
+        return self.base.get("amity_grade")
+
+    @property
     def rounds_remaining(self) -> Optional[int]:
         """Rounds the day still allows, or None if the Base tab was unreadable."""
-        used, total = self.base.get("barters_used"), self.base.get("barters_total")
-        if used is None or total is None:
-            return None
-        # The day's CEILING, not the arrival total: every amity grade opens one more barter,
-        # and amity climbs while trading. Planning on the arrival number guarantees coming up
-        # short. See VillageCheck.rounds_remaining, which this mirrors deliberately.
-        ceiling = max(int(total), MAX_DAILY_BARTER_ROUNDS)
-        return max(0, ceiling - int(used))
+        return rounds_today(self.base.get("barters_used"), self.base.get("barters_total"),
+                            self.amity_grade)
 
 
 # Where the world map can be opened from, and where Back must never be pressed. The same

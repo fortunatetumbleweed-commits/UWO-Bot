@@ -26,9 +26,9 @@ save a few units of space. Dumping mid-session could be made to pay, but it is m
 complicated, so it is deliberately not attempted — the rule is the last round or nothing.
 
   * NOT the last round -> materials are protected exactly like the output good.
-  * The last round     -> ALL of them go, first, ahead of spare supply — every unit, even
-    when the overflow is smaller, because the space freed beyond it is what the fleet
-    resupplies into. See `plan_for_overflow`.
+  * The last round     -> they go first, ahead of spare supply, a whole stack at a time, and
+    ONLY UNTIL NOTHING IS PENDING (user, 2026-12-14: "all the cookies are already loaded,
+    there is no need to continue to check. It can simply receive"). See `nothing_waits`.
 
 `last_round_reason` names the three ways a round is known to be the last. Any one of them
 is enough, and each is read from this dialog plus the round count:
@@ -37,7 +37,7 @@ is enough, and each is read from this dialog plus the round count:
      so there is nothing left to hold back for;
   2. **a material is down to almost nothing** — below MIN_VIABLE_MATERIAL, so not even a
      minimum-size exchange can use it;
-  3. **the day's last round has been played** — seven, per _MAX_DAILY_ROUNDS.
+  3. **the day's last round has been played** — as many as the village allows, at most seven.
 
 READ THE CARGO TILES, NEVER THE PANEL BEHIND. At frame 15 the Trade Material panel still
 reads 182/170 Avocado and 201/170 Cassava, both GREEN, while the cargo holds 12 and 31 —
@@ -54,7 +54,7 @@ moves with the camera-cutout offset like everything else.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
 from loguru import logger
@@ -114,6 +114,19 @@ class DiscardState:
     cancel: object = None
 
 
+def nothing_waits(state: Optional[OverflowState]) -> bool:
+    """Is every unit of the output aboard? False when the card could not be read.
+
+    FREE SPACE IS THE WITNESS, NOT THE ZERO. The pending tile's `0` is never proposed as text
+    (live 2026-12-13 at Svear, frame 119: pending reads None with the card plainly showing 0),
+    so a missing number cannot mean "cleared" by itself. The hold's own readout can: the game
+    hands pending units over as fast as room appears, so a hold with room left has none
+    waiting. There it read 4,894/5,373."""
+    if state is None:
+        return False
+    return state.pending == 0 or bool(state.free_space)
+
+
 def is_overflow_dialog(elements) -> bool:
     return any(OVERFLOW_TITLE in _label(e).lower() for e in elements or [])
 
@@ -159,6 +172,18 @@ def _dialog_span(elements, headers) -> Optional[tuple]:
     return left, centre + (centre - left)
 
 
+def _reading_order(tiles) -> list:
+    """Top row first, left to right. A row is what OVERLAPS in y, not what shares a y1: the
+    parser puts tiles of one row a pixel or two apart (see `clear_overflow`)."""
+    rows: list = []
+    for e in sorted(tiles, key=lambda e: e.y1):
+        if rows and e.y1 < (rows[-1][0].y1 + rows[-1][0].y2) / 2.0:
+            rows[-1].append(e)
+        else:
+            rows.append([e])
+    return [e for row in rows for e in sorted(row, key=lambda e: e.x1)]
+
+
 def read_overflow(elements) -> Optional[OverflowState]:
     """Parse the overflow dialog. Sections are located by their HEADERS, and the tiles
     by which header they sit under — the dialog's absolute position is never assumed."""
@@ -199,7 +224,7 @@ def read_overflow(elements) -> Optional[OverflowState]:
         if pending_hdr is not None:
             tiles = [e for e in tiles if e.y1 > pending_hdr.y1 + 220]
         st.tiles = [CargoTile(qty=_int(_label(e)), element=e)
-                    for e in sorted(tiles, key=lambda e: (e.y1, e.x1))
+                    for e in _reading_order(tiles)
                     if _int(_label(e)) is not None]
 
     for e in elements:
@@ -429,20 +454,14 @@ def plan_for_overflow(state: OverflowState, found: list, *, output_good: str,
                       last_round: Optional[bool] = None, rounds_done: Optional[int] = None):
     """(dump_plan, shortfall) for this dialog, via the canonical jettison policy.
 
-    On the last round the materials are dumped WHOLE — every unit of every one, even when
-    the overflow is smaller than they are — and only the remainder is taken from spare
-    supply (user, 2026-09-04: "in these cases dump all the materials").
+    On the last round the materials are offered WHOLE — whole stacks, never amounts trimmed
+    to the overflow — and only the remainder is taken from spare supply. The Discard dialog
+    defaults to the full stack, so a whole-stack dump is one tap and never opens the keypad.
 
-    THE SURPLUS IS NOT WASTE, IT IS SUPPLY HEADROOM. An overflow means the hold is at 100%,
-    and a hold at 100% cannot take supply aboard. Villages cannot resupply at all
-    (VILLAGE_LEG_RESERVE_DAYS is 7.0 for exactly that reason — the fleet must already be
-    carrying the round trip), and the fleet arrives at the next port still full, so it cannot
-    top up there either. Dumping only what the overflow needs leaves the hold full and the
-    fleet sailing on whatever supply it happened to have. Dumping the lot converts dead
-    material into room the auto-resupply can actually fill.
-
-    It is also the cheaper action mechanically: the Discard dialog defaults to the full
-    stack, so a whole-stack dump is one tap and never opens the keypad.
+    THIS IS THE ORDER TO GO THROUGH, NOT A LIST TO FINISH. `clear_overflow` stops at the
+    first dump that leaves nothing pending (user, 2026-12-14), which replaced "dump all the
+    materials" of 2026-09-04. What a whole stack frees beyond the overflow is still room the
+    fleet can resupply into.
     """
     from brain.jettison_planner import DumpAction, plan_jettison
     if last_round is None:
@@ -465,8 +484,34 @@ def plan_for_overflow(state: OverflowState, found: list, *, output_good: str,
     return plan + rest, shortfall
 
 
+# An early dump costs a probe and a typed quantity, about half a minute. Below this many units
+# it is not worth it (user, 2026-09-10, of 70s spent to save six).
+_WORTH_AN_EARLY_DUMP = 20
+
+
+def _spare_tiles(state: OverflowState, spare) -> list:
+    """[(tile, units)] to dump while rounds remain: the fewest that cover what is pending.
+
+    THE QUANTITY FINDS THE TILE. `spare` is `[(units left, units no later round needs)]` read
+    off the panel before the exchange, and a tile shows exactly the units left, so only the
+    tiles to be dumped need tapping instead of the whole row. Two materials with the same
+    amount left cannot be told apart, so both get the smaller spare.
+    """
+    out, freed = [], 0
+    by_left: dict = {}
+    for left, extra in spare or []:
+        by_left[left] = min(extra, by_left.get(left, extra))
+    for left, extra in sorted(by_left.items(), key=lambda r: -r[1]):
+        for tile in state.tiles:
+            if tile.qty == left and extra > 0 and freed < (state.pending or 0):
+                out.append((tile, extra))
+                freed += extra
+    return out if freed >= _WORTH_AN_EARLY_DUMP else []
+
+
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
+                   spare=None,
                    capture_fn=None, tap_fn=None, omni_fn=None, ui_mod=None,
                    type_qty_fn=None, max_discards: int = 8) -> dict:
     """Clear an open overflow dialog: probe → plan → discard exactly → Receive.
@@ -495,16 +540,18 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         return {"ok": ok, "pending_before": 0, "discarded": [], "sacrificed": 0,
                 "reason": "nothing pending — received"}
 
-    # WHILE A ROUND REMAINS, NOTHING ABOARD IS WORTH DUMPING FOR THIS. Materials are
-    # protected until the last round, the output is never a candidate, and what that leaves
-    # is surplus supply — which the fleet needs at sea and which cannot cover an overflow
-    # anyway. So the probe has nothing to find, and the card's own answer is Receive.
+    # WHILE A ROUND REMAINS, ONLY WHAT NO ROUND CAN USE IS WORTH DUMPING (user, 2026-12-14).
+    # The rounds' own materials are protected, the output is never a candidate, and what that
+    # leaves is surplus supply — which the fleet needs at sea and which cannot cover an
+    # overflow anyway. With no spare material the card's own answer is Receive.
     #
     # Live 2026-09-10 at San Village, five times over: twelve probe taps and ~70s a round to
     # plan `[('Water', 3), ('Food', 3)]` against 47 pending — six units recoverable at best,
     # bought with supply. User: *"if it is not the last round, just receive. Just lose the 47
     # that overflowed. Only do probe at the last round."*
-    if last_round is False:
+    early = (_spare_tiles(state, spare)
+             if last_round is False and _needs_map(needs_per_round) else [])
+    if last_round is False and not early:
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
                     "and letting the rest go; a further round still needs the materials, and "
@@ -514,13 +561,18 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                 "reason": f"not the last round — {pending_before} given up rather than "
                           "spending supply or a round's materials"}
 
-    found = probe_tiles(capture_fn, tap_fn, state, omni_fn=omni_fn, ui=ui_mod)
+    found = probe_tiles(capture_fn, tap_fn,
+                        replace(state, tiles=[t for t, _n in early]) if early else state,
+                        omni_fn=omni_fn, ui=ui_mod)
     # Decided BEFORE anything is discarded, and logged WITH ITS REASON, because it is the
     # one judgement here that can cost a whole round's product if it is wrong either way.
-    if last_round:
+    if early:
+        last = False
+        why = ("rounds remain, and these are more than they can use: "
+               f"{[(t.qty, n) for t, n in early]} (aboard, spare)")
+    elif last_round:
         # THE CALLER READ THE PANEL; THIS CARD COVERS IT. An answer taken from the barter
         # panel beats one re-derived from the tiles in front of us — see `_is_last_round`.
-        # (`last_round is False` has already returned above, so this is the only way in.)
         last = True
         why = ("LAST ROUND — the village says no further round is available; dumping every "
                "material")
@@ -533,9 +585,17 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         why = (f"LAST ROUND — {why}; dumping every material"
                if last else "a further round is still funded — materials are protected")
     logger.info(f"[overflow] {why}")
-    plan, shortfall = plan_for_overflow(state, found, output_good=output_good,
-                                        reserves=reserves,
-                                        needs_per_round=needs_per_round, last_round=last)
+    if early:
+        # NAMED BEFORE IT IS DUMPED: a quantity can belong to water as easily as to Flour.
+        from brain.jettison_planner import DumpAction
+        units = {id(t): n for t, n in early}
+        plan = [DumpAction(f["name"], min(units[id(f["tile"])], f["qty"]), None)
+                for f in found if _norm(f["name"]) in _needs_map(needs_per_round)]
+        shortfall = max(0, pending_before - sum(d.qty for d in plan))
+    else:
+        plan, shortfall = plan_for_overflow(state, found, output_good=output_good,
+                                            reserves=reserves,
+                                            needs_per_round=needs_per_round, last_round=last)
     logger.info(f"[overflow] pending {pending_before} → plan "
                 f"{[(d.name, d.qty) for d in plan]} shortfall={shortfall}")
     by_name = {_norm(f["name"]): f["tile"] for f in found}
@@ -554,14 +614,19 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     # Taking the rightmost target first makes every remaining coordinate stay valid, with no
     # re-read: removals only ever move tiles that come after. A partial dump leaves its tile
     # in place and shifts nothing, and a dump that FAILS shifts nothing either, so the order
-    # holds in both cases. `(y1, x1)` descending so it also holds if the row ever wraps.
+    # holds in both cases.
+    #
+    # RANKED BY PLACE IN THE ROW, NOT BY RAW (y1, x1). Boxes in ONE row differ by a pixel in
+    # y, and sorting on that first shuffled them: live 2026-12-13 at Svear the row read
+    # y1 = 523, 522, 522, 523 and the dumps ran Ginger, FLOUR, Butter, Honey, so both taps
+    # after Flour landed on a neighbour.
     #
     # This is the same defect CLAUDE.md records for the sell grid — "selling re-flows the
     # grid, so the fix is sell-page → scroll → repeat, never read-all-then-tap".
+    place = {id(t): i for i, t in enumerate(state.tiles)}
+
     def _where(action):
-        tile = by_name.get(_norm(action.name))
-        el = getattr(tile, "element", None) if tile is not None else None
-        return (getattr(el, "y1", 0) or 0, getattr(el, "x1", 0) or 0)
+        return place.get(id(by_name.get(_norm(action.name))), -1)
 
     discarded = []
     for action in sorted(plan[:max_discards], key=_where, reverse=True):
@@ -598,9 +663,19 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
             continue
         ui_mod.tap_element(dc.ok, dwell="dialog", why=f"discard {action.qty} {action.name}")
         discarded.append((action.name, action.qty))
+        # LOOK BEFORE THE NEXT ONE. The plan was made for a full hold; once everything
+        # waiting is aboard, the rest of it would throw cargo away for nothing.
+        # NOT THROUGH A DISCARD DIALOG: one still closing covers half the readout, and frame 122
+        # read `5,372 free` off a hold with 479.
+        els = omni_fn(capture_fn())
+        if is_discard_dialog(els):
+            continue
+        state = read_overflow(els) or state
+        if nothing_waits(state):
+            logger.info("[overflow] everything is aboard — receiving, nothing more to dump")
+            break
 
-    state = read_overflow(omni_fn(capture_fn())) or state
-    remaining = state.pending or 0
+    remaining = 0 if nothing_waits(state) else (state.pending or 0)
     ok = _receive(state, ui_mod)
     return {"ok": ok, "pending_before": pending_before, "discarded": discarded,
             "sacrificed": remaining,

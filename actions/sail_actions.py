@@ -2926,6 +2926,19 @@ def destination_commit_control(frame=None, *, elements=None, tokens=None,
     return pos
 
 
+def _says_the_verb(text: str, phrase: str) -> bool:
+    """Is the "go to" / "move to" half really in `text`, and not only the noun?
+
+    Every row of the village list ends in "Village", which is most of the phrase. Live
+    2026-12-13 the list's last row, 'Chinook Village', passed for 'go to village', was pressed
+    as the commit button, and the trip to Svear stopped there.
+    """
+    text = text.lower()
+    verb = phrase.split()[0]
+    return (any(token_sim(w, verb) >= 0.5 for w in text.split())
+            or token_sim(text.replace(" ", ""), phrase.replace(" ", "")) >= 0.8)
+
+
 def _find_destination_button(
     tokens: list,
     *,
@@ -2955,7 +2968,7 @@ def _find_destination_button(
         if cy < min_y:
             continue
         for phrase in merged:
-            if fuzzy_contains(text, phrase):
+            if fuzzy_contains(text, phrase) and _says_the_verb(text, phrase):
                 logger.info(
                     f"  [{label}] merged {phrase!r} @ ({cx},{cy}) "
                     f"conf={conf:.2f}"
@@ -3524,6 +3537,7 @@ def _find_port_on_world_map(
     frame: Image.Image,
     destination: str,
     x_max: Optional[int] = None,
+    y_max: Optional[int] = None,
 ) -> Tuple[Optional[Tuple[int, int]], list]:
     """
     OCR world map for destination port label.
@@ -3535,6 +3549,7 @@ def _find_port_on_world_map(
 
     Searches all alias names for the destination (e.g. "Lisboa" for "Lisbon").
     x_max: if set, ignore matches with cx > x_max (excludes city-info panel text).
+    y_max: if set, ignore matches with cy > y_max (excludes map labels under the list).
     """
     import numpy as np
     from vision.ocr import _get_reader
@@ -3599,6 +3614,10 @@ def _find_port_on_world_map(
         cy = int((min(ys) + max(ys)) / 2) + 40
         if x_max is not None and cx > x_max:
             logger.debug(f"  Skipping {text!r} @ ({cx},{cy}) — beyond x_max={x_max} (likely panel text)")
+            continue
+        if y_max is not None and cy > y_max:
+            logger.info(f"  Skipping {text!r} @ ({cx},{cy}) — under the list (which ends at "
+                        f"{y_max}), so that is a label on the map")
             continue
         # `cx`/`cy` are already FRAME coordinates — the +40 undoes the crop off the top —
         # and the box is read from the frame, so they are compared in the same space.
@@ -4483,6 +4502,11 @@ _RAIL_FALLBACK_POINTS = ((69, 180), (70, 300))
 _VILLAGE_SEARCH_PREFIX = 3            # type a prefix — OCR of the full name is not needed
 # The village list occupies the left edge; the Village Info panel is on the right.
 _VILLAGE_LIST_MAX_X = 700
+# ...and it is ELEVEN ROWS TALL: 55px apart, the last one 605px under the search box. The map
+# goes on below it. Live 2026-12-14 at Porto the MAP's own 'Azores' label stood there, in the
+# list's column at y=885 under a last row at 749; it was tapped as a row four times and the
+# voyage was given up.
+_LIST_BELOW_SEARCH_BOX = 640
 # An occluded label must still carry this many characters before it can name a village — a
 # shorter fragment is not evidence, it is a coincidence waiting to mis-tap.
 _LABEL_MIN_FRAGMENT = 4
@@ -4568,11 +4592,35 @@ def search_box_holds(prefix: str, frame, elements=None) -> bool:
     is a guaranteed false positive, because the box always contains the query. Reading it to
     confirm the QUERY is the one question it can honestly answer.
     """
+    if elements is None:
+        from vision.omniparser import parse_fast_cached
+        elements = list(parse_fast_cached(frame))
+    from actions.world_map_nav import fold_name
+    want = fold_name((prefix or "").lower())
     el = search_box_element(frame, elements)
     if el is None:
-        return False
-    from actions.world_map_nav import fold_name
-    return fold_name((prefix or "").lower()) in fold_name((getattr(el, "label", "") or "").lower())
+        # THE PARSE OFTEN RETURNS ONLY THE WORD, not the field around it (live 2026-12-13:
+        # 'gdan', 76px wide, retyped four times as "never reached the box"). Here we know
+        # which word to expect, so the word alone, in the box's place, is the box.
+        return bool(want) and any(
+            want == fold_name((getattr(e, "label", "") or "").strip().lower())
+            for e in elements
+            if _SEARCH_BOX_X[0] < e.cx < _SEARCH_BOX_X[1]
+            and _SEARCH_BOX_Y[0] < e.cy < _SEARCH_BOX_Y[1])
+    return want in fold_name((getattr(el, "label", "") or "").lower())
+
+
+def filtered_list_is_empty(frame, elements=None) -> bool:
+    """Is there nothing in the list's first row? A filtered list fills from the top.
+    A frame the parse saw nothing in at all is unreadable, which is not "empty"."""
+    if elements is None:
+        from vision.omniparser import parse_fast_cached
+        elements = list(parse_fast_cached(frame))
+    return bool(elements) and not any(
+                   _SEARCH_BOX_X[0] < e.cx < _SEARCH_BOX_X[1]
+                   and _SEARCH_BOX_Y[1] < e.cy < _SEARCH_BOX_Y[1] + 60
+                   and (getattr(e, "element_type", "") or "") != "icon"
+                   for e in elements)
 
 
 def _village_list_open(frame, elements=None) -> bool:
@@ -4696,9 +4744,11 @@ def _explore_left_icons(frame, elements=None) -> list:
     if elements is None:
         from vision.omniparser import parse_fast_cached
         elements = list(parse_fast_cached(frame))
+    from vision.region_detectors.destination_rail import left_margin_shift
+    x_max = 200 + left_margin_shift(elements)      # the icons sit at 70, or 188 turned round
     icons = [e for e in elements
              if getattr(e, "element_type", "") == "icon"
-             and e.cx < 200 and 100 < e.cy < 700
+             and e.cx < x_max and 100 < e.cy < 700
              and e.x1 > _RAIL_NOT_CLIPPED_PX]
     if len(icons) < 2:
         return []                       # one icon at the edge is not a strip
@@ -4757,7 +4807,12 @@ def _map_label_matches(label: str, target: str) -> float:
     return ratio if ratio >= _LABEL_FUZZY_MIN else 0.0
 
 
-def _visible_row(elements, name: str, *, x_max: int = None):
+def list_bottom(frame) -> int:
+    """The y below which nothing is a row of the open list."""
+    return _map_search_box(frame)[1] + _LIST_BELOW_SEARCH_BOX
+
+
+def _visible_row(elements, name: str, *, x_max: int = None, y_max: int = None):
     """The on-screen element naming `name`, or None — the BEST match, not the first.
 
     Villages and ports are frequently ALREADY VISIBLE — in an open list, or as a label on the
@@ -4774,6 +4829,8 @@ def _visible_row(elements, name: str, *, x_max: int = None):
     best, best_score = None, 0.0
     for e in elements or []:
         if getattr(e, "cx", 0) > limit:
+            continue
+        if y_max is not None and getattr(e, "cy", 0) > y_max:
             continue
         score = _map_label_matches(getattr(e, "label", ""), name)
         if score > best_score:
@@ -5506,6 +5563,14 @@ def location_panel_is_for(frame, destination: str) -> Optional[bool]:
     return fold_name((destination or "").split()[0]) in fold_name(text.lower())
 
 
+# THE SHIP CANNOT MAKE THIS TRIP. "There is an area that requires 80 or above Ice Breaking within
+# the Sailing Route. Proceed to move to location?" It is raised only for a fleet without the parts,
+# so it is a refusal whatever its OK says (user, 2026-12-14: *"the ship right now can not go to
+# Narvik, as it needs special parts configured"*). That day it read as "no notice", something else
+# tapped OK, and the fleet set out for Narvik four times.
+_ROUTE_WARNING = "proceed to move to location"
+
+
 def _is_departure_notice(text: str) -> bool:
     """True when this frame's text is a 'Moving to X after Auto Supply. Continue?' notice.
 
@@ -5549,6 +5614,13 @@ def confirm_departure_notice(destination: str, *, attempts: int = 3) -> dict:
     for i in range(attempts):
         frame = capture_screen()
         text = " ".join((t or "") for t, _c, _x, _y in _ocr_frame(frame, min_conf=0.3))
+        if _ROUTE_WARNING in text.lower():
+            logger.error(f"[depart] the ship cannot sail to {destination!r}: its route needs parts "
+                         "this fleet does not have — cancelling")
+            from actions import ui
+            ui.tap_text(frame, "cancel", why=f"the ship cannot reach {destination}")
+            return {"seen": True, "confirmed": False, "cannot_sail": True,
+                    "reason": f"the ship lacks the parts to sail to {destination}"}
         if not _is_departure_notice(text):
             if i == 0:
                 logger.info("[depart] no auto-supply notice on screen — nothing to confirm")
@@ -5736,7 +5808,10 @@ def _destination_list_icon(frame) -> Optional[Tuple[int, int]]:
     parser = get_omniparser()
     if not parser.yolo_available():
         return None
-    left = [e for e in parser.parse_fast(frame) if e.cx < 200 and e.cy > 60]
+    from vision.region_detectors.destination_rail import left_margin_shift
+    elements = parser.parse_fast(frame)
+    x_max = 200 + left_margin_shift(elements)
+    left = [e for e in elements if e.cx < x_max and e.cy > 60]
     if not left:
         return None
     left.sort(key=lambda e: e.cy)

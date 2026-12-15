@@ -242,7 +242,7 @@ def _offline_device(request, monkeypatch):
         pass
 
     # Stub the ADB READ, not the orientation logic above it — tests/test_orientation_guard.py
-    # exercises `ensure_canonical_orientation` itself, so stubbing that function would test
+    # exercises `hold_landscape` itself, so stubbing that function would test
     # the stub instead of the guard.
     try:
         import actions.orientation as _ori
@@ -250,7 +250,7 @@ def _offline_device(request, monkeypatch):
         def _fake_adb_out(args):
             joined = " ".join(args)
             if "dumpsys" in joined:
-                return "  mDisplayRotation=ROTATION_270\n  mDisplayId=0\n"
+                return "  mDisplayId=0\n  mDisplayRotation=ROTATION_270\n"
             if "accelerometer_rotation" in joined:
                 return "0\n"
             return ""

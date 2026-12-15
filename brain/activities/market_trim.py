@@ -32,6 +32,7 @@ from loguru import logger
 # One re-tap is the answer to a dropped tap, which the game does about once in twenty times.
 # More than that is not a dropped tap, and repeating it will not find out what it is.
 _MAX_TILE_TAPS = 2
+_MAX_BULK_TAPS = 3
 
 
 def _over_stocked(goods, keep, giving_up=()) -> list:
@@ -74,7 +75,15 @@ def _why_nothing_to_stage(goods, keep) -> list:
     return said
 
 
-def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None) -> dict:
+def _wholly_in_the_cart(goods, keep) -> list:
+    """Materials we are keeping whose tile shows 0: every unit of them is in the sell cart."""
+    kept = {n.strip().lower() for n, q in (keep or {}).items() if int(q) > 0}
+    return [g.name for g in goods if str(getattr(g, "name", "")).strip().lower() in kept
+            and getattr(g, "owned_qty", None) == 0]
+
+
+def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None,
+                 bulk_on_fn=None) -> dict:
     """One move on the Sell grid: turn bulk off, stage the next good, commit, or finish."""
     from actions.sell_goods import _find_sell_commit, _sell_page
 
@@ -88,6 +97,16 @@ def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None) -> di
 
     if set_bulk_fn is None:
         from actions.market_actions import _ensure_bulk_mode as set_bulk_fn
+    if bulk_on_fn is None:
+        from actions.market_actions import _is_bulk_mode_on as bulk_on_fn
+
+    # WHOLE STACKS OF A MATERIAL IN THE CART ARE NOT A TRIM. Selling now would sell them all.
+    whole = _wholly_in_the_cart(goods, keep)
+    if whole:
+        logger.error(f"[trim] all the {', '.join(whole)} is in the sell cart — selling nothing")
+        state.trim_skipped += [f"{n}: the whole stack was in the cart" for n in whole]
+        state.trim_staged.clear()
+        state.trim_giving_up.update(n.strip().lower() for n in keep)
     todo = _over_stocked(goods, keep, state.trim_giving_up)
 
     if todo:
@@ -97,7 +116,15 @@ def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None) -> di
         # DECIDED AFTER `todo`, NEVER BEFORE. Toggling it for a trim that turns out to have
         # nothing to do is two taps and twenty seconds to change nothing (live 2026-08-22),
         # and the frame on screen already answers whether there is anything to do.
-        if not state.trim_bulk_off:
+        #
+        # LOOK AT THE BOX, NOT AT WHAT WE DID TO IT. Live 2026-12-14 at Benghazi the idle lock
+        # came up as the box was tapped, so the tap was lost while `trim_bulk_off` said off. The
+        # next two taps put all 1,287 Mutton and all 875 Almond in the sell cart.
+        if not state.trim_bulk_off or bulk_on_fn(frame):
+            if state.repeated("bulk off", _MAX_BULK_TAPS):
+                state.trim_skipped.append("Put In Bulk would not turn off")
+                state.trim_giving_up.update(n.strip().lower() for n in keep)
+                return {"do": "waited", "why": "Put In Bulk would not turn off: not trimming"}
             set_bulk_fn(False, frame)
             state.trim_bulk_off = True
             state.did("turned Put In Bulk off")
@@ -166,7 +193,8 @@ def on_goods_info(state, goal, *, frame, tap_fn, omni_fn) -> dict:
         return {"do": "unclaimed", "why": "a goods card we did not open"}
 
     keep = dict(getattr(goal, "keep_qty", {}) or {})
-    field = _find_qty_field(omni_fn(frame), dialog_bbox=detect_overlay(frame).bbox)
+    field = _find_qty_field(omni_fn(frame), dialog_bbox=detect_overlay(frame).bbox,
+                            grid_owned=state.trim_owned)
     if field is None:
         return {"do": "unclaimed", "why": f"no quantity field on {state.trim_good}'s card"}
 

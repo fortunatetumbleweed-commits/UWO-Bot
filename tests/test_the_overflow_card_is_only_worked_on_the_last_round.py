@@ -45,6 +45,7 @@ class _Card:
                       for q, x in ((195, 620), (195, 750), (883, 878),
                                    (762, 1007), (2917, 1136))]
         self.cargo_used, self.cargo_capacity = 4952, 4952
+        self.free_space = 0
 
 
 def _run(last_round, *, taps, probed):
@@ -123,6 +124,188 @@ class TheLastRoundComesFromThePanelNotTheCard(unittest.TestCase):
     def test_UNKNOWN_STAYS_UNKNOWN(self):
         """No reading is not a licence to guess — None lets the card decide as it used to."""
         self.assertIsNone(self._village(committed=3, funded=None)._is_last_round())
+
+
+def _svear(open_slots, have=(1020, 808, 404, 558), grade="Friendly"):
+    """Svear's panel on 2026-12-14, before round four of six unless `have` says otherwise."""
+    from actions.barter_reader import BarterMaterial, BarterPanelReading
+    act = VillageActivity(open_rounds_fn=lambda _f: open_slots)
+    act._tick_frame = object()
+    act._tick_reading = BarterPanelReading(
+        amity_grade=grade, selected_good="Holiday Cookie", output_quantity=654,
+        materials=[BarterMaterial(c, h, n) for c, h, n in
+                   zip(("Food", "Seasoning", "Seasoning", "Spices"), have, (191, 128, 64, 74))])
+    act._rounds_after = act._rounds_after_this()
+    act._spare = act._spare_after_this()
+    act._funded_rounds = 3
+    return act
+
+
+class TheDaysLastSlotIsTheLastRound(unittest.TestCase):
+    """Svear, 2026-12-14, round six of six: materials for three rounds and no round to use them.
+    It was called "not the last", and 197 Holiday Cookie were given up."""
+
+    def test_one_slot_open_at_friendly_is_the_last_round(self):
+        self.assertIs(_svear(1)._is_last_round(197), True)
+
+    def test_two_are_not(self):
+        self.assertIs(_svear(2)._is_last_round(197), False)
+
+    def test_the_eighth_round_of_a_season_pass_is_still_to_come(self):
+        act = _svear(2)
+        act._committed = 6
+        self.assertIs(act._is_last_round(197), False)
+
+    def test_below_friendly_the_round_itself_may_open_another(self):
+        self.assertIs(_svear(1, grade="Trusting")._is_last_round(197), False)
+
+    def test_an_unread_strip_leaves_it_to_the_materials(self):
+        self.assertIs(_svear(None)._is_last_round(197), False)
+        self.assertIs(_svear(0)._is_last_round(197), False)
+
+    def test_a_round_reads_the_strip_before_it_commits(self):
+        act = VillageActivity(open_rounds_fn=lambda _f: 1, commit_fn=lambda **_k: {"ok": False},
+                              read_panel_fn=lambda *a, **k: None)
+        act._tick_frame = object()
+        act._tick_reading = types.SimpleNamespace(amity_grade="Friendly", materials=[])
+        with mock.patch.object(act, "_panel", return_value=types.SimpleNamespace(
+                rounds_remaining=3, materials={})):
+            act._on_ready(types.SimpleNamespace(good="Holiday Cookie", village="Svear Village"))
+        self.assertIs(act._is_last_round(197), True)
+
+
+class WhatTheRemainingRoundsCannotUse(unittest.TestCase):
+    """*"It should calculate for the remaining barters, how much is needed, so it can dump
+    before reaching the last step"* (user, 2026-12-14)."""
+
+    def test_two_rounds_left_keep_two_rounds_of_each(self):
+        self.assertEqual(_svear(3)._spare,
+                         [(829, 447), (680, 424), (340, 212), (484, 336)])
+
+    def test_a_round_amity_may_open_is_kept_for(self):
+        self.assertEqual(_svear(3, grade="Trusting")._spare[0], (829, 829 - 3 * 191))
+
+    def test_the_scarcest_material_decides_what_the_others_are_for(self):
+        """Honey for one and a half rounds more: the others are kept for that, not for two."""
+        self.assertEqual(_svear(3, have=(1020, 128 + 192, 404, 558))._spare,
+                         [(829, 829 - 287), (192, 0), (340, 340 - 96), (484, 484 - 111)])
+
+    def test_exactly_enough_has_no_spare(self):
+        act = _svear(3, have=(573, 384, 192, 222))
+        self.assertEqual([n for _left, n in act._spare], [0, 0, 0, 0])
+
+    def test_an_unread_strip_says_nothing_is_spare(self):
+        self.assertEqual(_svear(None)._spare, [])
+
+
+class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
+
+    RECIPE = {"Flour": 191, "Honey": 128, "Butter": 64, "Ginger": 74}
+    SPARE = [(829, 447), (680, 424), (340, 212), (484, 336)]
+    ROW = [("Water", 275), ("Food", 274), ("Flour", 829), ("Honey", 680), ("Butter", 340),
+           ("Ginger", 484), ("Holiday Cookie", 2491)]
+
+    def _run(self, pending=125, spare=None, row=None, recipe=None):
+        from actions.overflow_dialog import CargoTile, OverflowState
+        row = row or self.ROW
+        tiles = [CargoTile(qty=q, element=_el(str(q), x=500 + 120 * i))
+                 for i, (_n, q) in enumerate(row)]
+        name_at = {id(t): n for t, (n, _q) in zip(tiles, row)}
+        card = OverflowState(pending=pending, cargo_used=5373, cargo_capacity=5373,
+                             tiles=tiles, receive=_el("Receive"))
+        probed, typed, open_tile = [], [], {}
+
+        def probe(_c, _t, state, **_k):
+            probed.extend(name_at[id(t)] for t in state.tiles)
+            return [{"name": name_at[id(t)], "qty": t.qty, "tile": t} for t in state.tiles]
+
+        def tap(el, **_k):
+            for t in tiles:
+                if t.element is el:
+                    open_tile["t"] = t
+            return True
+
+        def discard(_els):
+            t = open_tile.get("t")
+            return t and types.SimpleNamespace(name=name_at[id(t)], held=t.qty, selected=t.qty,
+                                               qty_field=_el("q"), ok=_el("Ok"), cancel=None)
+
+        def freed(_els):
+            if not typed:
+                return card
+            return OverflowState(pending=None, cargo_used=5373 - 1, cargo_capacity=5373,
+                                 tiles=tiles, receive=card.receive)
+
+        with mock.patch("actions.overflow_dialog.read_overflow", side_effect=freed), \
+             mock.patch("actions.overflow_dialog.probe_tiles", side_effect=probe), \
+             mock.patch("actions.overflow_dialog.read_discard", side_effect=discard), \
+             mock.patch("actions.overflow_dialog.is_discard_dialog", return_value=False):
+            res = clear_overflow(
+                output_good="Holiday Cookie", reserves={"water": 100, "food": 100},
+                needs_per_round=self.RECIPE if recipe is None else recipe, last_round=False,
+                spare=self.SPARE if spare is None else spare,
+                capture_fn=lambda: None, tap_fn=lambda *a: None, omni_fn=lambda _i: [],
+                ui_mod=types.SimpleNamespace(tap_element=tap),
+                type_qty_fn=lambda n, **_k: typed.append(n) or True)
+        return res, probed, typed
+
+    def test_round_four_dumps_the_spare_flour_and_keeps_two_rounds(self):
+        res, probed, typed = self._run()
+        self.assertEqual(probed, ["Flour"], "only the tile it means to dump is opened")
+        self.assertEqual(typed, [447])
+        self.assertEqual(res["discarded"], [("Flour", 447)])
+        self.assertEqual(res["sacrificed"], 0)
+
+    def test_no_spare_is_received_without_a_probe(self):
+        res, probed, _typed = self._run(spare=[(829, 0), (680, 0)])
+        self.assertEqual((probed, res["discarded"], res["sacrificed"]), ([], [], 125))
+
+    def test_a_handful_is_not_worth_the_probe(self):
+        self.assertEqual(self._run(spare=[(829, 6)])[1], [])
+
+    def test_water_with_the_same_quantity_is_not_dumped(self):
+        row = [("Water", 829)] + [r for r in self.ROW if r[0] not in ("Water", "Flour")]
+        self.assertEqual(self._run(row=row)[0]["discarded"], [])
+
+    def test_an_unknown_recipe_dumps_nothing(self):
+        self.assertEqual(self._run(recipe={})[1], [])
+
+
+class LeftoversThatStillMakeARoundAreKept(unittest.TestCase):
+    """Svear, 2026-12-13, round five: the panel funds one full round and leaves 140 Honey of
+    the 148 another would need, with one more slot open. 330 were pending. The bot dumped the
+    Flour and Ginger, and a sixth round of about 770 went with them."""
+
+    def _after_round_five(self, *, open_rounds, honey=288):
+        from actions.barter_reader import BarterMaterial, BarterPanelReading
+        from brain.barter_quantity import panel_barter_state
+        reading = BarterPanelReading(
+            amity_grade="Friendly", selected_good="Holiday Cookie", output_quantity=817,
+            materials=[BarterMaterial("Food", 774, 191), BarterMaterial("Seasoning", honey, 148),
+                       BarterMaterial("Seasoning", 300, 74), BarterMaterial("Spices", 300, 74)])
+        panel = panel_barter_state(reading.materials)
+        act = VillageActivity(open_rounds_fn=lambda _f: open_rounds)
+        act._tick_frame, act._tick_reading = object(), reading
+        act._funded_rounds = panel.rounds_remaining
+        act._rounds_after = act._rounds_after_this()
+        act._next_round_makes = act._reduced_round_after_this(panel)
+        return act
+
+    def test_they_are_kept_for_a_round_worth_more_than_what_waits(self):
+        act = self._after_round_five(open_rounds=2)
+        self.assertEqual(act._next_round_makes, 772)
+        self.assertIs(act._is_last_round(330), False)
+
+    def test_no_slot_left_means_they_are_leftovers(self):
+        self.assertIs(self._after_round_five(open_rounds=1)._is_last_round(330), True)
+
+    def test_an_UNREAD_strip_is_not_a_round(self):
+        self.assertIs(self._after_round_five(open_rounds=None)._is_last_round(330), True)
+
+    def test_a_round_smaller_than_what_waits_is_not_worth_the_cookies(self):
+        """20 Honey left is about 110 units, against 330 in hand."""
+        act = self._after_round_five(open_rounds=2, honey=168)
+        self.assertIs(act._is_last_round(330), True)
 
 
 if __name__ == "__main__":

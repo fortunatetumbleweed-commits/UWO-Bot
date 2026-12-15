@@ -23,7 +23,8 @@ binding constraint — **rounds are** — and rounds are the one input it treats
 ### The round budget belongs to the village, not the good
 
 The daily allowance is per village and shared by everything it trades (`barter_rounds_total`:
-7 at San, Hutu, Svear and Apache; 6 at Melanesian; 5 at Berber). Two barters at one village
+7 at San, Hutu, Svear and Apache; 6 at Melanesian; 5 at Berber; these move, and Svear was 6
+on 2026-12-14). Two barters at one village
 compete for one pool. That single fact drives the whole design — see the memory
 `a-villages-rounds-are-one-budget`.
 

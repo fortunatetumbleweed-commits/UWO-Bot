@@ -104,3 +104,19 @@ def test_the_panel_opener_refuses_without_tapping():
         result = _open_barter_panel()
     assert result == "unavailable"
     tap.assert_not_called()
+
+
+def test_an_orange_sky_behind_the_menu_is_not_a_ribbon():
+    """The menu is see-through. At Berber an orange sunset put Explore at 77% and Gifting at
+    65% 'red', both were dropped as ribbons, and the menu began at Loot. The ribbon is CRIMSON
+    (blue above green, at full brightness or dimmed); the sky is ORANGE (green far above blue)."""
+    from PIL import Image
+    from vision.omniparser import parse_fast_cached
+    from vision.region_detectors.left_menu import detect_left_menu
+    p = pathlib.Path("tests/stage_suite/frames/berber_slots_neutral.png")
+    if not p.exists():
+        pytest.skip("the Berber frame is not in this checkout")
+    f = Image.open(p)
+    m = detect_left_menu(list(parse_fast_cached(f)), f.width, f.height, frame=f)
+    assert m.labels() == ["Explore", "Gifting", "Loot", "Recruit Crew", "Barter"]
+    assert not any(i.get("is_locked") for i in m.items)

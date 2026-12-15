@@ -44,7 +44,8 @@ def _run(state, goods, keep, *, taps=None, bulk=None, commit=_FOUND):
         out = mt.on_sell_page(state, Goal(keep), frame=object(),
                               tap_fn=lambda x, y: taps.append((x, y)),
                               omni_fn=lambda _f: [],
-                              set_bulk_fn=lambda on, _f: bulk.append(on))
+                              set_bulk_fn=lambda on, _f: bulk.append(on),
+                              bulk_on_fn=lambda _f: False)
     return out, taps, bulk
 
 

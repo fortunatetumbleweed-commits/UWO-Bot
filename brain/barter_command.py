@@ -473,11 +473,11 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
 
     `cargo_capacity` / `cargo_used` override the live fleet read (useful when the main
     menu can't be read, or to plan against a hypothetical hold).  `cushion` overrides
-    `AMITY_CUSHION`, the hedge against the check going stale under the mission (6-hour
-    re-roll, or an amity tier crossing mid-barter); 0.0 plans on the snapshot exactly.
+    `cushion_for(grade)`, the hedge against the check going stale under the mission (6-hour
+    re-roll, or an amity tier crossing mid-barter; none at Friendly); 0.0 plans on the snapshot exactly.
     `dry_run` stops after the plan — it still performs the remote check, because the plan
     has no meaning without this window's live quantities."""
-    from brain.barter_quantity import (AMITY_CUSHION, free_space_for_barter,
+    from brain.barter_quantity import (cushion_for, free_space_for_barter,
                                        plan_barter_rounds)
 
     # ALREADY UNDER WAY? Then the gathering questions are settled and re-asking them is
@@ -608,6 +608,11 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
         # guide, the panel decides each round, and the +15% cushion is sized for exactly this.
         _complete_materials_from_kb(trade, cmd.good, cmd.village)
         rounds_remaining = check.rounds_remaining
+    # The grade the recipe was read at: pinned with it, so a resumed run plans the same amounts.
+    grade = (getattr(check, "amity_grade", None) if check is not None
+             else (prog.get("recipe") or {}).get("amity"))
+    if cushion is None:
+        cushion = cushion_for(grade)
     if rounds_remaining is None:
         return {"ok": False, "step": "check", "command": cmd,
                 "reason": "Daily Barter Progress unreadable — cannot size the mission"}
@@ -719,7 +724,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     plan = plan_barter_rounds(trade.obtain, trade.materials, rounds_remaining, free_space,
                               materials_on_hand=((cleared or {}).get("owned")
                                                  or _last_known_hold()),
-                              cushion=AMITY_CUSHION if cushion is None else cushion)
+                              cushion=cushion)
     logger.info(f"[barter_command] plan: {plan.rounds} round(s) "
                 f"(limited by {plan.limited_by}), buy {plan.total_needs} "
                 f"(+{plan.cushion:.0%} amity/refresh cushion), "
@@ -741,7 +746,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
         # frees space when the hold is entirely materials (which whole-good clearing keeps).
         ideal = plan_barter_rounds(trade.obtain, trade.materials, rounds_remaining,
                                    free_space_for_barter(capacity, 0),
-                                   cushion=AMITY_CUSHION if cushion is None else cushion)
+                                   cushion=cushion)
         trim_to = {m: q for m, q in (ideal.total_needs or {}).items() if q > 0}
         logger.info(f"[barter_command] no feasible rounds with {free_space} free — clearing "
                     f"surplus and trimming materials to {trim_to}, then re-planning")
@@ -764,7 +769,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
                                       free_space,
                                       materials_on_hand=(cleared.get("owned")
                                                          or _last_known_hold()),
-                                      cushion=AMITY_CUSHION if cushion is None else cushion)
+                                      cushion=cushion)
             logger.info(f"[barter_command] re-plan after clearing: {plan.rounds} round(s), "
                         f"buy {plan.total_needs}, expect ~{plan.output_qty} {cmd.good}")
         else:
@@ -783,7 +788,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     if prog is None:                      # first run of this task — pin the recipe now
         mission_progress.start(cmd.village, cmd.good, plan.rounds,
                   recipe={"good": cmd.good, "obtain": trade.obtain,
-                          "materials": dict(trade.materials)},
+                          "materials": dict(trade.materials), "amity": grade},
                   rounds_remaining=rounds_remaining)
     return {**summary, **_run_mission_for(
         cmd, trade, plan, from_port=from_port,
@@ -926,11 +931,13 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
     # what and the where. Two levels of task-running became one.
     from brain.mission_runner import DONE, MissionRunner
     from brain.run_goal import run_task
+    from brain.sea_distance import sailing_days
 
     runner = run_task(MissionRunner(subtasks=graph, coords=coords, good=cmd.good,
                                     village=cmd.village,
                                     keep=("Water", "Food", *sorted(trade.materials)),
-                                    min_supply_days=_village_leg_floor()),
+                                    min_supply_days=_village_leg_floor(),
+                                    days_fn=sailing_days),
                       max_ticks=_MISSION_MAX_TICKS)
     ok = runner.status == DONE
     return {"ok": ok, "step": "mission",

@@ -786,10 +786,9 @@ def _single_shot() -> None:
 
 if __name__ == "__main__":
     setup_logging()
-    # Lock auto-rotate off / assert canonical landscape before any tapping —
-    # hardcoded UI coords are orientation-specific (see actions/orientation.py).
-    from actions.orientation import ensure_canonical_orientation
-    ensure_canonical_orientation()
+    # Hold whichever landscape the phone is in (see actions/orientation.py).
+    from actions.orientation import hold_landscape
+    hold_landscape()
     if len(sys.argv) > 1:
         _single_shot()
     else:

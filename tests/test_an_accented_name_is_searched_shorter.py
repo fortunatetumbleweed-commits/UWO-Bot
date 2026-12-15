@@ -81,5 +81,37 @@ class AnEmptyFilterRetypesShorter(unittest.TestCase):
         self.assertEqual(_PREFIX_LEN, 4, "shortening starts from the normal prefix")
 
 
+def _el(label, x1, y1, x2, y2, kind="text"):
+    return types.SimpleNamespace(label=label, element_type=kind, x1=x1, y1=y1, x2=x2, y2=y2,
+                                 cx=(x1 + x2) // 2, cy=(y1 + y2) // 2)
+
+
+class AnEmptyFilterInTheOpenList(unittest.TestCase):
+    """Live 2026-12-13: `Gdan` against the game's `Gdańsk`, typed four times over.
+
+    The elements are that frame's: the parse gave the word in the box and no field."""
+
+    WORD = _el("gdan", 383, 127, 459, 167)
+    ROW = _el("Gdansk", 229, 169, 527, 225, "button")
+
+    def _run(self, elements):
+        act = WorldMapActivity(find_fn=lambda _w: None, port_list_open_fn=lambda: True)
+        act._tick_frame = object()
+        typed = []
+        act._type_prefix = typed.append
+        act._rail_signature = lambda: ("x",)
+        act._scroll_list = lambda: typed.append("SCROLLED")
+        act._keyboard_is_up = lambda: False
+        with mock.patch("vision.omniparser.parse_fast_cached", return_value=elements):
+            act._on_list(ChooseDestination(where="Gdansk", kind="port"))
+        return typed
+
+    def test_it_types_one_letter_less(self):
+        self.assertEqual(self._run([self.WORD]), ["Gda"])
+
+    def test_a_list_with_rows_is_left_filtered(self):
+        self.assertEqual(self._run([self.WORD, self.ROW]), ["SCROLLED"])
+
+
 if __name__ == "__main__":
     unittest.main()

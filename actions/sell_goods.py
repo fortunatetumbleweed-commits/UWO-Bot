@@ -406,7 +406,28 @@ def sell_goods(port: str, goal: str = "profit", keep: Optional[Sequence[str]] = 
 _QTY_PAIR_RE = re.compile(r"^\s*(\d[\d,.\']*)?\s*/\s*(\d[\d,.\']*)\s*$")
 
 
-def _find_qty_field(elements, dialog_bbox=None) -> Optional[tuple]:
+def _bare_qty_field(elements, dialog_bbox, grid_owned) -> Optional[tuple]:
+    """The quantity field when the parse lost its `1/`: live 2026-12-14 at the Azores and again
+    at Porto `1/596` came back as `596`, and the trim was given up with two goods staged.
+
+    Found by its place, over Min and Max, because the badge on the good's picture says 596 too.
+    Believed only when it equals the count on the grid: without its slash a number could as well
+    be the dialled-in amount, or both run together.
+    """
+    x0, y0, x1, y1 = dialog_bbox
+    limits = [e for e in elements or []
+              if (getattr(e, "label", "") or "").strip().lower() in ("min", "max")
+              and x0 <= e.cx <= x1 and y0 <= e.cy <= y1]
+    for e in elements or []:
+        digits = (getattr(e, "label", "") or "").strip().translate(_SEP)
+        if not digits.isdigit() or int(digits) != grid_owned:
+            continue
+        if any(0 < m.cy - e.cy < 110 and e.x1 < m.x2 and m.x1 < e.x2 for m in limits):
+            return e.cx, e.cy, int(digits)
+    return None
+
+
+def _find_qty_field(elements, dialog_bbox=None, grid_owned=None) -> Optional[tuple]:
     """The `n / owned` quantity field in the Trade Goods Info dialog, as
     `(cx, cy, owned)` — where `owned` IS the game telling us how many we hold.
     None when the dialog isn't up.
@@ -450,6 +471,8 @@ def _find_qty_field(elements, dialog_bbox=None) -> Optional[tuple]:
         total = int(m.group(2).translate(_SEP))
         if best is None:
             best = (cx, cy, total)
+    if best is None and grid_owned is not None:
+        best = _bare_qty_field(elements, dialog_bbox, int(grid_owned))
     if best is None:
         logger.warning("[sell] no quantity field inside the dialog "
                        f"{dialog_bbox} — not tapping anything outside it")

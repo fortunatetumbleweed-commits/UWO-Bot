@@ -54,17 +54,25 @@ def shelf_signature(goods: Mapping) -> tuple:
     return tuple(out)
 
 
-def credit_the_shelf_drop(state, before: tuple, after: Mapping) -> list:
+def credit_the_shelf_drop(state, before: tuple, after: Mapping, *,
+                          except_for: Optional[str] = None) -> list:
     """Tell the ledger what the shelf lost. Returns what was credited.
 
     THE SHELF SAYS WHAT WAS BOUGHT when the owned count cannot be read — one good in the
     round makes the drop that good's purchase, and it depends on none of the panels that
     fail. Live 2026-08-26: `'Pig' owned was unreadable; its tile reads 684` then `reads 0`.
+
+    `except_for` is the good the confirm card already credited. ONE PURCHASE, ONE CREDIT: the
+    card and the shelf are two readings of the same units, not two purchases. Live 2026-12-13
+    at Groningen the card credited 667 Honey, then the shelf 454 more, and the visit ended
+    believing 1,334 of 1,192 with 880 aboard.
     """
     credited = []
     now = shelf_signature(after)
     was = dict(before or ())
     for name, qty_now in now:
+        if except_for and name.strip().lower() == except_for.strip().lower():
+            continue
         qty_before = was.get(name)
         if qty_before is None or qty_before < 0 or qty_now < 0:
             continue                              # unread either side — no claim to make
@@ -224,6 +232,29 @@ def _stocked_but_unmoved(state, orders: Mapping, goods: Mapping, *,
     return None
 
 
+def _no_room_for(frame, goods: Mapping, buyable: Sequence) -> bool:
+    """A stocked tile that will not load, over a hold with less free space than the shelf.
+
+    AN EMPTY CART AFTER STAGING HAS TWO CAUSES: the tap does not land, or the hold takes no
+    more. The counter beside the cart tells them apart.
+
+    NOT `used == capacity`. Part of the hold is kept for supplies, so a full one stops short:
+    live 2026-12-14 at Porto it read 5,309/5,373 with 347 Flour on the shelf, loaded nothing
+    twice, and the mission ended on "the tile is not taking taps".
+    """
+    try:
+        from actions.buy_materials import _read_cargo_used_cap
+        counter = _read_cargo_used_cap(frame)
+    except Exception as exc:                      # noqa: BLE001 — a missing reading, no more
+        logger.debug(f"[market] cargo counter unreadable: {exc}")
+        return False
+    if counter is None:
+        return False                              # unread — no claim to make
+    free = counter[1] - counter[0]
+    shelf = dict(shelf_signature(goods))
+    return any(free < shelf.get(str(m).lower(), -1) for m in buyable)
+
+
 def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, set_bulk_fn=None) -> dict:
     """One action on the purchase grid.
 
@@ -284,21 +315,21 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     # anything else, or the goal test runs on a ledger that has not heard about the last buy.
     if state.awaiting_credit:
         before, cargo_before = state.awaiting_credit
-        credited = credit_the_shelf_drop(state, before, goods)
-        if not credited:
+        by_card, state.credited_by_card = state.credited_by_card, None
+        credited = credit_the_shelf_drop(state, before, goods, except_for=by_card)
+        if not credited and not by_card:
             credited = _credit_the_cargo_rise(state, orders, goods, frame, cargo_before)
         # THE CONFIRM CARD ALREADY ANSWERED. `_on_result` credits what the card named the
         # moment the purchase is proved, so by the time we are back on the grid the ledger is
-        # current and neither reading above is needed.
+        # current for that good, and the shelf above was asked only about the others.
         #
         # This is the case the two of them cannot cover between them, and it is the NORMAL one
         # when gathering: buying out a shelf destroys the AFTER reading the shelf credit needs,
         # and the cargo total is an aggregate that names no good — so a port stocking both Iron
         # and Matchlock could never attribute a rise to either. The card names one good and its
         # units, and does not care what the tile behind it reads.
-        if not credited and state.credited_by_card:
+        if not credited and by_card:
             credited = _BY_THE_CARD
-        state.credited_by_card = False
         stuck = None if credited else _stocked_but_unmoved(state, orders, goods,
                                                            before=before)
         state.awaiting_credit = None
@@ -376,6 +407,10 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
             # THE CART IS EMPTY AND THE SHELF HAS NOT MOVED: the tap never landed. Unlike a
             # missing commit button, a zero cost is unambiguous, so staging again is safe.
             if state.repeated("stage", _MAX_STAGE_ATTEMPTS):
+                if _no_room_for(frame, goods, buyable):
+                    return {"do": "finished", "cargo_full": True,
+                            "why": f"{buyable} in stock and the cart stays empty — "
+                                   "the hold has no room"}
                 return {"do": "blocked",
                         "why": (f"staged {buyable} {_MAX_STAGE_ATTEMPTS + 1}x and the cart "
                                 "stayed empty — the tile is not taking taps")}

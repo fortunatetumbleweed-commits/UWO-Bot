@@ -137,8 +137,9 @@ class TheFilteredRowIsTappedNotRetyped(unittest.TestCase):
         import inspect
         from brain.activities.world_map import WorldMapActivity
         src = inspect.getsource(WorldMapActivity._on_list)
-        self.assertIn("search_box_holds(_keyable_query(goal.where)", src,
+        self.assertIn("search_box_holds(self._query_for(goal)", src,
                       "the box is asked about what we sent, not about a slice of the name")
+        self.assertIn("prefix = self._query_for(goal)", src, "and the same query is typed")
 
     def test_the_two_disagree_when_the_accent_falls_inside_the_slice(self):
         """Which is why it was invisible until a port like Gijón came up.

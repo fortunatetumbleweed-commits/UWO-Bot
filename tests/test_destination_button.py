@@ -234,3 +234,13 @@ class SanVillageRenderRace(unittest.TestCase):
     def test_tolerance_does_not_match_an_unrelated_pair(self):
         toks = [_tok("Move to", 0.9, 1108, 1011), _tok("Harbor", 0.9, 1239, 1011)]
         self.assertIsNone(_find_destination_button(toks))
+
+
+def test_a_village_in_the_list_is_not_the_commit_button():
+    """Live 2026-12-13: the list's last row was pressed as "Go to Village", and the trip to
+    Svear never started. The label above the real button names a village too."""
+    from actions.sail_actions import _find_destination_button
+    for name in ("Chinook Village", "Svear Village", "Mohegan Village"):
+        assert _find_destination_button([(name, 1.0, 355, 856)]) is None
+    button = [("Chinook Village", 1.0, 1116, 929), ("Move to Village", 1.0, 1265, 1012)]
+    assert _find_destination_button(button) == (1265, 1012)

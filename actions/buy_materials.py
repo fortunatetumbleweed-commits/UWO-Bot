@@ -735,7 +735,7 @@ def _menu_item(frame, label: str):
     from vision.region_detectors.left_menu import detect_left_menu
     try:
         w, h = frame.size
-        menu = detect_left_menu(list(parse_fast_cached(frame)), w, h)
+        menu = detect_left_menu(list(parse_fast_cached(frame)), w, h, frame=frame)
     except Exception as exc:                       # noqa: BLE001 — a miss is a refusal
         logger.debug(f"[market] left-menu read failed: {exc}")
         return None

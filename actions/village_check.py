@@ -506,7 +506,8 @@ def parse_base_tab(elements, frame_w: int = 2400) -> dict:
                 out["amity_points"] = (a, b)
             elif b <= 20:                                # Daily Barter Progress (e.g. 0/7)
                 out["barters_used"], out["barters_total"] = a, b
-        elif lab in ("Neutral", "Friendly", "Trusting", "Devoted", "Hostile", "Wary"):
+        elif lab in ("Neutral", "Favorable", "Friendly", "Trusting", "Devoted",
+                     "Cautious", "Hostile", "Wary"):
             out["amity_grade"] = lab
     return out
 
@@ -545,9 +546,8 @@ def screen_signature(trades: list) -> tuple:
 # KB write-back of the invariants.  Never taps 'Move to Village' — this is a REMOTE
 # read; the mission sails to the village later, after gathering.
 
-# The day's barter allowance — a GAME RULE, so it is owned by the task layer and re-exported
-# here for the callers that already import it from this module.
-from brain.barter_quantity import MAX_DAILY_BARTER_ROUNDS
+# How many rounds a day allows is a GAME RULE, so it is owned by the task layer.
+from brain.barter_quantity import rounds_today
 
 # A row's name can sit ~100px above its own badge (the badge is in the thumbnail's
 # bottom-right corner), so the band around the badge column has to be at least that generous.
@@ -784,28 +784,10 @@ class VillageCheck:
 
     @property
     def rounds_remaining(self) -> Optional[int]:
-        """Daily barter rounds still available — planned against the DAY'S CEILING.
-
-        7 IS THE BEST HOPE, NOT A PROMISE. **Every amity grade opens ONE MORE barter**, and
-        reaching Friendly is where the allowance reaches 7 (user, 2026-08-24). Amity grows as
-        you barter — San Village climbed Neutral → Favorable → Trusting inside one session —
-        so the Base tab's total is a snapshot at the grade you ARRIVE with, and it rises with
-        each level gained while trading. Hutu showed 0/4 and San 0/5 on the same day.
-
-        Prepare for the best and accept less (user, 2026-08-24): if amity does not reach
-        Friendly before the available barters are spent, 7 rounds will not happen, and that
-        is a normal outcome — not a failure. What planning on the ARRIVAL total does
-        guarantee is coming up short: the gather is sized for fewer rounds than the day may
-        open, and the fleet sails away leaving earned rounds unused.
-
-        The real limits assert themselves at the panel every round — the day's rounds spent,
-        or the materials run out. Over-planning costs hold space; under-planning wastes a
-        voyage.
-        """
-        if self.barters_used is None or self.barters_total is None:
-            return None
-        ceiling = max(int(self.barters_total), MAX_DAILY_BARTER_ROUNDS)
-        return max(0, ceiling - int(self.barters_used))
+        """Daily barter rounds still available: the village's own total, plus what amity may
+        still open while trading. Below Friendly that is the best hope and not a promise
+        (user, 2026-08-24); at Friendly it is exact. See `barter_quantity.rounds_today`."""
+        return rounds_today(self.barters_used, self.barters_total, self.amity_grade)
 
     def trade_for(self, good: str) -> Optional[VillageTrade]:
         """The village's trade row for `good` (case/spacing-insensitive)."""
@@ -1089,12 +1071,14 @@ def _kb_sources() -> dict:
     return known
 
 
-def _target_complete(trades, good: str, village: Optional[str]) -> bool:
+def _target_complete(trades, good: str, village: Optional[str],
+                     list_ended: bool = False) -> bool:
     """True when `good`'s material list has been read in full, so scrolling can stop.
 
     Complete means either every material the KB knows for this village now has a
-    quantity, or — for a good the KB has never seen — the good's row has been followed by
-    ANOTHER good's row, which closes its list."""
+    quantity, or — for a good the KB has never seen — its list has been CLOSED: by another
+    good's row after it, or by the end of the whole list (`list_ended`). Without the second a
+    new good in the last row could never be read (Holiday Cookie at Svear, 2026-12-13)."""
     from memory.barter_kb import load_recipe
     target = None
     seen_after = False
@@ -1107,7 +1091,7 @@ def _target_complete(trades, good: str, village: Optional[str]) -> bool:
         return False
     known = load_recipe(good)
     if known is None:
-        return seen_after
+        return seen_after or list_ended
 
     # THE PER-VILLAGE LIST CANNOT CERTIFY ITSELF.
     #
@@ -1137,7 +1121,7 @@ def _target_complete(trades, good: str, village: Optional[str]) -> bool:
             _log.info(f"[village_check] {good!r} not complete yet — still missing "
                       f"{sorted(missing)}; scrolling on")
         return not missing
-    return seen_after
+    return seen_after or list_ended
 
 
 def _reconcile_with_known(trades, good: Optional[str], village: Optional[str]) -> None:

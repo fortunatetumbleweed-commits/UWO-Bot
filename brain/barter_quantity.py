@@ -27,6 +27,38 @@ from typing import Mapping, Optional, Sequence, Tuple
 MAX_DAILY_BARTER_ROUNDS = 7
 
 
+def slots_amity_can_open(grade: Optional[str]) -> int:
+    """Daily rounds a village may still unlock during the visit, by amity.
+
+    AT FRIENDLY THERE IS NOTHING LEFT TO UNLOCK (user, 2026-12-14): the locked slots stay
+    locked. Reaching Trusting and reaching Friendly open one each; reaching Favorable opens
+    none. Read off the strips at Svear on 2026-12-13 and Berber on 2026-12-14: 4 slots at
+    Neutral, 4 at Favorable, 5 at Trusting, 6 at Friendly. An unread grade is hoped for like
+    Neutral.
+    """
+    return {"friendly": 0, "trusting": 1}.get((grade or "").strip().lower(), 2)
+
+
+def rounds_today(used: Optional[int], total: Optional[int],
+                 grade: Optional[str]) -> Optional[int]:
+    """Rounds the day still allows at this village, None when the Base tab was not read.
+
+    THE LIMIT IS THE VILLAGE'S, NOT SEVEN. This was `max(total, 7)`, so Svear, 0/6 at Friendly
+    on 2026-12-14, was gathered for seven rounds and carried a round nobody could play.
+
+    The total shown ALREADY HOLDS what is not amity: one round for the nation's barter policy
+    when it is set (it was not at Svear, which is why 6) and one for the season pass, 8 with
+    both (user, 2026-12-14). So only the amity still to come is added.
+    """
+    if used is None or total is None:
+        return None
+    total = int(total)
+    hoped = total + slots_amity_can_open(grade)
+    if not grade:                              # a guess at the grade must not promise a pass
+        hoped = max(total, min(hoped, MAX_DAILY_BARTER_ROUNDS))
+    return max(0, hoped - int(used))
+
+
 @dataclass
 class BarterPlan:
     rounds: int
@@ -123,6 +155,15 @@ SUPPLY_RESERVE_DAYS: float = 7.0        # villages cannot resupply — reserve a
 # per-tier output steps are ~5-10% (Camas 709 Neutral → 744 Favorable → 813 Friendly), so
 # 15% absorbs a single tier change with room to spare.
 AMITY_CUSHION: float = 0.15
+
+
+def cushion_for(grade: Optional[str]) -> float:
+    """The extra to gather for a village at this grade: none at Friendly.
+
+    There is no tier left to cross, and the extra is carried for nothing: 411 units at Svear,
+    nearly a round's worth (user, 2026-12-14: *"Yes, drop the extra"*). What it still covered is
+    the 6-hour re-roll, so a recipe that got dearer on the way can now cost a round."""
+    return 0.0 if (grade or "").strip().lower() == "friendly" else AMITY_CUSHION
 
 
 @dataclass

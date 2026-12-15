@@ -20,10 +20,9 @@ dry_run   = "--dry-run" in sys.argv
 trace     = "--trace" in sys.argv     # record every tap + pre-tap frame to a session
 
 if not dry_run:
-    # Lock auto-rotate off / assert canonical landscape before any tapping —
-    # hardcoded UI coords are orientation-specific (see actions/orientation.py).
-    from actions.orientation import ensure_canonical_orientation
-    ensure_canonical_orientation()
+    # Hold whichever landscape the phone is in (see actions/orientation.py).
+    from actions.orientation import hold_landscape
+    hold_landscape()
 
 from actions.task_runner import run_task
 

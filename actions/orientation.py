@@ -1,17 +1,15 @@
 # actions/orientation.py
 # Orientation guard.
 #
-# The game is landscape-locked but follows the sensor, so with Android
-# auto-rotate ON it sits in ROTATION_90 or ROTATION_270 depending on how the
-# phone is physically held.  The game bakes a different notch/safe-area X-offset
-# per screen at the instant of each world-switch (sea/port/building/menu
-# transition), from the orientation active then — so ALL hardcoded UI
-# coordinates are calibrated for exactly one orientation (CANONICAL_ROTATION).
-# A world-switch in the wrong orientation silently mis-taps every absolute coord
-# (this was the trading-flow breakage).  See uwo_bot AUDIT.md (trading_revisit).
+# The game is landscape-locked but follows the sensor, so it sits in ROTATION_90 or
+# ROTATION_270 depending on how the phone is held. THE BOT RUNS IN EITHER (user, 2026-12-13):
+# the components and the layout are the same, only the camera margin (~118px) changes sides,
+# and controls are found on the frame instead of remembered
+# (tests/test_no_fixed_tap_points.py).
 #
-# This guard locks auto-rotate off (so a physically-fixed phone can't drift) and
-# asserts the display is at CANONICAL_ROTATION before the bot taps anything.
+# What it cannot have is a flip IN THE MIDDLE of a run: each screen takes its margin when it
+# is opened, so screens opened before and after a flip disagree. This guard therefore turns
+# auto-rotate off in whichever landscape the phone is in.
 
 from __future__ import annotations
 
@@ -21,15 +19,17 @@ import subprocess
 import time
 from typing import Optional
 
-from config.settings import ADB_DEVICE_ID, ADB_TIMEOUT, CANONICAL_ROTATION
+from config.settings import ADB_DEVICE_ID, ADB_TIMEOUT
 
 logger = logging.getLogger(__name__)
+
+LANDSCAPES = (90, 270)
 
 _ROTATION_RE = re.compile(r"mDisplayRotation=ROTATION_(\d+)")
 
 
 class OrientationError(RuntimeError):
-    """Raised when the display isn't at the canonical calibration rotation."""
+    """Raised when the display is not in landscape."""
 
 
 def _adb_out(args: list[str]) -> str:
@@ -82,47 +82,31 @@ def lock_autorotate() -> None:
               "accelerometer_rotation", "0"])
 
 
-def ensure_canonical_orientation(raise_on_mismatch: bool = True) -> bool:
-    """Lock auto-rotate off and assert the display is at CANONICAL_ROTATION.
+def hold_landscape(raise_on_mismatch: bool = True) -> bool:
+    """Keep the display in the landscape it is in, so the game cannot flip mid-run.
 
-    Locks auto-rotate first (idempotent) so a physically-fixed phone cannot
-    drift mid-session, then checks the rotation.  On mismatch the phone must be
-    PHYSICALLY rotated to the canonical landscape — adb cannot force a specific
-    landscape for a sensor-locked app — so we escalate rather than tap into the
-    wrong notch offset: raise OrientationError (default) or log and return False.
-
-    Returns True when the display is at CANONICAL_ROTATION.
+    Either landscape will do. Portrait or an unreadable rotation will not: the game is not on
+    screen, so raise OrientationError (default) or log and return False.
     """
-    # LOCK ONLY ONCE CANONICAL. Locking first is what made this guard unfixable: a run that
-    # started while the display sat at ROTATION_90 disabled the sensor, freezing it there,
-    # and then asked for a PHYSICAL rotation that could no longer take effect — the game
-    # follows the sensor, and with auto-rotate off there is no sensor reading to follow at
-    # the next world switch. Live 2026-08-25: `user_rotation=3` plus a full
-    # overworld->world-map->overworld round trip left it at 90; enabling the sensor moved it
-    # to 270 immediately, the phone having been in the right position the whole time.
     rot = get_display_rotation()
-    if rot != CANONICAL_ROTATION and not is_autorotate_on():
+    if rot not in LANDSCAPES and not is_autorotate_on():
+        # LOCK ONLY ONCE IN LANDSCAPE. The game follows the sensor, and with auto-rotate off
+        # there is nothing for it to follow (live 2026-08-25).
         logger.warning(f"[orientation] display is ROTATION_{rot} with auto-rotate OFF — "
-                       "handing rotation back to the sensor so the phone's real position "
-                       "can take effect")
+                       "handing rotation back to the sensor")
         unlock_autorotate()
         time.sleep(1.5)
         rot = get_display_rotation()
 
-    if rot == CANONICAL_ROTATION:
-        # Now it is safe to freeze: locking here pins the CORRECT orientation.
+    if rot in LANDSCAPES:
         if is_autorotate_on():
-            logger.info("[orientation] at the canonical rotation — locking auto-rotate off "
+            logger.info(f"[orientation] landscape, ROTATION_{rot} — locking auto-rotate off "
                         "so the game cannot flip mid-session")
             lock_autorotate()
         return True
 
-    msg = (f"[orientation] display is ROTATION_{rot}, expected "
-           f"ROTATION_{CANONICAL_ROTATION}.  All hardcoded UI coords are "
-           f"calibrated for ROTATION_{CANONICAL_ROTATION}; tapping now would "
-           f"mis-hit by the per-screen notch offset.  Auto-rotate has been left "
-           f"ON so the sensor can follow: physically rotate the phone to the "
-           f"canonical landscape, then rerun.")
+    msg = (f"[orientation] display is ROTATION_{rot}, not a landscape — the game is not on "
+           "screen. Bring it to the front, then rerun.")
     if raise_on_mismatch:
         raise OrientationError(msg)
     logger.error(msg)

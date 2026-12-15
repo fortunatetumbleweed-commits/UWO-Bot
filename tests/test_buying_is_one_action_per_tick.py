@@ -91,6 +91,36 @@ class ASwallowedStageIsRetriedBecauseZeroIsUnambiguous(unittest.TestCase):
         self.assertIn("not taking taps", out["why"])
 
 
+class TheCardAndTheShelfAreOnePurchase(unittest.TestCase):
+    """Live 2026-12-13 at Groningen: 213 Honey aboard, 667 bought, 1,192 wanted. The card
+    credited 667 and the shelf then credited the same purchase again as 454, so the visit
+    ended "goal met" at a believed 1,334 with 880 aboard and 213 still on the shelf."""
+
+    def _after_the_card(self, rows, *, cargo_before=None, cargo_now=None):
+        s = _state()
+        s.ledger.seed({"honey": 213})
+        s.ledger.bought("Honey", 667)
+        s.credited_by_card = "Honey"
+        s.awaiting_credit = ((("honey", 667),), cargo_before)
+        with mock.patch("brain.activities.market_buy._safe_total", return_value=cargo_now):
+            out, taps = _run(s, _Goal({"Honey": 1192}), rows)
+        return s, out
+
+    def test_it_goes_on_buying_at_880_of_1192(self):
+        s, out = self._after_the_card([_tile("Honey", 213)])
+        self.assertEqual(s.ledger.believed("Honey"), 880)
+        self.assertEqual(out["do"], "staged")
+
+    def test_the_cargo_rise_does_not_credit_it_again_either(self):
+        s, _out = self._after_the_card([_tile("Honey", None)],
+                                       cargo_before=3000, cargo_now=3667)
+        self.assertEqual(s.ledger.believed("Honey"), 880)
+
+    def test_the_card_answers_for_ONE_purchase(self):
+        s, _out = self._after_the_card([_tile("Honey", 213)])
+        self.assertIsNone(s.credited_by_card)
+
+
 class TheShelfSaysWhatWasBought(unittest.TestCase):
     """The result card reports MONEY. Units come from the shelf's drop."""
 

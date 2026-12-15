@@ -1,10 +1,9 @@
 # tests/test_orientation_guard.py
-# Orientation guard — parsing + ensure_canonical_orientation logic, adb mocked.
+# Orientation guard — parsing + hold_landscape logic, adb mocked.
 
 import pytest
 
 from actions import orientation as orient
-from config.settings import CANONICAL_ROTATION
 
 _DUMPSYS = (
     'foo mBaseDisplayInfo=... real 2400 x 1080 ... \n'
@@ -22,7 +21,7 @@ def _fake_adb(rotation, autorotate="0"):
         if args[:4] == ["shell", "settings", "get", "system"]:
             return autorotate + "\n"
         if args[:3] == ["shell", "settings", "put"]:
-            writes.append(args)
+            writes.append(args[-1])
             return ""
         return ""
 
@@ -42,30 +41,24 @@ def test_the_phones_own_display_is_read_when_scrcpy_is_listed_first():
     assert orient._parse_rotation(out) == 90
 
 
-def test_ensure_ok_when_canonical(monkeypatch):
-    monkeypatch.setattr(orient, "_adb_out",
-                        _fake_adb(CANONICAL_ROTATION, autorotate="0"))
-    assert orient.ensure_canonical_orientation() is True
-
-
-def test_ensure_locks_autorotate_when_on(monkeypatch):
-    stub = _fake_adb(CANONICAL_ROTATION, autorotate="1")
+@pytest.mark.parametrize("rotation", [90, 270])
+def test_either_landscape_will_do(monkeypatch, rotation):
+    stub = _fake_adb(rotation, autorotate="0")
     monkeypatch.setattr(orient, "_adb_out", stub)
-    assert orient.ensure_canonical_orientation() is True
-    # auto-rotate was ON → guard must have written accelerometer_rotation 0
-    assert any(w[:3] == ["shell", "settings", "put"]
-               and w[-2:] == ["accelerometer_rotation", "0"]
-               for w in stub.writes)
+    assert orient.hold_landscape() is True
+    assert stub.writes == []                  # already held — nothing to change
 
 
-def test_ensure_returns_false_on_mismatch(monkeypatch):
-    wrong = 90 if CANONICAL_ROTATION != 90 else 270
-    monkeypatch.setattr(orient, "_adb_out", _fake_adb(wrong, autorotate="0"))
-    assert orient.ensure_canonical_orientation(raise_on_mismatch=False) is False
+@pytest.mark.parametrize("rotation", [90, 270])
+def test_it_is_locked_so_it_cannot_flip_mid_run(monkeypatch, rotation):
+    stub = _fake_adb(rotation, autorotate="1")
+    monkeypatch.setattr(orient, "_adb_out", stub)
+    assert orient.hold_landscape() is True
+    assert stub.writes == ["0"]
 
 
-def test_ensure_raises_on_mismatch(monkeypatch):
-    wrong = 90 if CANONICAL_ROTATION != 90 else 270
-    monkeypatch.setattr(orient, "_adb_out", _fake_adb(wrong, autorotate="0"))
+def test_portrait_is_refused(monkeypatch):
+    monkeypatch.setattr(orient, "_adb_out", _fake_adb(0, autorotate="1"))
+    assert orient.hold_landscape(raise_on_mismatch=False) is False
     with pytest.raises(orient.OrientationError):
-        orient.ensure_canonical_orientation()
+        orient.hold_landscape()

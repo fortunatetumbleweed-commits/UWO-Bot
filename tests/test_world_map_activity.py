@@ -504,7 +504,7 @@ def test_a_port_row_is_looked_for_in_the_RAIL_not_the_panel():
     act._tick_frame = object()
     seen = {}
 
-    def _find(frame, where, x_max=None):
+    def _find(frame, where, x_max=None, y_max=None):
         seen["x_max"] = x_max
         return ((1974, 987), []) if x_max is None else (None, [])
 

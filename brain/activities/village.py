@@ -26,6 +26,7 @@ This activity never sails, never leaves the village, and never decides where to 
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -120,7 +121,7 @@ class VillageActivity:
     def __init__(self, *, open_panel_fn=None, select_fn=None, read_panel_fn=None,
                  commit_fn=None, jettison_fn=None,
                  exchange_live_fn=None, recipe_fn=None, overflow_fn=None,
-                 saw_fn=None, context_fn=None) -> None:
+                 saw_fn=None, context_fn=None, open_rounds_fn=None) -> None:
         self._open_panel = open_panel_fn
         self._select = select_fn
         self._read_panel = read_panel_fn
@@ -135,6 +136,7 @@ class VillageActivity:
         self._overflow = overflow_fn
         self._saw = saw_fn
         self._context_fn = context_fn
+        self._open_rounds = open_rounds_fn
         # Rounds committed in THIS activity's lifetime. Not a plan and not a bound — the
         # panel is the bound. It exists only so the report can say how many happened.
         self._committed = 0
@@ -144,6 +146,11 @@ class VillageActivity:
         # overflow card. Carried for the same reason `_last_after` is: the card COVERS the
         # panel, so the reading cannot be taken on the tick that needs it.
         self._funded_rounds = None
+        # HOW MANY ROUNDS THE DAY ALLOWS AFTER THIS ONE, WHAT THEY CANNOT USE, and what a
+        # reduced round would still make. All read on the same tick.
+        self._rounds_after = None
+        self._spare = []
+        self._next_round_makes = 0
         self._goal_key = None
         self._selects = 0
         # The game's own "daily Trade Count is spent" Notice, heard by `on_dialog` on one
@@ -428,6 +435,9 @@ class VillageActivity:
         # there. Re-deriving it from the card meant tapping every cargo tile to learn its
         # name; see `_is_last_round`.
         self._funded_rounds = getattr(panel, "rounds_remaining", None)
+        self._rounds_after = self._rounds_after_this()
+        self._spare = self._spare_after_this()
+        self._next_round_makes = self._reduced_round_after_this(panel)
         before = _amity(panel)
         # HAND THE COMMIT WHAT WE ALREADY SAW. The previous round's `after` is this round's
         # `before` — between them only a dispatcher tick passed, and a tick that ACTED would
@@ -492,8 +502,69 @@ class VillageActivity:
         not cause, and a carried reading would describe a panel that no longer exists."""
         self._last_after = None
         self._funded_rounds = None
+        self._rounds_after = None
+        self._spare = []
+        self._next_round_makes = 0
 
-    def _is_last_round(self) -> Optional[bool]:
+    def _rounds_after_this(self) -> Optional[int]:
+        """Rounds the day still allows once this one is played. None when the strip is unread.
+
+        OFF THE VILLAGE, NOT A FIXED SEVEN: the open slots on the strip, and the locked ones
+        amity can still open, which at Friendly is none (user, 2026-12-14)."""
+        from brain.barter_quantity import slots_amity_can_open
+        open_slots = _call_frame_reader(self._open_rounds or _read_open_rounds, self._frame())
+        if not open_slots:                      # 0 on a live panel is a misread, not an answer
+            return None
+        grade = getattr(self._reading(), "amity_grade", None)
+        logger.info(f"[village] {open_slots} round(s) open at {grade or 'an unread grade'}")
+        return open_slots - 1 + slots_amity_can_open(grade)
+
+    def _spare_after_this(self) -> list:
+        """[(units left after this round, units no later round can use)], one per material.
+
+        WHAT THE REMAINING ROUNDS NEED IS KNOWN NOW, so the rest need not wait for the last
+        one (user, 2026-12-14: *"it should calculate for the remaining barters, how much is
+        needed, so it can dump before reaching the last step"*). Live that day at Svear, after
+        round 4 of 6: 829 Flour against 382 for the last two rounds, and over 1,400 units spare
+        in all, while 322 Holiday Cookie were given up in rounds 4 and 5 for want of room.
+
+        The rounds that will run are the fewer of what the day allows and what the scarcest
+        material funds, a reduced round included."""
+        from brain.barter_quantity import _have_need
+        materials = getattr(self._reading(), "materials", None) or []
+        if isinstance(materials, dict):         # the derived panel's shape
+            materials = materials.values()
+        rows = [(max(0, have - need), need)
+                for have, need in map(_have_need, materials) if need > 0]
+        if not rows or self._rounds_after is None:
+            return []
+        rounds = min([self._rounds_after] + [left / need for left, need in rows])
+        return [(left, max(0, left - math.ceil(need * rounds))) for left, need in rows]
+
+    def _reduced_round_after_this(self, panel) -> int:
+        """Units a round on the LEFTOVERS would bring, once the last full one is played. 0
+        when there is none to play, or when the strip could not be read to say so.
+
+        THE GAME STEPS THE EXCHANGE DOWN BY ITSELF. Leftovers short of a full round are still
+        a round: at Berber on 2026-09-05 the fifth ran at `Food 91/91` and made 621 units.
+
+        A ROUND LEFT IN THE DAY IS READ, NOT ASSUMED — see `_rounds_after_this`.
+        Never worth more than the room the leftovers themselves can make, because by then
+        the hold is full and they are what leaves it.
+        """
+        if getattr(panel, "rounds_remaining", None) != 1:
+            return 0
+        if not self._rounds_after:
+            return 0
+        out = getattr(self._reading(), "output_quantity", None) or 0
+        made = int(out * (getattr(panel, "partial_fraction", 0) or 0))
+        # From the READING, whose rows are a list: `panel.materials` is keyed by label, and
+        # two materials of one category (Honey and Butter, both Seasoning) share an entry.
+        left = sum(max(0, m.have - m.need)
+                   for m in getattr(self._reading(), "materials", None) or [])
+        return min(made, left)
+
+    def _is_last_round(self, pending: Optional[int] = None) -> Optional[bool]:
         """Is the round that just ran the last one available? None when it cannot be told.
 
         TWO WAYS TO BE LAST, and both are read BEFORE the overflow card exists: the DAY is
@@ -514,15 +585,35 @@ class VillageActivity:
         were let go. Forty-four seconds later the village said its barters for today were
         used up — it HAD been the last round, `materials_left` was empty, and the last-round
         dump that would have made room never ran.
+
+        LEFTOVERS THAT STILL MAKE MORE THAN IS PENDING ARE NOT LEFTOVERS (the user's rule of
+        2026-09-04: the floor is the minimum-size exchange, not the full-size one). Live
+        2026-12-13 at Svear: 140 Honey against a full need of 148, one slot still open, and
+        this counted FULL rounds only, so 583 Flour and 226 Ginger were dumped to save 330
+        Holiday Cookie, and with them a sixth round of about 770.
         """
-        if self._committed + 1 >= _MAX_DAILY_ROUNDS:
+        # Only for an unread strip: with the season pass a day has eight.
+        if self._rounds_after is None and self._committed + 1 >= _MAX_DAILY_ROUNDS:
+            return True
+        # THE STRIP IS THE DAY'S OWN COUNT. `_committed` cannot say it: a round that raises the
+        # overflow card is not counted there. Live 2026-12-14 at Svear the sixth round of six
+        # was called "not the last" because the materials funded three, and 197 Holiday Cookie
+        # were given up beside 1,400 units of material nothing could use any more.
+        if self._rounds_after == 0:
             return True
         if self._funded_rounds is None:
             return None
         try:
-            return int(self._funded_rounds) <= 1
+            if int(self._funded_rounds) > 1:
+                return False
         except (TypeError, ValueError):
             return None
+        if self._next_round_makes > (pending or 0):
+            logger.info(f"[village] the leftovers still make a round of about "
+                        f"{self._next_round_makes}, against {pending or 0} pending — "
+                        "keeping them")
+            return False
+        return True
 
     def _on_blocked(self, goal: Barter) -> ActivityResult:
         """Exchange is GREY with the panel still OPEN, so rounds REMAIN and something is
@@ -595,7 +686,8 @@ class VillageActivity:
         jettison = (self._jettison
                     or _default_jettison(goal.good, self._recipe_for(goal.good),
                                          rounds_done=self._committed,
-                                         last_round=self._is_last_round()))
+                                         last_round=self._is_last_round(pending),
+                                         spare=self._spare))
         jettison(pending)
         return ActivityResult(WORKING, {"rounds_committed": self._committed, "did": f"jettisoned for {pending} pending"},
                               detail=str(goal))
@@ -857,6 +949,16 @@ def _read_overflow(frame=None) -> int:
     return 0
 
 
+def _read_open_rounds(frame=None) -> Optional[int]:
+    """Rounds the day still allows, off the strip on the tick's frame. None = unread."""
+    try:
+        from actions.barter_reader import read_open_rounds
+        return read_open_rounds(frame)
+    except Exception as exc:
+        logger.debug(f"[village] trade count strip unreadable: {exc}")
+        return None
+
+
 # ── the defaults, which touch the device ─────────────────────────────────────
 
 def _call_frame_reader(fn, frame):
@@ -889,7 +991,7 @@ def _default_commit(before_state=None) -> dict:
 
 
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
-                      last_round: Optional[bool] = None):
+                      last_round: Optional[bool] = None, spare=None):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
     (user, 2026-08-26): dump the non-barter goods first; if that is not enough, spend supply
     down to a six-day floor; abandon barter goods only after both. Barter goods fetch very
@@ -903,16 +1005,16 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
     one last-round test it cannot read off the dialog: the day's seventh round.
 
     `last_round` is the village's own answer, taken from the barter panel before the exchange
-    covered it. It decides whether the card is worth working at all: while a round remains
-    there is nothing aboard worth dumping for the overflow — materials are protected, the
-    output is never a candidate, and the surplus supply that is left cannot cover it and is
-    needed at sea (user, 2026-09-10: *"if it is not the last round, just receive"*)."""
+    covered it. While a round remains, what it needs is protected, the output is never a
+    candidate and supply is needed at sea, so the only thing worth dumping is `spare`: what
+    `_spare_after_this` says no later round can use. With none, the card is just received
+    (user, 2026-09-10: *"if it is not the last round, just receive"*)."""
     def jettison(pending: int) -> dict:
         from actions.overflow_dialog import clear_overflow
         from brain.supply_planner import supply_needed_each, VILLAGE_LEG_RESERVE_DAYS
         reserve = supply_needed_each(VILLAGE_LEG_RESERVE_DAYS)
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
-                             rounds_done=rounds_done, last_round=last_round,
+                             rounds_done=rounds_done, last_round=last_round, spare=spare,
                              reserves={"water": reserve, "food": reserve})
         if res.get("sacrificed"):
             logger.warning(f"[village] {res['sacrificed']} unit(s) of {good} given up — the "

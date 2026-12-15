@@ -3138,7 +3138,7 @@ def _read_panel_context(frame):
         els = parse_fast_cached(frame)
         if els is None:
             return None
-        lm = detect_left_menu(els, frame.width, frame.height)
+        lm = detect_left_menu(els, frame.width, frame.height, frame=frame)
         if not (lm and lm.items):
             return None
         pc = identify_context([it["label"] for it in lm.items])

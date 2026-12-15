@@ -15,14 +15,48 @@ from __future__ import annotations
 
 import unittest
 
-from actions.village_check import MAX_DAILY_BARTER_ROUNDS, VillageCheck
+from actions.village_check import VillageCheck
+from brain.barter_quantity import MAX_DAILY_BARTER_ROUNDS
 
 
-def _check(used, total):
-    return VillageCheck(village="San Village", barters_used=used, barters_total=total)
+def _check(used, total, grade=None):
+    return VillageCheck(village="San Village", barters_used=used, barters_total=total,
+                        amity_grade=grade)
 
 
 class PlanForTheCeiling(unittest.TestCase):
+
+    def test_AT_FRIENDLY_THE_VILLAGES_OWN_TOTAL_IS_THE_LIMIT(self):
+        """Svear, 2026-12-14: 0/6 at Friendly, gathered for seven (user: *"the max is 6 not
+        7 ... when Amity is friendly, the locked spots can no longer be unlocked"*)."""
+        self.assertEqual(_check(0, 6, "Friendly").rounds_remaining, 6)
+        self.assertEqual(_check(4, 6, "Friendly").rounds_remaining, 2)
+        self.assertEqual(_check(0, 7, "Friendly").rounds_remaining, 7)
+
+    def test_below_friendly_amity_may_still_open_two(self):
+        """Svear, 2026-12-13: 0/4 at Neutral, and six were played."""
+        self.assertEqual(_check(0, 4, "Neutral").rounds_remaining, 6)
+        self.assertEqual(_check(0, 4, "Favorable").rounds_remaining, 6)
+        self.assertEqual(_check(0, 5, "Trusting").rounds_remaining, 6)
+
+    def test_the_nation_policy_and_the_season_pass_are_already_in_the_total(self):
+        """One round each (user, 2026-12-14): 7 with the policy, 8 with both."""
+        self.assertEqual(_check(0, 5, "Neutral").rounds_remaining, 7)
+        self.assertEqual(_check(0, 6, "Neutral").rounds_remaining, 8)
+        self.assertEqual(_check(0, 7, "Trusting").rounds_remaining, 8)
+        self.assertEqual(_check(0, 8, "Friendly").rounds_remaining, 8)
+
+    def test_favorable_is_a_grade_the_base_tab_can_show(self):
+        import types
+        from actions.village_check import parse_base_tab
+        out = parse_base_tab([types.SimpleNamespace(label="Favorable", x1=1989, y1=313)])
+        self.assertEqual(out["amity_grade"], "Favorable")
+
+    def test_the_task_runner_answers_the_same(self):
+        from brain.barter_runner import BarterTaskRunner
+        runner = BarterTaskRunner(village="Svear Village", good="Holiday Cookie")
+        runner.base = {"barters_used": 0, "barters_total": 6, "amity_grade": "Friendly"}
+        self.assertEqual(runner.rounds_remaining, 6)
 
     def test_the_live_case_plans_for_seven_not_five(self):
         """0/5 shown at Neutral — the day allows 7 once amity rises."""

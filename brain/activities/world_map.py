@@ -230,6 +230,7 @@ class WorldMapActivity:
         self._capture = capture_fn
         self._typed = 0            # typings that LANDED in the box
         self._shortenings = 0      # a filter that came back empty, retyped shorter
+        self._cannot_sail = ""           # why the game refused the last course, if it did
         self._panel_closes = 0     # another place's panel, closed so the map
                                    # can be searched — bounded like the rest
         self._type_attempts = 0    # typings SENT — the backstop against a
@@ -434,21 +435,28 @@ class WorldMapActivity:
         # the destination, only filter less. An accent can sit anywhere in a name — `Málaga`
         # fails at two, `Ávila` at one — so this walks down rather than guessing a safe length.
         if self._typed and self._shortenings < _MAX_SHORTENINGS:
-            shorter = _keyable_query(goal.where,
-                                     limit=max(1, _PREFIX_LEN - self._shortenings - 1))
-            self._shortenings += 1
-            logger.info(f"[world_map] the filter for {goal.where!r} came back empty — its "
-                        f"name is spelled differently in the game (an accent, most likely), "
-                        f"so retyping the shorter {shorter!r} "
-                        f"({self._shortenings}/{_MAX_SHORTENINGS})")
-            self._pending_query = shorter
-            self._typed = self._type_attempts = 0
-            self._type_prefix(shorter)
-            return ActivityResult(WORKING, {"did": f"typed {shorter!r}"}, detail=str(goal))
+            return self._retype_shorter(goal)
 
         logger.info(f"[world_map] {goal.where!r} is not on screen — opening the list")
         self._open_list(goal)
         return ActivityResult(WORKING, {"did": "opened the destination list"}, detail=str(goal))
+
+    def _retype_shorter(self, goal) -> ActivityResult:
+        """The filter came back empty: type one letter less of the name."""
+        self._shortenings += 1
+        shorter = self._query_for(goal)
+        logger.info(f"[world_map] the filter for {goal.where!r} came back empty — its "
+                    f"name is spelled differently in the game (an accent, most likely), "
+                    f"so retyping the shorter {shorter!r} "
+                    f"({self._shortenings}/{_MAX_SHORTENINGS})")
+        self._pending_query = shorter
+        self._typed = self._type_attempts = 0
+        self._type_prefix(shorter)
+        return ActivityResult(WORKING, {"did": f"typed {shorter!r}"}, detail=str(goal))
+
+    def _query_for(self, goal) -> str:
+        """What to type for this goal now, after any shortening."""
+        return _keyable_query(goal.where, limit=max(1, _PREFIX_LEN - self._shortenings))
 
     def _settle_last_typing(self) -> None:
         """Count the previous typing only if the box now holds it. Never raises."""
@@ -535,16 +543,20 @@ class WorldMapActivity:
             # to retype — which taps the box and CLEARS the filter that was already showing
             # the row. Live 2026-09-09 at frames 91 and 94, twice, and the voyage ended at
             # Porto.
-            already = search_box_holds(_keyable_query(goal.where), self._frame())
+            already = search_box_holds(self._query_for(goal), self._frame())
         except Exception as exc:                   # noqa: BLE001 — unknown is not "already"
             logger.debug(f"[world_map] could not read the search box: {exc}")
         if already:
             logger.info(f"[world_map] the box already holds the query for {goal.where!r} — "
                         "the list is filtered; not retyping, which would clear it")
+            # AN EMPTY LIST UNDER OUR QUERY IS A WRONG QUERY here as on the bare map (see
+            # `_on_map`). Live 2026-12-13: the game writes `Gdańsk`, so `Gdan` matches nothing.
+            if self._filter_is_empty() and self._shortenings < _MAX_SHORTENINGS:
+                return self._retype_shorter(goal)
         if (not already and self._typed < _MAX_TYPED
                 and self._type_attempts < _MAX_TYPE_ATTEMPTS):
             self._type_attempts += 1
-            prefix = _keyable_query(goal.where)
+            prefix = self._query_for(goal)
             if not prefix:
                 logger.info(f"[world_map] nothing in {goal.where!r} can be typed — "
                             "scrolling the list instead")
@@ -614,12 +626,21 @@ class WorldMapActivity:
                               detail=f"{goal.where!r} is not in the {goal.kind} list — "
                                      "looked, typed and scrolled")
 
+    def _filter_is_empty(self) -> bool:
+        """Does the open list show no rows? Never raises; cannot tell is "no"."""
+        try:
+            from actions.sail_actions import filtered_list_is_empty
+            return filtered_list_is_empty(self._frame())
+        except Exception as exc:                   # noqa: BLE001 — unknown is not "empty"
+            logger.debug(f"[world_map] could not read the list: {exc}")
+            return False
+
     def _on_panel(self, goal: ChooseDestination) -> ActivityResult:
         """A destination is selected and the commit control is showing. Tap it and finish —
         where that leaves us is the next perceive's business, not a claim to make here."""
         if not self._commit_departure(goal.where):
-            return ActivityResult(UNREAD, {"where": goal.where},
-                                  detail="the destination panel offered no commit control")
+            return self._not_committed(goal.where,
+                                       "the destination panel offered no commit control")
         return ActivityResult(FINISHED, {"where": goal.where, "kind": goal.kind},
                               detail=f"committed to {goal.where}")
 
@@ -741,15 +762,7 @@ class WorldMapActivity:
             self._screens.append(screen)
 
         if self._read_is_complete(goal):
-            trades = self._merge_screens()
-            logger.info(f"[world_map] {goal.village}: read complete after "
-                        f"{len(self._screens)} screen(s)")
-            self._write_back(goal, trades)
-            return ActivityResult(FINISHED,
-                                  {"village": goal.village, "trades": trades,
-                                   "base": dict(self._base),
-                                   "screens": len(self._screens)},
-                                  detail=str(goal))
+            return self._finish_the_read(goal)
 
         # THE LIST ITSELF SAYS WHEN IT IS FINISHED — ask it before counting scrolls.
         #
@@ -778,6 +791,11 @@ class WorldMapActivity:
         # rewinding and return nothing. A failed look is a reason to carry on, not to stop.
         if self._rewinds < _MAX_REWINDS and not self._seen_list_top():
             self._rewinds += 1
+            # WHAT WAS SEEN ON THE WAY UP IS NOT PART OF THE READ. The screens are joined in
+            # the order they were taken, so the bottom one came first and the good on it was
+            # given the rows above it: Holiday Cookie with Juniper Berry's Lingonberry and
+            # Vodka (live 2026-12-13).
+            self._screens = []
             self._scroll_trade_list(up=True)
             return ActivityResult(WORKING, {"did": f"rewound the trade list "
                                                    f"({self._rewinds})"}, detail=str(goal))
@@ -795,6 +813,8 @@ class WorldMapActivity:
         # a list that has stopped moving (Turk Village 2026-10-11: the panel was
         # pixel-identical for twelve frames while the loop counted to its maximum).
         if self._list_has_ended():
+            if self._read_is_complete(goal, list_ended=self._top_seen):
+                return self._finish_the_read(goal)
             trades = self._merge_screens()
             logger.info(f"[world_map] {goal.village}: the trade list reached its end after "
                         f"{self._scrolls} scroll(s) — {len(trades)} trade(s) read")
@@ -898,9 +918,8 @@ class WorldMapActivity:
             return ActivityResult(BLOCKED, {"where": where, "why": "panel is another place"},
                                   detail=f"Location Info is open, but not for {where!r}")
         if not self._commit_departure(where):
-            return ActivityResult(UNREAD, {"where": where},
-                                  detail="Location Info is open but has no Move button, or "
-                                         "the tap on it changed nothing")
+            return self._not_committed(where, "Location Info is open but has no Move button, or "
+                                              "the tap on it changed nothing")
         return ActivityResult(FINISHED, {"where": where,
                                          "via": "location_info"}, detail=str(goal))
 
@@ -1184,13 +1203,15 @@ class WorldMapActivity:
             return self._find(where)
         try:
             if kind == "village":
-                from actions.sail_actions import _VILLAGE_LIST_MAX_X, _visible_row
+                from actions.sail_actions import (_VILLAGE_LIST_MAX_X, _visible_row,
+                                                  list_bottom)
                 from vision.omniparser import parse_fast_cached
                 frame = self._frame()
                 els = [e for e in parse_fast_cached(frame)
                        if not self._is_the_search_box(frame, e)]
                 hit = _visible_row(els, where,
-                                   x_max=_VILLAGE_LIST_MAX_X if in_list else None)
+                                   x_max=_VILLAGE_LIST_MAX_X if in_list else None,
+                                   y_max=list_bottom(frame) if in_list else None)
                 return (hit.cx, hit.cy) if hit is not None else None
             from actions.sail_actions import _find_port_on_world_map
             # NARROWED TO THE RAIL WHEN READING A LIST — the same fix the village reader
@@ -1198,10 +1219,11 @@ class WorldMapActivity:
             # the right shows whatever is selected, under the same name. Live 2026-08-29 the
             # port reader matched '# Amsterdam' at x=1974 in that panel, tapped it, landed on
             # the event schedule, and the course was never set.
-            from actions.sail_actions import _VILLAGE_LIST_MAX_X
+            from actions.sail_actions import _VILLAGE_LIST_MAX_X, list_bottom
             frame = self._frame()
             pos, _seen = _find_port_on_world_map(
-                frame, where, x_max=_VILLAGE_LIST_MAX_X if in_list else None)
+                frame, where, x_max=_VILLAGE_LIST_MAX_X if in_list else None,
+                y_max=list_bottom(frame) if in_list else None)
 
             # NEVER MATCH YOUR OWN TYPING — on this path too. Having typed 'Amst' into the
             # box, the box now reads 'Amst', which matches 'Amsterdam' as surely as any row
@@ -1640,7 +1662,18 @@ class WorldMapActivity:
         from actions.village_check import merge_trade_screens
         return merge_trade_screens([s for s in self._screens if s])
 
-    def _read_is_complete(self, goal) -> bool:
+    def _finish_the_read(self, goal) -> ActivityResult:
+        trades = self._merge_screens()
+        logger.info(f"[world_map] {goal.village}: read complete after "
+                    f"{len(self._screens)} screen(s)")
+        self._write_back(goal, trades)
+        return ActivityResult(FINISHED,
+                              {"village": goal.village, "trades": trades,
+                               "base": dict(self._base),
+                               "screens": len(self._screens)},
+                              detail=str(goal))
+
+    def _read_is_complete(self, goal, list_ended: bool = False) -> bool:
         """Stop when the good we came for is fully read, or the list has ended.
 
         MATERIALS ARE INVARIANT: a recipe does not lose an ingredient, so fewer than the KB
@@ -1655,7 +1688,8 @@ class WorldMapActivity:
             return bool(self._screens)          # nothing named — one screen is the answer
         try:
             from actions.village_check import _target_complete
-            return bool(_target_complete(self._merge_screens(), goal.good, goal.village))
+            return bool(_target_complete(self._merge_screens(), goal.good, goal.village,
+                                         list_ended))
         except Exception as exc:
             logger.debug(f"[world_map] completeness check failed: {exc}")
             return False
@@ -1694,6 +1728,7 @@ class WorldMapActivity:
             return False
         self._tap_at(*pos)
         notice = confirm_departure_notice(where)
+        self._cannot_sail = notice["reason"] if notice.get("cannot_sail") else ""
         if not notice.get("seen") and self._commit_still_offered():
             # THE SAME BUTTON IS STILL THERE, SO NOTHING WAS COMMITTED. In a port a tap that lands
             # brings the notice, at sea the map closes within a second. Live 2026-12-13 at Karibib
@@ -1703,6 +1738,13 @@ class WorldMapActivity:
             return False
         return not (notice.get("seen") and not notice.get("confirmed"))
 
+
+    def _not_committed(self, where: str, why: str) -> ActivityResult:
+        """Look again, unless the game said this ship cannot go there: no look changes that."""
+        refused, self._cannot_sail = self._cannot_sail, ""
+        if refused:
+            return ActivityResult(BLOCKED, {"where": where, "why": refused}, detail=refused)
+        return ActivityResult(UNREAD, {"where": where}, detail=why)
 
     @staticmethod
     def _commit_still_offered() -> bool:
@@ -1914,8 +1956,9 @@ _MAX_SCROLLS = 20
 # came for, not a plan — the read stops when the good is complete or the list ends.
 _MAX_LIST_SCROLLS = 8
 # Enough to rewind a list left part-way down by an earlier read, and few enough that a list
-# whose top cannot be measured costs a few ticks rather than the whole read.
-_MAX_REWINDS = 4
+# whose top cannot be measured costs a few ticks rather than the whole read. Svear's five goods
+# take five rewinds from the bottom and a sixth to see that it stopped (2026-12-13).
+_MAX_REWINDS = 8
 
 # WHICH GOAL EACH SCREEN ANSWERS FOR. The world map serves four errands and has eight
 # sub-screens, and a handler is written for ONE errand — but only two of them checked, so the
