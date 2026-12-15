@@ -347,8 +347,11 @@ class Dispatcher:
                  reorient: Optional[Callable[[Any], Any]] = None,
                  refresh: Optional[Callable[[Any], Any]] = None,
                  unblock: Optional[Callable[[Any], bool]] = None,
-                 dialog: Optional[Callable[[Any], Any]] = None) -> None:
+                 dialog: Optional[Callable[[Any], Any]] = None,
+                 unknown: Any = None) -> None:
         self._perceive = perceive
+        self._unknown = unknown          # screens nobody taught us (`brain.unknown_screens`)
+        self._unknown_looks = 0          # consecutive steps on a screen nobody can name
         self._undrawn_looks = 0          # consecutive looks at a port whose UI has not landed
         self._unread: Any = None         # (state, order) the last UNREAD was about
         self._unread_looks = 0           # how many in a row
@@ -764,9 +767,20 @@ class Dispatcher:
                 "is missing downstream, this is why.")
             self._undrawn_looks = 0
 
+        # A SCREEN CLAUDE TAUGHT US, before anything else reads this one. Checked again after an
+        # obstruction is cleared, because popups STACK: live 2026-12-15 the daily news and the
+        # event window were closed and a store offer was underneath, which nothing then looked
+        # for, and the run ended on it.
+        learned = self._at_an_unknown_screen("known", state)
+        if learned is not None:
+            return learned
+
         if self._unblock is not None and self._unblock(state):
             logger.info("[dispatch] cleared an obstruction — re-perceiving")
             state = self._perceive()
+            learned = self._at_an_unknown_screen("known", state)
+            if learned is not None:
+                return learned
             # AN INTENT DISPATCHED UNDER A MODAL WAS SWALLOWED. The game blocks input
             # outside a card it has raised, so a tap sent while one was up did nothing —
             # and the in-flight guard cannot tell "still landing" from "never landed",
@@ -874,6 +888,8 @@ class Dispatcher:
             self._dialog_looks = 0
             self._dialog_seen = None
 
+        if where != "unknown":
+            self._unknown_looks = 0
         if activity is None:
             # AN ACTIVITY BEHIND A DIALOG HAS NOT GONE ANYWHERE (user, 2026-09-04).
             #
@@ -903,6 +919,16 @@ class Dispatcher:
                 # Not a world we can work in — a transition screen, or something unmodelled.
                 # This is NOT an error and NOT recovered from here; the task runner is told and
                 # decides. `loading` lands here by design: nothing is resumed, so nothing can work.
+                #
+                # TWICE RUNNING IS NOT A TRANSITION. One unnamed look is usually the game
+                # redrawing; a second one is a screen nobody has taught us.
+                if where == "unknown":
+                    self._unknown_looks += 1
+                    if self._unknown_looks >= 2:
+                        asked = self._at_an_unknown_screen(
+                            "ask", state, "no part of the bot can name this screen")
+                        if asked is not None:
+                            return asked
                 logger.info(f"[dispatch] no activity for state {where!r} — asking for a goal")
                 result = ActivityResult(UNRECOGNISED, observed={"state": where},
                                         detail=f"no activity for {where!r}")
@@ -1106,6 +1132,20 @@ class Dispatcher:
         self._standing_looks = 0
         self._undrawn_looks = 0
 
+    def _at_an_unknown_screen(self, how: str, state: Any, *why) -> Optional[dict]:
+        """`known` or `ask` of `brain.unknown_screens`, as a step record. None: nothing done.
+
+        The goal is untouched: the screen was in the way of the order, it was not the order. And
+        an intent sent while it was up was swallowed, so it may be dispatched again.
+        """
+        if self._unknown is None:
+            return None
+        did = getattr(self._unknown, how)(state, str(self.goal or ""), *why)
+        if did is None:
+            return None
+        self._in_flight, self._in_flight_looks = None, 0
+        return {"state": "unknown screen", "goal": self.goal, "intent": did, "did": did}
+
     def _offer_dialog(self, activity: Activity, dialog: Any, state: Any):
         """Give the activity first refusal on the dialog; fall back to the safe exit.
 
@@ -1252,6 +1292,11 @@ class Dispatcher:
                             f"it — read off the frame at {spot}")
                 ui.tap_at(spot[0], spot[1], why=f"{named} on an unowned {kind} dialog")
                 return {"did": f"answered a {kind} dialog with {named!r}"}
+            asked = self._at_an_unknown_screen(
+                "ask", state, f"a dialog is open and no rule says how to answer it "
+                              f"(buttons read: {options})")
+            if asked is not None:
+                return asked
             logger.warning(f"[dispatch] nothing owns this {kind} dialog and the game rules "
                            f"will not answer it (options={options}) — reporting rather than "
                            "pressing something at random")

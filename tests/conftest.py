@@ -321,6 +321,15 @@ def _offline_device(request, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _nothing_learned_and_nobody_to_ask(request, monkeypatch, tmp_path):
+    """No test reads the screens learned live, writes one, or pays Claude for an answer."""
+    from brain import unknown_screens
+    monkeypatch.setattr(unknown_screens, "LESSONS_DIR", tmp_path / "learned_screens")
+    monkeypatch.setattr(unknown_screens, "ask_claude", lambda frame, prompt: None)
+    yield
+
+
 # ── Per-test cache isolation ─────────────────────────────────────────────────
 #
 # Production frame-keyed caches leak between tests because every test builds a

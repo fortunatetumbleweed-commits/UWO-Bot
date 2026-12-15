@@ -27,7 +27,8 @@ from brain.activities.bureau import Invest
 from brain.activities.sea import ArriveAshore
 from brain.activities.world_map import FindLowPort
 from brain.dispatcher import BLOCKED, FINISHED
-from brain.investment import (DEFAULT_TARGET, RULE_BROKEN, SPENT_NOT_GAINED, STOPPED, SUCCESS)
+from brain.investment import (CLOSED_TO_US, DEFAULT_TARGET, RULE_BROKEN, SPENT_NOT_GAINED,
+                              STOPPED, SUCCESS)
 from brain.sail_runner import ARRIVED, SailRunner, _same_place
 
 UNDER_WAY = "under-way"
@@ -116,7 +117,7 @@ class InvestmentRunner:
                 self._voyage = SailRunner(start)
                 return self._voyage.next_goal(None, state)
             self._pending = FindLowPort(below=self.below,
-                                        skip=tuple(p["port"] for p in self.ports),
+                                        skip=CLOSED_TO_US + tuple(p["port"] for p in self.ports),
                                         left=self._left, origin=self._here or "",
                                         reach=(self._supplies or _SUPPLY_DAYS) - _SPARE_DAYS)
         return self._pending

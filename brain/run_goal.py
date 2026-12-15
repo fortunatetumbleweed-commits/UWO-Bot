@@ -63,8 +63,12 @@ def _refined_state():
     be standing in is exactly the class of mistake this architecture removes. The classifier
     already carries the name in `detail` ("building: market"), so use it.
     """
-    from brain.perceive import perceive as _perceive
-    res = _perceive()
+    from brain import perceive as _perception
+    _perception._THE_CALLER_HANDLES_UNKNOWNS = True
+    try:
+        res = _perception.perceive()
+    finally:
+        _perception._THE_CALLER_HANDLES_UNKNOWNS = False
     loc = res.to_location_dict()
     where, detail = loc.get("location"), (loc.get("detail") or "")
     if where in ("building", "sub_menu") and ":" in detail:
@@ -308,7 +312,8 @@ def _sleep_jittered(seconds: float) -> None:
 
 def _build_dispatcher(next_goal, perceive, activities, unblock):
     """The one place a Dispatcher is wired. Shared by `run_goal` and `run_task`."""
-    return Dispatcher(perceive=perceive or _refined_state,
+    from brain.unknown_screens import UnknownScreens
+    return Dispatcher(perceive=perceive or _refined_state, unknown=UnknownScreens(),
                       activities=dict(activities or default_activities()),
                       next_goal=next_goal, to_intent=to_intent, dispatch=dispatch,
                       unblock=unblock)

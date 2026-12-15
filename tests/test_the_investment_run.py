@@ -18,7 +18,7 @@ from brain import world_map_context as ctx
 from brain.activities.bureau import Invest
 from brain.activities.world_map import FindLowPort, WorldMapActivity
 from brain.dispatcher import BLOCKED, FINISHED, WORKING, ActivityResult
-from brain.investment import RULE_BROKEN, STOPPED, SUCCESS
+from brain.investment import CLOSED_TO_US, RULE_BROKEN, STOPPED, SUCCESS
 from brain.investment_runner import DONE, FAILED, InvestmentRunner
 from brain.run_goal import run_task
 from brain.sail_runner import SailRunner
@@ -518,7 +518,7 @@ class TheRunnerStopsWhenItShould(unittest.TestCase):
 
     def test_a_port_that_failed_is_passed_over(self):
         r, goal = self._invested(None, BLOCKED)
-        self.assertEqual((type(goal), goal.skip), (FindLowPort, ("Jolo",)))
+        self.assertEqual((type(goal), goal.skip), (FindLowPort, CLOSED_TO_US + ("Jolo",)))
 
     def test_two_failures_in_a_row_end_it(self):
         r, _ = self._invested(None, BLOCKED)
@@ -538,9 +538,17 @@ class TheRunnerStopsWhenItShould(unittest.TestCase):
         r._voyage._course_set = r._voyage._departure_ok = True
         r.next_goal(None, _state("sea", None))
         goal = r.next_goal(None, _state("port_overworld", "Davao"))
-        self.assertEqual((type(goal), goal.skip), (FindLowPort, ("Pegu",)))
+        self.assertEqual((type(goal), goal.skip), (FindLowPort, CLOSED_TO_US + ("Pegu",)))
         self.assertIn("Davao", r.ports[0]["outcome"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ports_that_belong_to_another_nation_are_never_chosen():
+    """Only a nation's own players may invest in its territory ports, and we sail for Spain
+    (user, 2026-12-15). They lie close together, so visiting two ended the run."""
+    r = InvestmentRunner()
+    goal = r.next_goal(None, types.SimpleNamespace(state="port_overworld", port="Cologne"))
+    assert {"Groningen", "Amsterdam", "London"} <= set(goal.skip)

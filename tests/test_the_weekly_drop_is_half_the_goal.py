@@ -42,6 +42,12 @@ class TheMessageIsRead(unittest.TestCase):
         """15% of 1,000 is 150 points: `150 points(5%)` is a misread, not a healthy port."""
         self.assertIsNone(read_weekly_drop([_line(self.LAPSED.format("150 points(5%)"))], 1_000))
 
+    def test_a_misread_last_letter_does_not_lose_the_figures(self):
+        """Edinburgh, 2026-12-15: `points(5%)` came back as `point: (5%)` every time."""
+        self.assertEqual(read_weekly_drop(
+            [_line("Investment points will fall by 100 point: (5%) after calculations:")],
+            2_000), 5)
+
     def test_a_percent_pushed_onto_the_next_line(self):
         els = [_line("With no investment records for the past 2 weeks, Investment points will "
                      "fall by 10,000"), _line("points(10%) after calculations.", y=942)]

@@ -792,6 +792,12 @@ Detail:
   pattern rather than inventing one.  **Structure first, ask only where structure has no
   answer**, never on the tick path, and never as a licence to tap.  **CHEAP FIX MEANWHILE**:
   `kind()` should consult `is_overflow_card` / `is_discard_notice` before its word list.
+- **★ Screens nobody taught the bot (BUILT, 2026-12-15)** → `docs/unknown_screens.md`.  A dialog
+  no activity and no rule will answer, or a second look running at `unknown`, goes to
+  `brain/unknown_screens.py`: Claude names the kind of screen and picks the LINES that identify it
+  and the CONTROL that gets past it, by id and never by coordinate.  The bot's own rules can refuse
+  the tap, the next step checks it, and only an answer that worked is kept, in
+  `memory/knowledge/learned_screens/`.  So a new popup needs no new word list.
 - **★ Learn mode — use cases learned from captures, run from data (PROPOSED, 2026-12-08)** →
   `docs/learn_mode.md`.  The UI components exist but nothing assembles them into a SCREEN: no
   element has a role, nothing records containment, so three readers hold three boxes for "the

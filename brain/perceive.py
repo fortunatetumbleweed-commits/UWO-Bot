@@ -2087,6 +2087,11 @@ def reset_unknown_debounce() -> None:
 # restarting — the second failure is a fact for a person, not a retry.
 _RELAUNCHED = False
 
+# SOMEBODY ELSE IS ANSWERING UNKNOWN SCREENS. True while the dispatcher is looking, because it
+# has `brain.unknown_screens` for them: that one checks its answer at the next step, and two
+# handlers on one screen are two taps. The tiers below serve the older loops only.
+_THE_CALLER_HANDLES_UNKNOWNS = False
+
 
 def _the_game_has_gone_and_was_relaunched() -> bool:
     """True when the game was not in front and a relaunch was issued.
@@ -2167,6 +2172,8 @@ def handle_unknown_blocking(frame, ocr_tokens: list, nav_detail: str = "") -> bo
     # popup poisons the catalogue for every future run.
     if _the_game_has_gone_and_was_relaunched():
         return True
+    if _THE_CALLER_HANDLES_UNKNOWNS:
+        return False
     logger.info(
         f"[perceive] Unknown blocking screen — invoking learn-and-dismiss "
         f"(consecutive same-sig perceives: {consecutive})"

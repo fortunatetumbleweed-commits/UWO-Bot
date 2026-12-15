@@ -319,7 +319,11 @@ def read_point_goal(elements: Sequence) -> Tuple[Optional[int], Optional[int]]:
 
 # `Investment points will fall by 451 points(5%) after calculations.` — and, when nothing was
 # invested for two weeks, the same sentence behind `With no investment records for ...`.
-_DROP = re.compile(r"fall\s+by\s+([\d,.]+)\s*points?\s*\(\s*(\d+(?:\.\d+)?)\s*%", re.I)
+#
+# THE LAST LETTER MAY BE ANYTHING: Edinburgh's came back `100 point: (5%)` on four looks running
+# (live 2026-12-15) and a port at its 2,000 was reported as a failure. The figures are what is
+# checked, by their own arithmetic.
+_DROP = re.compile(r"fall\s+by\s+([\d,.]+)\s*point\S?\s*\(\s*(\d+(?:\.\d+)?)\s*%", re.I)
 
 
 def read_weekly_drop(elements: Sequence, held: Optional[int]) -> Optional[float]:

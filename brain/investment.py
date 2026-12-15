@@ -57,6 +57,10 @@ REWARD_FLOOR = 500          # below this a port pays nothing at the weekly clear
 DEFAULT_TARGET = 2_000      # user, 2026-12-12 (was 1,000)
 MAX_WEEKLY_DROP = 5         # percent; more means no investment in the past two weeks
 
+# TERRITORY PORTS: only players of the nation that owns them may invest, and we sail for Spain, so
+# every Invest button there is grey (user, 2026-12-15, after Groningen). These are the ones known.
+CLOSED_TO_US = ("Groningen", "Amsterdam", "London")
+
 # Ducats are never spent below this (user, 2026-12-10; was 1 billion). Deeds are not bound
 # by it: they buy nothing else, so a fleet under the floor still invests with deeds.
 DUCAT_RESERVE = 10_000_000_000
