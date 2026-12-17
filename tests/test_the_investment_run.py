@@ -76,6 +76,12 @@ class ThePlateSaysWhetherAPortIsLow(unittest.TestCase):
     def test_a_plate_cut_by_the_screens_edge_is_unsure(self):
         self.assertEqual(self._read((2317, 757, 83, False)), [UNSURE])
 
+    def test_a_plate_says_whether_something_lies_over_it(self):
+        im = _map_with((600, 500, 105, False), (900, 500, 77, False))
+        ImageDraw.Draw(im).rectangle((560, 480, 640, 520), fill=(40, 40, 40))     # a name's corner
+        self.assertEqual({(p.box[0] > 800, p.whole) for p in read_plates(im)},
+                         {(False, False), (True, True)})
+
 
 # ── the whole run, over a pretend sea ────────────────────────────────────────
 
@@ -97,6 +103,9 @@ class _Sea:
         self.days = None                # {port: days by sea from here}; None: nobody knows them
         self.hud = {}                   # what the sea screen says: supply_days, eta_days
         self.pan = (0, 0)               # the view, from the port in the middle, in map px
+        self.apart = 300
+        self.level = 1.0                # 3.07 when the map is one level closer
+        self.covered = {}               # {port: what its half-covered number reads as from afar}
         self.invested, self.sailed, self.sent = [], [], []
         self.acts, self.interrupt = 0, interrupt or (lambda _n, _w: False)
         self.width, self.height, self.size = 2400, 1080, (2400, 1080)
@@ -108,8 +117,18 @@ class _Sea:
             effect()
 
     def at(self, name):
-        off = (self.names.index(name) - self.names.index(self.middle)) * 300
-        return (_CENTRE[0] + off - self.pan[0], _CENTRE[1] - self.pan[1])
+        off = (self.names.index(name) - self.names.index(self.middle)) * self.apart
+        return (_CENTRE[0] + round(off * self.level) - self.pan[0],
+                _CENTRE[1] + (29 if self.close else 0) - self.pan[1])
+
+    @property
+    def close(self):
+        return self.level != 1.0
+
+    def zoom(self, level):
+        by = level / self.level
+        self._set(level=level, zoomed_out=False,
+                  pan=(round(self.pan[0] * by), round(self.pan[1] * by)))
 
     def drag(self, dx, dy, **_):
         self.act("drag", lambda: self._set(pan=(self.pan[0] - round(dx * 2.1),
@@ -122,11 +141,18 @@ class _Sea:
             if any(a <= x <= c and b <= y <= d for a, b, c, d in ignore):
                 continue
             if 0 < x < 2400 and 0 < y < 1080 and not (self.ship_hides_plate and n == self.here):
-                out.append(Plate((x - 40, y - 21, x + 40, y + 21), LOW if p < below else FINE))
+                plate = Plate((x - 40, y - 21, x + 40, y + 21), LOW if p < below else FINE)
+                if n in self.covered and not self.close:
+                    plate = Plate(plate.box, self.covered[n], whole=False)
+                out.append(plate)
+                if n == self.here and self.close:          # what the ship leaves of its own number
+                    out.append(Plate((x + 10, y - 16, x + 51, y + 27), UNSURE))
         return out
 
     def moved(self, before, after):
         """None when a frame cannot be matched; the pretend map is always readable."""
+        if before.level != after.level:
+            return None
         return (before.pan[0] - after.pan[0], before.pan[1] - after.pan[1])
 
     # ── taps ─────────────────────────────────────────────────────────────────
@@ -140,6 +166,8 @@ class _Sea:
         if "close City Info" in why:
             return self.act(why, lambda: self._set(info=None))
         for n in self.names:
+            if n in self.covered and not self.close:
+                continue                                   # the tap lands on what covers it
             if abs(self.at(n)[0] - x) < 20 and abs(self.at(n)[1] - y) < 20 and n not in self.unopenable:
                 return self.act(f"open {n}", lambda n=n: self._set(info=n, middle=n, pan=(0, 0)))
         self.act(f"tap {x},{y}", lambda: None)
@@ -241,7 +269,9 @@ def _in(sea):
         patch("vision.region_detectors.map_shift.map_shift", side_effect=sea.moved),
         patch("actions.ui.drag", side_effect=sea.drag),
         patch("actions.ui.zoom_map_to_normal",
-              side_effect=lambda **_: sea.act("zoom", lambda: sea._set(zoomed_out=False))),
+              side_effect=lambda **_: sea.act("zoom", lambda: sea.zoom(1.0))),
+        patch("actions.ui.zoom_map_in",
+              side_effect=lambda **_: sea.act("zoom in", lambda: sea.zoom(3.07))),
         patch.object(world_map, "_names_are_drawn", lambda _els: not sea.zoomed_out),
         patch("brain.sea_distance.port_position",
               side_effect=lambda name: (0, 0) if sea.days and name else None),
@@ -263,7 +293,7 @@ def _in(sea):
         patch("brain.dispatcher.Dispatcher._port_has_finished_drawing", return_value=True),
         patch("brain.dispatcher.Dispatcher._screen_signature",
               staticmethod(lambda st: (st.frame.where, st.frame.info, st.frame.middle,
-                                        st.frame.pan))),
+                                        st.frame.pan, st.frame.level))),
         patch("brain.dispatcher._INTENT_SETTLE_S", {}),
         patch("brain.unexpected_dialog.clear_blockers", return_value={}),
         patch("brain.run_goal.dispatch", side_effect=sea.dispatch),
@@ -449,24 +479,64 @@ class ItGoesPortToPort(unittest.TestCase):
         self.assertIn("1 could not be read", r.reason)
 
 
+class PortsThatOverlapAreLookedAtCloser(unittest.TestCase):
+    """Seville's `102,902`, half under Ceuta's name, read as three digits (live 2026-12-16)."""
+
+    def test_a_covered_number_that_reads_low_is_not_believed(self):
+        sea = _Sea({"Casablanca": 4, "Tangier": 2000, "Ceuta": 2000, "Seville": 102902}, "Ceuta")
+        sea.covered, sea.apart = {"Seville": LOW}, 120           # and it is the nearer
+        r = _run(sea)
+        self.assertEqual((r.status, sea.invested), (DONE, ["Casablanca"]), r.reason)
+        self.assertIn("zoom in", sea.sent)
+        self.assertNotIn("open Seville", sea.sent)
+        self.assertEqual([a for a in sea.sent if a.startswith("tap ")], [],
+                         "nor is the number the ship stands on")
+        self.assertNotIn("could not be read", r.reason)
+
+    def test_a_low_one_is_opened_from_close_up_and_sailed_to(self):
+        for reading in (LOW, UNSURE):
+            sea = _Sea({"Ceuta": 2000, "Malaga": 2000, "Seville": 4, "Faro": 2000}, "Ceuta")
+            sea.covered = {"Seville": reading}
+            r = _run(sea)
+            self.assertEqual((r.status, sea.invested), (DONE, ["Seville"]), r.reason)
+            first = sea.sent.index("open Seville")
+            self.assertEqual(sea.sent[first - 2:first], ["drag", "zoom in"])
+            self.assertEqual(sea.level, 1.0)
+
+    def test_a_number_in_full_view_needs_no_zoom(self):
+        sea = _Sea(_EAST, "Jolo")
+        _run(sea)
+        self.assertNotIn("zoom in", sea.sent)
+
+    def test_one_that_cannot_be_opened_even_so_is_reported(self):
+        sea = _Sea({"Ceuta": 2000, "Seville": 4}, "Ceuta", unopenable=("Seville",))
+        sea.covered = {"Seville": LOW}
+        r = _run(sea)
+        self.assertEqual((r.status, sea.invested), (DONE, []))
+        self.assertIn("1 could not be read", r.reason)
+
+
 class WhateverInterruptsIt(unittest.TestCase):
     """The same interruption at every touch of the run in turn."""
 
-    def _at_every_step(self, happen, name):
+    def _at_every_step(self, happen, name, covered=()):
         # Two in sight, and one that only a dragged map shows.
         ports = {str(i): 5 if i in (2, 5, 7) else 1000 for i in range(9)}
         clean = _Sea(ports, "6")
+        clean.covered = dict(covered)
         _run(clean)
         self.assertIn("drag", clean.sent)
         for k in range(1, clean.acts + 1):
             sea = _Sea(ports, "6", interrupt=lambda n, w, k=k: n == k and happen(w))
+            sea.covered = dict(covered)
             r = _run(sea)
             with self.subTest(name, step=k, was=clean.sent[k - 1]):
                 self.assertEqual((r.status, sorted(set(sea.invested))),
                                  (DONE, ["2", "5", "7"]), (r.reason, sea.sent))
 
     def test_a_swallowed_tap(self):
-        self._at_every_step(lambda _w: True, "swallowed")
+        for covered in ({}, {"5": LOW, "4": LOW}):
+            self._at_every_step(lambda _w: True, "swallowed", covered)
 
     def test_a_notice_over_everything(self):
         def notice(w):
@@ -474,7 +544,8 @@ class WhateverInterruptsIt(unittest.TestCase):
                 return False
             w.behind, w.where = w.where, "transient"
             return True
-        self._at_every_step(notice, "notice")
+        for covered in ({}, {"5": LOW, "4": LOW}):
+            self._at_every_step(notice, "notice", covered)
 
 
 class ARefusalIsNotOnItsWay(unittest.TestCase):

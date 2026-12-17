@@ -23,6 +23,11 @@ every other digit is 15 to 18 px. A first digit that fits neither is unsure.
 PLATES OVERLAP, so a plate is found by its EDGES. Where two touch they are one blob, but the row
 just inside a plate's own top or bottom edge still has its full width. What is left unsure (both
 edges partly covered) is reported as unsure. It is never called fine.
+
+A COVERED PLATE CAN ALSO BE WRONG ABOUT BEING LOW: under Ceuta's name, Seville's `102,902` shows 66 px
+and reads as three digits. So each plate says whether it is WHOLE. Against 142 plates the run tapped
+(2026-12-13 to 16), leaving out the port the fleet was in: a whole one that read low was the right
+port 87 times in 91, a covered one 7 in 19, and none of the 4 was an overlap.
 """
 from __future__ import annotations
 
@@ -52,6 +57,7 @@ _RED_PIXELS_MIN = 50            # measured 236-436 in a red number, 0 in a dark 
 class Plate:
     box: Tuple[int, int, int, int]
     verdict: str
+    whole: bool = True           # nothing lies over its edge, so the verdict can be relied on
 
     @property
     def centre(self) -> Tuple[int, int]:
@@ -87,6 +93,19 @@ def _edges(mask, step: int) -> List[Tuple[int, int, int]]:
             else:
                 found.append((x1, x2, y))
     return found
+
+
+def _is_whole(mask, box) -> bool:
+    """Is the plate's colour unbroken just inside all four of its sides?"""
+    x1, y1, x2, y2 = box
+    h, w = mask.shape
+    if x1 < 0 or y1 < 0 or x2 > w or y2 > h:
+        return False
+    sides = (mask[y1 + 1:y1 + 5, x1 + 6:x2 - 6].mean(axis=1),
+             mask[y2 - 5:y2 - 1, x1 + 6:x2 - 6].mean(axis=1),
+             mask[y1 + 6:y2 - 6, x1 + 1:x1 + 6].mean(axis=0),
+             mask[y1 + 6:y2 - 6, x2 - 6:x2 - 1].mean(axis=0))
+    return all(side.max() >= 0.95 for side in sides)
 
 
 def _starts_with_one(rgb, box):
@@ -180,7 +199,7 @@ def read_plates(frame, *, ignore: Sequence[Tuple[int, int, int, int]] = (),
             verdict = LOW
         else:
             verdict = UNSURE
-        out.append(Plate((x1, y1, x2, y2), verdict))
+        out.append(Plate((x1, y1, x2, y2), verdict, _is_whole(mask, (x1, y1, x2, y2))))
     return out
 
 

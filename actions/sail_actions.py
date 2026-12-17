@@ -3305,8 +3305,17 @@ def _world_map_tab_strip(frame) -> list:
     # ONE ROW. The order says nothing about height, and the lit tab's own label is erased with the
     # bleed: a map label further down, `Port Said`, stood in for `Port`, and the tap that should
     # have chosen the tab opened that port (live 2026-12-13). Dropped, the tab is read again below.
-    row = sorted(t[2] for t in out)[len(out) // 2] if out else 0
-    out = [t for t in out if abs(t[2] - row) <= _TAB_ROW_TOL]
+    #
+    # THE ROW'S HEIGHT COMES FROM THE LABELS THAT ARE ONLY A LABEL. A box can swallow what the map
+    # draws above and below a tab: live 2026-12-16 `Explore` and `Route` came back 200 px tall with
+    # their middles at 100, outvoted `Port` and `Trade` at 52, and the two good ones were dropped. A
+    # tall box is in the row when it reaches across it, and its tab is at the row's height.
+    if out:
+        label = 1.5 * min(y2 - cy for _n, _cx, cy, y2 in out)
+        short = sorted(cy for _n, _cx, cy, y2 in out if y2 - cy <= label)
+        row = short[len(short) // 2]
+        out = [(n, cx, cy, y2) if y2 - cy <= label else (n, cx, row, y2) for n, cx, cy, y2 in out
+               if abs(cy - row) <= (_TAB_ROW_TOL if y2 - cy <= label else y2 - cy)]
     return _recover_missing_tabs(frame, out)
 
 

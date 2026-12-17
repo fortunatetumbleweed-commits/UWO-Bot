@@ -5,13 +5,19 @@
 Live that day the bare world map was read as an open port list, "closing the list" closed the map,
 and it opened the map and closed it again until the run ended, eight ports in.
 
+THE GOAL IS WHAT IS ASKED ABOUT (user, 2026-12-16). Every screen is opened for a goal, and which tab
+is lit or which list is open is a means to it. Asked why the Port tab could not be selected, Claude
+said it WAS selected and had nothing to offer; a port to invest in was in view all along.
+
 THREE GOES, THEN ASK. `note` is told what every step amounted to. The third time one comes out the
 same for the same goal, Claude is shown the last few steps and EVERY SCREEN IN THE CIRCLE, says which
 of them it goes wrong on, and picks one way out of there. Every screen, because the step that came
 round three times need not be the one at fault: shown only the port the map had closed onto, Claude
 blamed a harmless card on it, three times over.
 
+    go_on            the goal can be worked on from this screen; what the bot insists on is no need
     read_as          the bot took the screen for something it is not, and this is what it is
+    zoom_in / nudge  things on a map cover each other: look closer, or move it a little
     tap_control / tap_outside / wait       as for an unknown screen, under the same refusals
     leave_alone      nothing to try: the run reports it and stops, as it did before
 
@@ -37,7 +43,8 @@ from brain.dispatcher import FINISHED, WORKING
 LESSONS_DIR = Path(__file__).resolve().parents[1] / "memory/knowledge/learned_stuck"
 
 HELPED, GIVE_UP = "helped", "give up"      # what `note` may answer; None is "carry on"
-READ_AS = "read_as"
+READ_AS, GO_ON = "read_as", "go_on"        # said to the activity; the other answers are done by hand
+_MOVES = ("zoom_in", "nudge")              # done by the activity, to its own picture
 
 _GOES = 3                 # the same step this many times is a circle (user, 2026-12-16)
 _MAX_SCENES = 3           # screens of one circle shown to Claude
@@ -46,9 +53,12 @@ _MAX_ANSWERS = 3          # different answers tried for one goal before giving u
 _PROMPT = """\
 You are the eyes of a bot playing the mobile game "Uncharted Waters Origin". It is going round in
 circles: it knows every screen it meets, but it keeps doing the same thing and gets no further.
-Find out what it has wrong, and choose the one thing that gets it going again.
 
-What it is trying to do: {goal}
+ITS GOAL, which decides everything: {goal}
+{reached_by}
+Every screen was opened for that goal, and anything else the bot does or checks is only a means to
+it. A means that fails does not matter when the goal can be reached without it.
+Choose the one thing that gets the bot closer to its goal.
 
 Its last steps, oldest first:
 {steps}
@@ -61,16 +71,21 @@ bot calls it, what it did there, and what it found there as [id] (x,y) text and,
 First look at each picture and say what is really there. Do not take the bot's word for it: a bot
 going in circles has usually misread one of the screens, or does something there that does not do
 what it thinks. Compare what it says it did with what the picture shows and with where it ended up.
-Then answer:
+Then ask of each picture: does it already show what the goal needs, whatever the bot says it is
+missing or refuses to go on without? If so, that is the way on. Now answer:
 
 - picture: the number of the picture where it goes wrong.
 - name: a short snake_case name for this KIND of trouble, without places, names or numbers.
 - what_it_is: one or two sentences: what the bot has wrong.
 - action, to be done the next time that screen comes up:
+    go_on         only for a picture marked GO_ON: it already shows what the goal needs. The bot
+                  will stop insisting on what it was missing and work on the goal from there.
     read_as       only for a picture with READINGS listed: the bot took the screen for the wrong
                   one. Give the right one in `reading`, and it will do what it does for that one.
-    tap_control   tap one of the CONTROLS, given in control_id, instead of what it did
+    tap_control   tap one of the CONTROLS, given in control_id, as the next step to the goal
     tap_outside   tap an empty place, to close something that has no close control
+    zoom_in, nudge    only for a picture with MOVES listed: the picture itself is in the way, with
+                  things drawn over each other or behind a button, and this would clear it
     wait          it only needs time
     leave_alone   nothing here would help, or it is a decision about money, cargo, ships or crew
   Never choose a control that buys, spends, confirms or discards anything.
@@ -83,8 +98,8 @@ Then answer:
 """
 
 _FIELDS = {**{k: v for k, v in _screens._ANSWER["properties"].items() if k != "belongs_to_work"},
-           "action": {"type": "string", "enum": [READ_AS, _screens.TAP, _screens.TAP_OUTSIDE,
-                                                 _screens.WAIT, _screens.LEAVE_ALONE]},
+           "action": {"type": "string", "enum": [GO_ON, READ_AS, _screens.TAP, _screens.TAP_OUTSIDE,
+                                                 *_MOVES, _screens.WAIT, _screens.LEAVE_ALONE]},
            "reading": {"type": "string"}, "picture": {"type": "integer"}}
 _ANSWER = {"type": "object", "properties": _FIELDS, "required": list(_FIELDS),
            "additionalProperties": False}
@@ -126,6 +141,7 @@ class StuckWatch:
         self._scenes: dict = {}                   # (state, reading) -> the latest `_Scene` there
         self._remedy: Optional[dict] = None       # the answer being tried
         self._to_do = False                       # its one tap has not been made yet
+        self._mover: Any = None                   # the activity a move is asked of
         self._corrected: Any = None               # the activity whose reading was put right
         self._tried: list = []
         self._no_answer: set = set()              # steps nobody had an answer for
@@ -135,6 +151,9 @@ class StuckWatch:
         """`here` is what the step amounted to. HELPED: something was arranged, go on from here."""
         result = record.get("result")
         about = (repr(d.goal), here[3])           # the order in full, and how far the task has got
+        # "LOOK AGAIN, 2 OF 4" IS THE SAME STEP AS "1 OF 4". Counted as different ones, eight looks
+        # at a map whose tabs could not be read never came to three (live 2026-12-16).
+        here = (*here[:5], tuple(kv for kv in here[5] if kv[0] != "unread_looks"))
         if about != self._about:
             self.goal_over(result)
             self._about = about
@@ -163,7 +182,7 @@ class StuckWatch:
         if times < 2 or here in self._no_answer or not self._scenes:
             return None
         if times < _GOES:
-            known = None if self._remedy else self._known(type(d.goal).__name__)
+            known = None if self._remedy else self._known(_goal_name(d.goal))
             return self._try(*known, d) if known else None
         if self._remedy is not None:
             self._tried.append(_in_words(self._remedy))
@@ -183,12 +202,15 @@ class StuckWatch:
         return self._try(*answer, d)
 
     def _try(self, lesson: dict, activity: Any, d: Any) -> str:
-        self._remedy, self._to_do = lesson, lesson["action"] != READ_AS
+        self._remedy, self._to_do = lesson, lesson["action"] not in (READ_AS, GO_ON)
+        self._mover = activity
         self._counts.clear()
         self._last, self._row = None, 0
         if lesson["action"] == READ_AS:
             activity.read_as = {lesson["reading"]: lesson["read_as"]}
             self._corrected = activity
+        elif lesson["action"] == GO_ON:
+            activity.go_on, self._corrected = True, activity
         d.forget_what_is_in_flight()
         logger.info(f"[stuck] trying: {_in_words(lesson)}")
         return HELPED
@@ -198,8 +220,12 @@ class StuckWatch:
         """The remedy's one action, when its screen is up again. What was done, or None."""
         lesson, frame = self._remedy, getattr(state, "frame", None)
         if not self._to_do or frame is None or where != lesson["where"] \
-                or type(goal).__name__ != lesson["goal"]:
+                or _goal_name(goal) != lesson["goal"]:
             return None
+        if lesson["action"] in _MOVES:
+            self._to_do = False
+            self._mover.move(lesson["action"], frame)
+            return _in_words(lesson)
         lines = self._hands.read_lines(frame)
         if not _screens.matches(lesson, lines):
             return None
@@ -226,6 +252,8 @@ class StuckWatch:
     def _drop_the_remedy(self) -> None:
         if self._corrected is not None:
             self._corrected.read_as = {}
+            if hasattr(self._corrected, "go_on"):
+                self._corrected.go_on = False
         self._remedy, self._to_do, self._corrected = None, False, None
 
     def _known(self, goal: str) -> Optional[tuple]:
@@ -252,6 +280,8 @@ class StuckWatch:
                  for s in scenes]
         prompt = _PROMPT.format(
             goal=d.goal, steps="\n".join(f"  {s}" for s in self._steps),
+            reached_by=(f"It is reached by {d.goal.reached_by}."
+                        if getattr(d.goal, "reached_by", "") else ""),
             scenes="\n".join(s.described(i, *seen)
                              for i, (s, seen) in enumerate(zip(scenes, found), 1)),
             tried=("Already tried, and it did NOT help: " + "; ".join(self._tried) + "\n"
@@ -273,11 +303,18 @@ class StuckWatch:
                 return None
             lesson = {"name": _screens._safe_name(answer["name"]), "action": READ_AS,
                       "what_it_is": answer["what_it_is"], "why": answer["why"], "read_as": right}
+        elif answer["action"] in (GO_ON, *_MOVES):
+            if not (scene.may_go_on if answer["action"] == GO_ON
+                    else answer["action"] in scene.moves):
+                logger.warning(f"[stuck] that screen has no use for {answer['action']}")
+                return None
+            lesson = {"name": _screens._safe_name(answer["name"]), "action": answer["action"],
+                      "what_it_is": answer["what_it_is"], "why": answer["why"], "control": ""}
         else:
             lesson = _screens._lesson_from(answer, lines, controls)
         if lesson is None:
             return None
-        return {**lesson, **scene.key(type(d.goal).__name__)}, scene.activity
+        return {**lesson, **scene.key(_goal_name(d.goal))}, scene.activity
 
 
 @dataclass(frozen=True)
@@ -293,6 +330,14 @@ class _Scene:
     def readings(self) -> dict:
         return getattr(self.activity, "READINGS", None) or {}
 
+    @property
+    def moves(self) -> dict:
+        return getattr(self.activity, "MOVES", None) or {}
+
+    @property
+    def may_go_on(self) -> bool:
+        return hasattr(self.activity, "go_on")
+
     def key(self, goal: str) -> dict:
         return {"where": self.where, "reading": self.reading, "did": _words(self.did), "goal": goal}
 
@@ -302,10 +347,20 @@ class _Scene:
                + f". There it: {self.did}",
                "LINES", _screens._listed_lines(lines), "CONTROLS",
                _screens._listed_controls(controls)]
+        if self.may_go_on:
+            out.append("GO_ON may be answered for this picture")
+        if self.moves:
+            out += ["MOVES it can make here",
+                    *(f"  {name}: {does}" for name, does in self.moves.items())]
         if self.reading and self.readings:
             out += ["READINGS it can choose between here",
                     *(f"  {name}: {means}" for name, means in self.readings.items())]
         return "\n".join(out)
+
+
+def _goal_name(goal: Any) -> str:
+    """What KIND of goal this is: finding a village and taking a saved route are one class of order."""
+    return ":".join(filter(None, (type(goal).__name__, getattr(goal, "kind", None))))
 
 
 def _in_words(lesson: dict) -> str:

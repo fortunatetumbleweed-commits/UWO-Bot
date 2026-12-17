@@ -216,6 +216,14 @@ def zoom_map_to_normal(*, why: str, frame=None, dwell: str = "panel") -> None:
     settle(dwell)
 
 
+def zoom_map_in(*, why: str, frame=None, dwell: str = "panel") -> None:
+    """The world map one level closer, about the middle of the screen."""
+    from actions.adb_actions import mouse_wheel
+    logger.info(f"[ui] zoom the map in — {why}")
+    mouse_wheel(*screen_centre(frame), 1)
+    settle(dwell)
+
+
 def back(frame=None, *, why: str = "", dwell: str = "panel") -> bool:
     """Leave the current screen by ITS OWN control — never Android BACK.
 

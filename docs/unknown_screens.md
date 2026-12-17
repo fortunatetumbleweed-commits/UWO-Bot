@@ -73,12 +73,23 @@ again. User: *"after 3 tries it should ask Claude … both cases it should ask C
 proceed, and learn how to handle it."*
 
 - **When**: the same step comes out the same for the third time for one goal. Both loops in
-  `brain/run_goal.py` ask `StuckWatch.note` after every step.
+  `brain/run_goal.py` ask `StuckWatch.note` after every step. The count of looks at a screen that
+  could not be read (`unread_looks`) is left out of the comparison: with it, 1/4, 2/4 and 3/4 were
+  three different steps and Claude was never asked.
+- **What is asked about is the GOAL** (user, 2026-12-16: *"every screen is accessed with a goal, so
+  the goal is the deciding factor, and it is also what should be asked to Claude when it is stuck"*).
+  The map alone is opened for a village, a port, a port to invest in or a saved route. Each goal says
+  what it is and, in `reached_by`, what reaches it. Which tab is lit is only a means.
 - **What Claude sees**: the last steps, and every screen in the circle (up to three) with what the bot
   took it for and what it did there. Every screen, because the step that repeated need not be the one
   at fault: in a replay that showed only the port, Claude blamed a harmless card on it three times.
-- **What it may answer**: the actions above, and `read_as`: the bot took this screen for the wrong
-  one. An activity allows that by declaring `READINGS` and keeping `reading` / `read_as`; only
+- **What it may answer**: the actions above, and these. `go_on`: the screen already shows what the
+  goal needs, so stop insisting on what was missing; an activity allows that with a `go_on` switch.
+  `zoom_in` and `nudge` (user, 2026-12-16: *"when stuck on world map, zoom or swipe slightly is also
+  an option"*): things on the map cover each other, so look closer or drag it a little. An activity
+  offers them as `MOVES` and does them itself, because zooming changes every distance on the map: the
+  search divides by 3.07 while zoomed, and goes back to the normal level before it says "none in sight".
+  `read_as`: the bot took this screen for the wrong one. An activity allows that by declaring `READINGS` and keeping `reading` / `read_as`; only
   `WorldMapActivity` does so far. A corrected reading lasts until the goal changes.
 - **What is kept**: an answer after which the goal was REACHED, in `memory/knowledge/learned_stuck/`.
   It is used without asking the first time the same step repeats, never on a first go.
@@ -86,6 +97,13 @@ proceed, and learn how to handle it."*
 
 Replayed on that run's own frames with the old detector, Claude answered *read destination_list as
 map_open* and the search went on. The misreading itself is fixed too, so this has not fired live.
+
+**The same day, the tab.** At Málaga the Port tab was lit and a port to invest in was in view, but the
+number `800` drawn above the tabs spoiled the reading of them, and the run ended without looking at
+the map. Asked about the tab, Claude had nothing to offer. Now `WorldMapActivity` asks first whether
+the goal can be worked on from the screen as it is (`_shows_what_is_needed`), and needs the tab only
+when it cannot. Replayed with that check switched off too, Claude was asked on the third look and
+answered `go_on`, and the bot went on to open a low port.
 
 ## The bot's own windows are known by their title
 

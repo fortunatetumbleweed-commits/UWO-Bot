@@ -78,6 +78,38 @@ Over 1,007 numbers in 350 recorded maps the width separated three digits from fo
 City Info's row is judged the same way, by counting digits and looking for a comma
 (`vision/region_detectors/city_info.py`).
 
+## Ports that overlap (2026-12-17)
+
+At the normal size Seville's name, number and icon lie under Ceuta's. What shows of its `102,902` is
+66 px wide and reads as three digits, so a port that is fine looked low, and a tap there opens
+whatever lies on top. One step closer everything stands clear.
+
+**The sign is the number's own plate:** is its colour unbroken just inside all four sides? If not,
+something lies over it (`Plate.whole`). Checked against 128 recorded taps whose City Info told the
+truth, leaving out the port the fleet was in and 4 that read as no plate any more:
+
+| The plate | read low, and was | read low, and was not | unsure, and was not low |
+|---|---|---|---|
+| whole | 87 | 4: three taps that opened nothing, and Jeddah, whose City Info said 1,000 | 2 |
+| covered | 7 | 12 | 12 |
+
+**When the port it would tap next is covered**, and only then, the search
+
+1. drags it towards the middle, unless it is near enough already;
+2. zooms in one step (3.07 times; the numbers stand 29 px lower there, under a castle);
+3. reads again only what is within overlapping distance of it, and opens a low one from there;
+4. finding none, zooms back, centres, and goes on with the rest of the map as it was.
+
+It costs about as much as one wrong tap (a minute), so a number in full view never gets one. A place
+is looked at once per search. **Every zoom has to show that it changed the map**: nothing on the
+screen names the level, and one swallowed zoom would have every distance read 3 times too long.
+
+Two other signs were tried and dropped. Where the port chart puts each name is off by 30 px or more,
+too coarse for this. A green icon with no number over it is not a hidden number: all 19 found in 25
+maps were ports that take no investment from us (Lisboa, Athens, Amsterdam).
+
+**Not covered:** a port whose number AND icon are both hidden completely. None was seen.
+
 ## Looking further
 
 In this order, and only as far as needed:

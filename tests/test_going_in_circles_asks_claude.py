@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from brain import run_goal, stuck
-from brain.dispatcher import ActivityResult, FINISHED, UNRECOGNISED, WORKING
+from brain.dispatcher import ActivityResult, FINISHED, UNREAD, UNRECOGNISED, WORKING
 from brain.unknown_screens import UnknownScreens
 from vision.omniparser import DetectedElement
 
@@ -24,6 +24,7 @@ CONTROLS = [DetectedElement(x1=140, y1=10, x2=200, y2=80, label="icon", confiden
 @dataclass(frozen=True)
 class _Goal:
     what: str = "find a low port"
+    reached_by = "tapping a low number"
 
     def __str__(self):
         return self.what
@@ -81,7 +82,7 @@ def _answer(**kw):
 
 @pytest.fixture
 def go(monkeypatch):
-    def run(*answers):
+    def run(*answers, activity=_Map):
         world, asked, answers = _World(), [], list(answers)
 
         def ask(frames, prompt):
@@ -101,7 +102,7 @@ def go(monkeypatch):
         monkeypatch.setattr("brain.perceive._the_game_has_gone_and_was_relaunched", lambda: False)
         monkeypatch.setattr("actions.adb_actions.tap", lambda *a, **k: world.__setattr__(
             "fixed", True))
-        runner, activity = _Runner(), _Map(world)
+        runner, activity = _Runner(), activity(world)
         run_goal.run_task(runner, perceive=world.perceive, activities={"world_map": activity},
                           max_ticks=80)
         return types.SimpleNamespace(runner=runner, asked=asked, world=world, map=activity)
@@ -192,3 +193,77 @@ def test_work_that_is_moving_is_never_asked_about():
     for port in "abcdef":
         _note(watch, d, ActivityResult(WORKING, {"did": "centred the map"}), goal=port)
     assert asked == []
+
+
+def test_looking_again_at_the_same_screen_counts_as_the_same_step():
+    """Málaga, 2026-12-16: 'look again 1/4, 2/4, 3/4' were three different steps, so nobody asked."""
+    asked = []
+    watch = stuck.StuckWatch(ask_fn=lambda _f, prompt: asked.append(prompt), hands=UnknownScreens(
+        read_lines=lambda _f: [], read_controls=lambda _f: []))
+    d = types.SimpleNamespace(acted_on=(None, "world_map", FRAME), goal=None, last=None,
+                              forget_what_is_in_flight=lambda: None)
+    for look in (1, 2, 3):
+        _note(watch, d, ActivityResult(UNREAD, {"tab": "port", "unread_looks": look}),
+              state="world_map")
+    assert len(asked) == 1
+
+
+# ── the goal is what is asked about, and what decides (user, 2026-12-16) ────────────────────
+
+class _Insists:
+    """Will not work without its tab, though the goal does not need it."""
+    name, SERVES, GOALS, go_on = "world_map", ("world_map",), (_Goal,), False
+
+    def __init__(self, world):
+        self.world = world
+
+    def work(self, goal, state):
+        if self.go_on:
+            return ActivityResult(FINISHED, {"port": "Casablanca"})
+        self.world.on = "port_overworld"
+        return ActivityResult(WORKING, {"did": "could not select the tab"})
+
+
+def test_claude_is_asked_about_the_goal_and_can_say_go_on(go):
+    w = go(_answer(action="go_on", reading=""), activity=_Insists)
+    assert "ITS GOAL, which decides everything: find a low port" in w.asked[0]
+    assert "It is reached by tapping a low number." in w.asked[0]
+    assert "GO_ON may be answered" in w.asked[0]
+    assert w.runner.result.observed["port"] == "Casablanca"
+    assert w.map.go_on is False, "only for this goal"
+    assert go(activity=_Insists).asked == [], "and it is learned"
+
+
+class _Covered(_Insists):
+    """What it is after is behind something until the map is moved."""
+    MOVES, moved = {"nudge": "drag the map a little"}, False
+
+    def move(self, name, frame):
+        self.moved = self.go_on = name == "nudge"
+
+
+def test_the_map_itself_can_be_moved(go):
+    w = go(_answer(action="nudge", reading=""), activity=_Covered)
+    assert "nudge: drag the map a little" in w.asked[0]
+    assert w.map.moved and w.runner.result.observed["port"] == "Casablanca"
+    assert go(_answer(action="zoom_in", reading=""), activity=_Covered).asked == [], "learned"
+
+
+def test_a_move_the_screen_does_not_offer_is_refused(go):
+    assert go(_answer(action="zoom_in", reading=""), activity=_Covered).runner.result is None
+
+
+def test_go_on_is_refused_where_nothing_listens_to_it(go):
+    w = go(_answer(action="go_on", reading=""))
+    assert w.runner.result is None and not hasattr(w.map, "go_on")
+
+
+def test_every_errand_on_the_world_map_says_what_reaches_it():
+    from brain.activities import world_map as wm
+    for goal in (wm.ChooseDestination("San Village", "village"), wm.ChooseDestination("Faro"),
+                 wm.ChooseDestination("Sans to London", "route"), wm.RemoteCheck("San Village"),
+                 wm.ReadEventSchedule(), wm.MoveViaLocationInfo("Bremen"), wm.FindLowPort()):
+        assert goal.reached_by, goal
+    assert {type(g) for g in (wm.ChooseDestination(""), wm.RemoteCheck(""), wm.ReadEventSchedule(),
+                              wm.MoveViaLocationInfo(""), wm.FindLowPort())} \
+        == set(wm.WorldMapActivity.GOALS)

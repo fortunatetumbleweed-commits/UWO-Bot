@@ -47,6 +47,14 @@ class ChooseDestination:
     def __str__(self) -> str:
         return f"choose {self.kind} {self.where!r} on the world map"
 
+    @property
+    def reached_by(self) -> str:
+        if self.kind == "route":
+            return (f"tapping {self.where!r} in the list of saved routes, which the Route tab shows, "
+                    "and then Move")
+        return (f"tapping {self.where!r}, on the map itself or in the list of {self.kind}s at the "
+                "left, and then the button that sails there")
+
 
 @dataclass(frozen=True)
 class RemoteCheck:
@@ -72,6 +80,11 @@ class RemoteCheck:
     def __str__(self) -> str:
         return f"remote-check {self.village!r}" + (f" for {self.good!r}" if self.good else "")
 
+    @property
+    def reached_by(self) -> str:
+        return (f"tapping {self.village!r}, on the map itself or in the list of villages at the left, "
+                "and reading the Barter tab of the info panel that opens")
+
 
 @dataclass(frozen=True)
 class ReadEventSchedule:
@@ -87,6 +100,10 @@ class ReadEventSchedule:
     def __str__(self) -> str:
         return "read the trade event schedule"
 
+    @property
+    def reached_by(self) -> str:
+        return "tapping the Trade Event Schedule button and reading the table that opens"
+
 
 @dataclass(frozen=True)
 class MoveViaLocationInfo:
@@ -101,6 +118,10 @@ class MoveViaLocationInfo:
 
     def __str__(self) -> str:
         return f"move to {self.where!r} via Location Info"
+
+    @property
+    def reached_by(self) -> str:
+        return f"opening the info panel of {self.where!r} and tapping Move in it"
 
 
 @dataclass(frozen=True)
@@ -126,6 +147,13 @@ class FindLowPort:
 
     def __str__(self) -> str:
         return f"find the nearest port below {self.below:,} investment points"
+
+    @property
+    def reached_by(self) -> str:
+        return (f"tapping a port whose number on the map, its investment points, is below "
+                f"{self.below:,}; the City Info window that opens confirms it"
+                + (f". Not these, they are done with or closed to us: {', '.join(self.skip)}"
+                   if self.skip else ""))
 
 
 def _keyable_query(name: str, limit: int | None = None) -> str:
@@ -188,6 +216,14 @@ class WorldMapActivity:
     READINGS = _ctx.READINGS
     reading: Optional[str] = None
     read_as: Mapping[str, str] = {}
+    go_on = False              # Claude: the goal can be worked on from here, stop insisting
+    # What may be done to the map itself when it is the picture that is in the way (user, 2026-12-16).
+    MOVES = {"zoom_in": "show the map three times larger: names and numbers that cover each other come "
+                        "apart, and fewer ports are in view",
+             "nudge": "drag the map a little, so that what is drawn behind the tabs, a button or the "
+                      "edge comes out from under it"}
+    _zoom = 1.0                # how much larger than the normal level the map is shown
+    _tab_taken: Optional[str] = None
     GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo,
                     FindLowPort)
 
@@ -251,12 +287,15 @@ class WorldMapActivity:
         self._goal_key: Optional[tuple] = None
         self._low = _LowPortSearch()
         self._zoom_set = False     # by this run; the map keeps it from then on
+        self._map_level = 1.0      # where the last zoom put the map, through closing it and sailing
+        self._unzoomed = None      # the frame before a zoom that ought to have changed the map
 
     # ── the one entry point ──────────────────────────────────────────────────
     def work(self, goal: Any, state: Any) -> ActivityResult:
         # The tick's frame, for the helpers that take no state. Cleared implicitly each
         # tick because it is set each tick.
         self._tick_frame = getattr(state, "frame", None)
+        self._tab_taken = None
         where = getattr(state, "state", None) or getattr(state, "location", None)
         if where is not None and where not in self.SERVES:
             return ActivityResult(UNRECOGNISED, {"state": where},
@@ -274,6 +313,7 @@ class WorldMapActivity:
                getattr(goal, "left", None), getattr(goal, "origin", None))
         if key != self._goal_key:
             self._low = _LowPortSearch()
+            self._back_to_the_normal_zoom()
             self._goal_key, self._typed, self._scrolls = key, 0, 0
             self._type_attempts, self._pending_query = 0, None
             self._kb_clears = 0
@@ -290,7 +330,8 @@ class WorldMapActivity:
             self._rewinds = 0
 
         # THE TAB BEFORE THE RAIL. The rail belongs to whichever tab is lit, so touching it
-        # first is reading another list's rows.
+        # first is reading another list's rows. But the tab is only a MEANS: not being able to
+        # read it stops nothing that this goal does not need it for (`_shows_what_is_needed`).
         wanted_tab = self._TAB_FOR.get(goal.kind, "port")
         if not self._ensure_tab(wanted_tab, goal):
             return ActivityResult(UNREAD, {"tab": wanted_tab},
@@ -990,10 +1031,13 @@ class WorldMapActivity:
         # THEN THE ZOOM, because distances are measured on this map. Set once, and again when no port
         # is named: the two wider levels draw none (live 2026-12-13, the map had been left on one of
         # them and everything read 2.8 times too near).
-        if not self._zoom_set or (s.zooms < 2 and not _names_are_drawn(els)):
-            s.zooms, self._zoom_set, s.centred = s.zooms + 1, True, False
-            ui.zoom_map_to_normal(frame=frame, why="world map: distances are measured on it")
+        if not self._zoom_set or (s.zooms < _MAX_ZOOMS and not _names_are_drawn(els)):
+            s.zooms, s.centred = s.zooms + 1, False
+            self._set_zoom(1.0, frame, "distances are measured on it")
             return did("set the map's zoom")
+        if self._zoom_was_lost(frame):
+            self._set_zoom(self._zoom, frame, "the last zoom changed nothing")
+            return did("zoomed the map again")
 
         # THEN THE CENTRE. The middle of the screen stands for the fleet, so it has to be there:
         # opening a port's City Info moves the map to that port.
@@ -1015,23 +1059,23 @@ class WorldMapActivity:
         # THEN THE VIEW. Where the fleet is first; with nothing low there, an inch further each way.
         if not s.measure(frame):
             return did("lost track of the map while dragging it; centring again")
-        drag = s.drag_wanted()
-        if drag is not None:
-            s.dragged = frame
-            ui.drag(round(drag[0] / _MAP_PER_FINGER), round(drag[1] / _MAP_PER_FINGER),
-                    frame=frame, why=f"world map: from {s.view} towards {s.targets[0]}")
-            return did(f"dragged the map from {s.view} towards {s.targets[0]}, try {s.still}")
+        moved = self._move_the_view(frame)
+        if moved:
+            return did(moved)
 
         mx, my = frame.width // 2, frame.height // 2
+        k = self._zoom
+        lower = _LOWER_CLOSE_UP if k != 1.0 else 0
 
         def _under(p):
-            return abs(p.centre[0] - mx) < 40 and abs(p.centre[1] - my) < 30
+            return (abs(p.centre[0] - mx) < 40 + lower // 2
+                    and abs(p.centre[1] - my - lower) < 30 + lower // 2)
 
         furniture = _map_furniture(frame, els, mode)
         # From here on every position is the one it has on the CENTRED map, whatever is in view.
         plates = [s.centred_place(p) for p in read_plates(frame, ignore=furniture, below=goal.below)]
         s.views.append((s.view, furniture, frame.width, frame.height))
-        if s.view != (0, 0):
+        if s.view != (0, 0) or s.before is not None:        # that port was settled from the centre
             plates = [p for p in plates if not (p.verdict == UNSURE and _under(p))]   # the ship
         elif plate_under_the_ship(frame):
             # THE PORT THE FLEET STANDS IN. Its icon covers a one-digit plate so well that nothing
@@ -1042,10 +1086,12 @@ class WorldMapActivity:
                 plates = [p for p in plates if p not in under] + [
                     Plate((mx - 22, my - 17, mx + 22, my + 26), UNSURE)]
         plates = [p for p in plates
-                  if p.verdict in (LOW, UNSURE) and not s.has_judged(p.centre)]
+                  if p.verdict in (LOW, UNSURE) and not s.has_judged(p.centre)
+                  and (s.near is None or _is_near(p.centre, s.near, k))]
         # WHAT THE SUPPLIES CANNOT REACH IS PASSED OVER, however near it looks: Beirut is 477 px from
         # Baghdad and 42 days round Africa (live 2026-12-13).
-        days = {p.centre: _days_to(goal, p.centre[0] - mx, p.centre[1] - my) for p in plates}
+        days = {p.centre: _days_to(goal, (p.centre[0] - mx) / k, (p.centre[1] - my) / k)
+                for p in plates}
         too_far = [p for p in plates if not _under(p) and _beyond(goal, days[p.centre])]
         s.beyond.update(p.centre for p in too_far)
         plates = [p for p in plates if p not in too_far]
@@ -1058,9 +1104,19 @@ class WorldMapActivity:
                     f"judged {len(s.judged)}, unread {s.unread}, too far {len(too_far)}")
         # What earlier maps left behind and this search has not had in view, then what it sees
         # now and does not choose.
-        elsewhere = [p for p in goal.left if not s.has_seen((mx + p[0], my + p[1]))
+        elsewhere = [p for p in goal.left if not s.has_seen((mx + p[0] * k, my + p[1] * k))
                      and not _beyond(goal, _days_to(goal, *p))]
-        s.left = elsewhere + [(p.centre[0] - mx, p.centre[1] - my) for p in plates[1:]]
+        if s.before is not None:                   # a close look: the rest of the map is as it was
+            elsewhere = [p for p in s.before.left
+                         if not _is_near((mx + p[0], my + p[1]), s.before.close_on, 1.0)]
+        s.left = elsewhere + [(round((p.centre[0] - mx) / k), round((p.centre[1] - my) / k))
+                              for p in plates[1:]]
+        if not plates and k != 1.0:
+            # THE CLOSE LOOK IS OVER, AND IT SAW A NINTH OF THE MAP. "None in sight" is for the
+            # normal level to say.
+            self._low = s.back_out() or _LowPortSearch()
+            self._set_zoom(1.0, frame, "the close look is over")
+            return did("nothing low close up; back to the map's normal size")
         if not plates and s.next_view(elsewhere):
             return did(f"nothing low from {s.view}; looking at {s.targets[0]} next")
         if not plates:
@@ -1069,11 +1125,32 @@ class WorldMapActivity:
                                   detail=f"no port in sight is below {goal.below:,}"
                                          + (f" ({s.unread} could not be read)" if s.unread
                                             else ""))
+        if k == 1.0 and not plates[0].whole and not _under(plates[0]):
+            # SOMETHING LIES OVER ITS NUMBER, so neither the verdict nor the tap can be relied on.
+            s.look_closer_at(plates[0].centre, (mx, my))
+            return did(self._move_the_view(frame))
         if s.asked is None or s.asked.centre != plates[0].centre:
             s.asked, s.misses = plates[0], 0
         ui.tap_at(plates[0].centre[0] - s.view[0], plates[0].centre[1] - s.view[1],
                   why=f"world map: a port whose plate reads {plates[0].verdict}")
         return did(f"opened the port at {plates[0].centre}")
+
+    def _move_the_view(self, frame) -> Optional[str]:
+        """One drag towards the place the search wants to look at, or one zoom once it is there and
+        wants a closer look. None when this is the view it wants."""
+        from actions import ui
+        s = self._low
+        drag = s.drag_wanted()
+        if drag is not None:
+            s.dragged = frame
+            ui.drag(round(drag[0] / _MAP_PER_FINGER), round(drag[1] / _MAP_PER_FINGER),
+                    frame=frame, why=f"world map: from {s.view} towards {s.targets[0]}")
+            return f"dragged the map from {s.view} towards {s.targets[0]}, try {s.still}"
+        if s.close_on is None:
+            return None
+        self._low = s.close_up(frame)
+        self._set_zoom(_ONE_LEVEL_IN, frame, "names and numbers overlap here")
+        return f"zoomed in on the ports round {s.close_on}"
 
     def _judge_the_open_port(self, goal: FindLowPort) -> ActivityResult:
         """City Info is open. Whose is it, and does it really need investing?"""
@@ -1096,7 +1173,8 @@ class WorldMapActivity:
             known = fold_name(info.port) in {fold_name(p) for p in goal.skip}
             if low and not known:
                 w, h = self._frame().size
-                at = (s.asked.centre[0] - w // 2, s.asked.centre[1] - h // 2)
+                at = (round((s.asked.centre[0] - w // 2) / self._zoom),
+                      round((s.asked.centre[1] - h // 2) / self._zoom))
                 return ActivityResult(FINISHED, {"port": info.port, "points": info.points,
                                                  "at": at, "left": tuple(s.left)},
                                       detail=f"{info.port} is below {goal.below:,}")
@@ -1120,6 +1198,44 @@ class WorldMapActivity:
         return ActivityResult(WORKING, {"did": "closed City Info", "judged": len(s.judged)},
                               detail=str(goal))
 
+    def move(self, name: str, frame) -> None:
+        """One of `MOVES`, asked for when the run was stuck. What it does to the search is kept
+        here: distances are measured on this map, and a zoomed one shows them larger."""
+        from actions import ui
+        s = self._low
+        if name == "zoom_in":
+            if self._zoom == 1.0:
+                self._low = _LowPortSearch()
+                self._set_zoom(_ONE_LEVEL_IN, frame, "a closer look")
+        elif name == "nudge":
+            ui.drag(round(_NUDGE[0] / _MAP_PER_FINGER), round(_NUDGE[1] / _MAP_PER_FINGER),
+                    frame=frame, why="world map: move what is in the way")
+            if s.centred:                   # and stay there, instead of going back to the middle
+                s.dragged = frame
+                s.targets[0] = (s.view[0] - _NUDGE[0], s.view[1] - _NUDGE[1])
+
+    def _set_zoom(self, level: float, frame, why: str) -> None:
+        from actions import ui
+        zoom = ui.zoom_map_to_normal if level == 1.0 else ui.zoom_map_in
+        zoom(frame=frame, why=f"world map: {why}")
+        self._unzoomed = frame if level != self._map_level else None
+        self._zoom, self._zoom_set, self._map_level = level, True, level
+
+    def _zoom_was_lost(self, frame) -> bool:
+        """Is the map just as it was before a zoom that ought to have changed it? Asked once.
+
+        Nothing on the map names its level, and one too close reads every distance 3 times too far.
+        """
+        from vision.region_detectors.map_shift import map_shift
+        before, self._unzoomed = self._unzoomed, None
+        moved = map_shift(before, frame) if before is not None else None
+        return moved is not None and max(map(abs, moved)) < 20
+
+    def _back_to_the_normal_zoom(self) -> None:
+        """The map keeps its zoom, so the next search has to set it again."""
+        if self._zoom != 1.0:
+            self._zoom, self._zoom_set = 1.0, False
+
     def _close_the_rail(self, goal: FindLowPort) -> ActivityResult:
         """The port list covers the left of the map, plates included. Its own X closes it; Back
         closes the whole map, list or no list (user, 2026-12-16)."""
@@ -1136,7 +1252,7 @@ class WorldMapActivity:
         if self._context_fn is not None:
             return self._context_fn(state)
         frame = self._frame(state)
-        return _ctx.classify(frame)
+        return _ctx.classify(frame, tab=self._tab_taken)
 
     def _frame(self, state=None):
         """The frame for THIS tick — the one the dispatcher classified, wherever possible.
@@ -1162,7 +1278,13 @@ class WorldMapActivity:
         # screen taken after the one we were routed on is how a guard ends up answering about
         # a different moment than the decision it guards.
         frame = self._frame()
-        was_already_lit = active_world_map_tab(frame) == tab
+        lit = active_world_map_tab(frame)
+        if lit is None and (self.go_on or self._shows_what_is_needed(goal)):
+            logger.info(f"[world_map] the lit tab cannot be read, and {goal} does not need it: "
+                        "the screen shows what it is after")
+            self._tab_taken = tab
+            return True
+        was_already_lit = lit == tab
         ok = bool(require_world_map_tab(tab, why=f"the {goal.kind} list lives on it",
                                         frame=frame))
 
@@ -1189,6 +1311,38 @@ class WorldMapActivity:
                         "re-reading rather than deciding from the tab we just left")
             self._tick_frame = None
         return ok
+
+    def _shows_what_is_needed(self, goal) -> bool:
+        """Can THIS goal be worked on from the screen as it is, whichever tab is lit?
+
+        THE GOAL IS THE DECIDING FACTOR (user, 2026-12-16): the map is opened to find a village, a
+        port, a port to invest in or a saved route, and the tab is only a way to get there. Live that
+        day the Port tab was lit and Casablanca's red `4` was in view, the tab could not be read, and
+        the run ended without ever looking at the map. Asked only when the tab cannot be read: one
+        that reads as another tab is put right with a tap.
+        """
+        from vision.omniparser import parse_fast_cached
+        frame = self._frame()
+        els = list(parse_fast_cached(frame))
+        if isinstance(goal, FindLowPort):
+            from vision.region_detectors.city_info import read_city_info
+            from vision.region_detectors.investment_plates import read_plates
+            from vision.region_detectors.map_mode import read_map_mode
+            info = read_city_info(frame, els)
+            if info is not None and info.port:
+                return True
+            mode = read_map_mode(frame, els)
+            return mode.is_mode("Invest") and bool(read_plates(
+                frame, ignore=_map_furniture(frame, els, mode), below=goal.below))
+        if isinstance(goal, ReadEventSchedule):
+            return any("trade event" in (e.label or "").lower() for e in els)
+        if goal.kind == "route":
+            return self._find_on_screen(goal.where, goal.kind, in_list=True) is not None
+        # ON THE MAP ITSELF, not in the list at the left: which list that is, only the tab says, and
+        # 'London' is also in the saved route 'Sans to London'.
+        from actions.sail_actions import _VILLAGE_LIST_MAX_X
+        found = self._find_on_screen(goal.where, goal.kind) if goal.where else None
+        return found is not None and found[0] > _VILLAGE_LIST_MAX_X
 
     def _find_on_screen(self, where: str, kind: str = "port", *, in_list: bool = False):
         """(cx, cy) of `where` if it is already visible, else None.
@@ -1773,7 +1927,22 @@ _MAP_PER_FINGER = 2.1
 # The furthest one drag may move the map and leave enough of the old view to measure it by.
 _MAX_DRAG = (850, 480)
 _VIEW_CLOSE = 60
+_ZOOM_FROM = (150, 60)           # this near the middle, a place and what is round it stay in view
+_NUDGE = (150, 150)              # map px: more than a plate is high or a tab's row
+_ONE_LEVEL_IN = 3.07             # one level closer against the normal one; Ceuta to Casablanca
+_LOWER_CLOSE_UP = 29             # there a castle stands over each name and pushes the number down
+# Ports whose names and numbers can lie over each other at the normal level: a name is up to 300 px
+# wide, and name, number and icon together are 124 high.
+_OVERLAP = (150, 124)
 _MAX_LOST = 2
+_MAX_ZOOMS = 2                   # times one search sets the zoom because no port is named
+
+
+def _is_near(at, place, zoom) -> bool:
+    """Close enough to `place` for the two to overlap at the normal level?"""
+    spare = 0 if zoom == 1.0 else 30
+    return (abs(at[0] - place[0]) <= _OVERLAP[0] * zoom + spare
+            and abs(at[1] - place[1]) <= _OVERLAP[1] * zoom + spare)
 
 
 class _LowPortSearch:
@@ -1798,11 +1967,44 @@ class _LowPortSearch:
         self.dragged = None              # the frame the last drag was made on
         self.still = 0                   # drags in a row that moved nothing
         self.lost = 0                    # drags whose movement could not be read
+        # THE CLOSE LOOK at ports that overlap. It is a search of its own, one level in, and the one
+        # it came from goes on afterwards where it was.
+        self.close_on = None             # the place to zoom in on
+        self.looked_at: list = []        # the ones done with: nothing low within reach of them
+        self.before = None               # in a close look: the search it came from
+        self.near = None                 # in a close look: the only place it is about
+
+    def look_closer_at(self, at, middle) -> None:
+        self.close_on, self.still = at, 0
+        self.targets.insert(0, (at[0] - middle[0], at[1] - middle[1]))
+
+    def close_up(self, frame):
+        """The search that looks at `close_on`, with the map one level in about the same middle."""
+        mx, my, k = frame.width // 2, frame.height // 2, _ONE_LEVEL_IN
+
+        def closer(at):
+            return (round(mx + (at[0] - mx) * k), round(my + (at[1] - my) * k) + _LOWER_CLOSE_UP)
+        close = _LowPortSearch()
+        close.before, close.near = self, closer(self.close_on)
+        close.judged = [closer(at) for at in self.judged]
+        close.view = (round(self.view[0] * k), round(self.view[1] * k))
+        close.targets, close.centred, close.zooms = [close.view], True, _MAX_ZOOMS
+        return close
+
+    def back_out(self):
+        """The close look found nothing low: the search it came from, told so. None outside one."""
+        search = self.before
+        if search is not None:
+            search.unread += self.unread or int(not self.has_seen(self.near))
+            search.looked_at.append(search.close_on)
+            search.targets.pop(0)
+            search.close_on, search.centred = None, False
+        return search
 
     def centred_place(self, plate):
         """`plate`, with its box where it would be on the centred map."""
         (dx, dy), (x1, y1, x2, y2) = self.view, plate.box
-        return type(plate)((x1 + dx, y1 + dy, x2 + dx, y2 + dy), plate.verdict)
+        return type(plate)((x1 + dx, y1 + dy, x2 + dx, y2 + dy), plate.verdict, plate.whole)
 
     def has_seen(self, at) -> bool:
         """Was this place of the centred map in clear view of one of the looks so far?"""
@@ -1825,6 +2027,9 @@ class _LowPortSearch:
             if self.lost >= _MAX_LOST:
                 self.lost, self.unread = 0, self.unread + 1
                 self.tried.append(self.targets.pop(0))     # it cannot be reached; report it
+                if self.close_on is not None:
+                    self.looked_at.append(self.close_on)
+                    self.close_on = None
                 self.targets = self.targets or [(0, 0)]
             return False
         self.view = (self.view[0] - moved[0], self.view[1] - moved[1])
@@ -1834,7 +2039,8 @@ class _LowPortSearch:
     def drag_wanted(self):
         """How far the map's content must move for the next look, or None: look from here."""
         dx, dy = self.view[0] - self.targets[0][0], self.view[1] - self.targets[0][1]
-        if max(abs(dx), abs(dy)) <= _VIEW_CLOSE:
+        close = _ZOOM_FROM if self.close_on is not None else (_VIEW_CLOSE, _VIEW_CLOSE)
+        if abs(dx) <= close[0] and abs(dy) <= close[1]:
             return None
         if self.still >= 2:
             return None                        # the edge of the world: this is as far as it goes
@@ -1857,7 +2063,8 @@ class _LowPortSearch:
         return bool(self.targets)
 
     def has_judged(self, at) -> bool:
-        return any(abs(at[0] - x) < 30 and abs(at[1] - y) < 25 for x, y in self.judged)
+        return (any(abs(at[0] - x) < 30 and abs(at[1] - y) < 25 for x, y in self.judged)
+                or any(_is_near(at, place, 1.0) for place in self.looked_at))
 
     def give_up_on_asked(self) -> None:
         self.judged.append(self.asked.centre)
