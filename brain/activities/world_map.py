@@ -23,6 +23,7 @@ and persisted as the port-list icon (memory: world-map-state-dies-with-the-map).
 """
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
@@ -131,14 +132,14 @@ class FindLowPort:
     A READING, like the event schedule: it sails nowhere and pays nothing. `skip` names ports
     this run has already dealt with, which the task runner knows and the map cannot show.
 
-    `left` is where earlier maps showed a port that was low or unreadable and was not the one
-    chosen: (dx, dy) in map px from where the fleet is now. Looked at when nothing nearer is low.
+    `settled` is where a close look has already found nothing low under the names, in the port
+    catalogue's units, so the same covered number is not zoomed in on at every search of a run.
 
     NEAREST IS BY SEA, from `origin` (the port the fleet is in), and a port more than `reach` days
     away is passed over: the supplies would not last. Without an `origin` it is a straight line.
     """
     skip: tuple = ()
-    left: tuple = ()
+    settled: tuple = ()
     kind: str = "port"
     where: str = ""
     origin: str = ""
@@ -288,6 +289,7 @@ class WorldMapActivity:
         self._low = _LowPortSearch()
         self._zoom_set = False     # by this run; the map keeps it from then on
         self._map_level = 1.0      # where the last zoom put the map, through closing it and sailing
+        self._back_from_afar = False       # the last step zoomed back in, and may not have
         self._unzoomed = None      # the frame before a zoom that ought to have changed the map
 
     # ── the one entry point ──────────────────────────────────────────────────
@@ -310,7 +312,7 @@ class WorldMapActivity:
         # so a count kept across goals would report the previous search's attempts as this
         # one's (Guiding Principle #4 — a datum outliving its owner).
         key = (type(goal).__name__, goal.where, goal.kind, getattr(goal, "skip", None),
-               getattr(goal, "left", None), getattr(goal, "origin", None))
+               getattr(goal, "settled", None), getattr(goal, "origin", None))
         if key != self._goal_key:
             self._low = _LowPortSearch()
             self._back_to_the_normal_zoom()
@@ -1000,7 +1002,7 @@ class WorldMapActivity:
         """The bare map. Centre it on the fleet, read the plates, open the nearest low one."""
         from actions import ui
         from vision.omniparser import parse_fast_cached
-        from vision.region_detectors.investment_plates import (LOW, UNSURE, Plate,
+        from vision.region_detectors.investment_plates import (LOW, UNSURE, Plate, is_from_afar,
                                                                 plate_under_the_ship, read_plates)
         from vision.region_detectors.map_mode import read_map_mode
         from vision.region_detectors.city_info import read_city_info
@@ -1014,8 +1016,7 @@ class WorldMapActivity:
             return self._judge_the_open_port(goal)
 
         def did(what):
-            return ActivityResult(WORKING, {"did": what, "judged": len(s.judged)},
-                                  detail=str(goal))
+            return ActivityResult(WORKING, {"did": what, "judged": s.progress}, detail=str(goal))
 
         # THE MODE FIRST: the plates are only drawn in `Invest` mode.
         mode = read_map_mode(frame, els)
@@ -1030,13 +1031,22 @@ class WorldMapActivity:
 
         # THEN THE ZOOM, because distances are measured on this map. Set once, and again when no port
         # is named: the two wider levels draw none (live 2026-12-13, the map had been left on one of
-        # them and everything read 2.8 times too near).
-        if not self._zoom_set or (s.zooms < _MAX_ZOOMS and not _names_are_drawn(els)):
+        # them and everything read 2.8 times too near). Names seen once settle it for this search: the
+        # stop north-east of Taganrog has no port in it, and cost a new start (live 2026-12-17).
+        s.named = s.named or self._zoom == _ONE_LEVEL_OUT or (self._zoom_set
+                                                              and _names_are_drawn(els))
+        if not self._zoom_set or (s.zooms < _MAX_ZOOMS and not s.named):
             s.zooms, s.centred = s.zooms + 1, False
             self._set_zoom(1.0, frame, "distances are measured on it")
             return did("set the map's zoom")
         if self._zoom_was_lost(frame):
             self._set_zoom(self._zoom, frame, "the last zoom changed nothing")
+            return did("zoomed the map again")
+        back, self._back_from_afar = self._back_from_afar, False
+        if back and is_from_afar(frame):
+            # STILL OUT, and the swipe that came with it has moved the map three times as far.
+            s.centred = False
+            self._set_zoom(1.0, frame, "the step back in changed nothing")
             return did("zoomed the map again")
 
         # THEN THE CENTRE. The middle of the screen stands for the fleet, so it has to be there:
@@ -1045,8 +1055,10 @@ class WorldMapActivity:
             here = next((e for e in els if "my location" in (e.label or "").lower()), None)
             if here is None:
                 return ActivityResult(UNREAD, {}, detail="no My Location button in this parse")
+            if self._zoom == _ONE_LEVEL_OUT:
+                self._set_zoom(1.0, frame, "back from the wide look")
             ui.tap_element(here, why="world map: centre on the fleet")
-            s.centred, s.view, s.dragged, s.still = True, (0, 0), None, 0
+            s.centred, s.view, s.dragged, s.still, s.there = True, (0, 0), None, 0, False
             return did("centred the map on the fleet")
 
         if s.asked is not None:
@@ -1056,9 +1068,11 @@ class WorldMapActivity:
             if s.misses >= 2:
                 s.give_up_on_asked()
 
-        # THEN THE VIEW. Where the fleet is first; with nothing low there, an inch further each way.
-        if not s.measure(frame):
-            return did("lost track of the map while dragging it; centring again")
+        if self._zoom == _ONE_LEVEL_OUT:
+            return self._look_from_afar(goal, frame, els, mode)
+
+        # THEN THE VIEW. Where the fleet is first; with nothing low there, the stops round it.
+        s.measure(frame)
         moved = self._move_the_view(frame)
         if moved:
             return did(moved)
@@ -1085,15 +1099,27 @@ class WorldMapActivity:
             if not any(p.verdict != UNSURE for p in under):
                 plates = [p for p in plates if p not in under] + [
                     Plate((mx - 22, my - 17, mx + 22, my + 26), UNSURE)]
+        s.clear += [p.centre for p in plates if p.whole]
         plates = [p for p in plates
                   if p.verdict in (LOW, UNSURE) and not s.has_judged(p.centre)
+                  and (p.whole or not _is_settled(goal, (p.centre[0] - mx, p.centre[1] - my)))
                   and (s.near is None or _is_near(p.centre, s.near, k))]
+        if s.before is None:
+            # SOMETHING LIES OVER ITS NUMBER, so neither the verdict nor the tap can be relied on.
+            # Another stop may show it whole; what none of them does is looked at at the very end,
+            # or before a port further away is opened.
+            # Not one that only the edge of the screen cuts off: the wide looks have that in view.
+            (vx, vy), w, h = s.view, frame.width, frame.height
+            s.unclear += [p.centre for p in plates if not p.whole and not _under(p)
+                          and p.box[0] - vx > 2 and p.box[1] - vy > 2
+                          and p.box[2] - vx < w - 2 and p.box[3] - vy < h - 2]
+            plates = [p for p in plates if p.whole or _under(p)]
         # WHAT THE SUPPLIES CANNOT REACH IS PASSED OVER, however near it looks: Beirut is 477 px from
         # Baghdad and 42 days round Africa (live 2026-12-13).
         days = {p.centre: _days_to(goal, (p.centre[0] - mx) / k, (p.centre[1] - my) / k)
                 for p in plates}
         too_far = [p for p in plates if not _under(p) and _beyond(goal, days[p.centre])]
-        s.beyond.update(p.centre for p in too_far)
+        s.pass_over(p.centre for p in too_far)
         plates = [p for p in plates if p not in too_far]
         # The low ones first. An unsure one is usually a plate with something standing on it, and
         # comes last unless the something is the fleet: that port needs no voyage at all.
@@ -1102,38 +1128,101 @@ class WorldMapActivity:
         logger.info(f"[world_map] view {s.view}: plates still to judge: "
                     f"{[(p.centre, p.verdict, round(days[p.centre] or 0, 1)) for p in plates]}; "
                     f"judged {len(s.judged)}, unread {s.unread}, too far {len(too_far)}")
-        # What earlier maps left behind and this search has not had in view, then what it sees
-        # now and does not choose.
-        elsewhere = [p for p in goal.left if not s.has_seen((mx + p[0] * k, my + p[1] * k))
-                     and not _beyond(goal, _days_to(goal, *p))]
-        if s.before is not None:                   # a close look: the rest of the map is as it was
-            elsewhere = [p for p in s.before.left
-                         if not _is_near((mx + p[0], my + p[1]), s.before.close_on, 1.0)]
-        s.left = elsewhere + [(round((p.centre[0] - mx) / k), round((p.centre[1] - my) / k))
-                              for p in plates[1:]]
         if not plates and k != 1.0:
             # THE CLOSE LOOK IS OVER, AND IT SAW A NINTH OF THE MAP. "None in sight" is for the
             # normal level to say.
             self._low = s.back_out() or _LowPortSearch()
             self._set_zoom(1.0, frame, "the close look is over")
             return did("nothing low close up; back to the map's normal size")
-        if not plates and s.next_view(elsewhere):
-            return did(f"nothing low from {s.view}; looking at {s.targets[0]} next")
+        s.seen_at = frame
+        if not plates and s.stops < _STOPS:                # with the last wide look they are all done
+            self._set_zoom(_ONE_LEVEL_OUT, frame, "the whole region at once")
+            return did("zoomed out for a look at the whole region")
         if not plates:
-            return ActivityResult(FINISHED, {"port": None, "unread": s.unread,
-                                             "beyond": len(s.beyond)},
-                                  detail=f"no port in sight is below {goal.below:,}"
-                                         + (f" ({s.unread} could not be read)" if s.unread
-                                            else ""))
-        if k == 1.0 and not plates[0].whole and not _under(plates[0]):
-            # SOMETHING LIES OVER ITS NUMBER, so neither the verdict nor the tap can be relied on.
-            s.look_closer_at(plates[0].centre, (mx, my))
-            return did(self._move_the_view(frame))
+            return self._look_closer_or_end(goal, frame)
+        nearer = self._covered(goal, frame, nearer_than=days[plates[0].centre] or 0)
+        if nearer:
+            return self._look_closer(goal, nearer[0], frame)
         if s.asked is None or s.asked.centre != plates[0].centre:
             s.asked, s.misses = plates[0], 0
         ui.tap_at(plates[0].centre[0] - s.view[0], plates[0].centre[1] - s.view[1],
                   why=f"world map: a port whose plate reads {plates[0].verdict}")
         return did(f"opened the port at {plates[0].centre}")
+
+    def _look_from_afar(self, goal, frame, els, mode) -> ActivityResult:
+        """The map one step out: the numbers of a whole region, under castles, without names. Open the
+        nearest low one, or zoom back in and swipe on to the next stop (user, 2026-12-17)."""
+        from actions import ui
+        from vision.region_detectors.investment_plates import LOW, Plate, read_plates_from_afar
+        s = self._low
+        mx, my = frame.width // 2, frame.height // 2
+        seen = {}
+        for p in read_plates_from_afar(frame, ignore=_map_furniture(frame, els, mode),
+                                       below=goal.below):
+            # Where it would be on the CENTRED map at the normal level, as everywhere else.
+            at = (round(mx + s.view[0] + (p.centre[0] - mx) / _ONE_LEVEL_OUT),
+                  round(my + s.view[1] + (p.centre[1] - my - _LOWER_FROM_AFAR) / _ONE_LEVEL_OUT))
+            if p.verdict == LOW and p.whole and not s.has_judged(at, from_afar=True):
+                seen[at] = p
+        days = {at: _days_to(goal, at[0] - mx, at[1] - my) for at in seen}
+        s.pass_over(at for at in seen if _beyond(goal, days[at]))
+        low = sorted((at for at in seen if not _beyond(goal, days[at])),
+                     key=lambda at: (days[at] or 0, (at[0] - mx) ** 2 + (at[1] - my) ** 2))
+        logger.info(f"[world_map] from afar, view {s.view}: low in reach "
+                    f"{[(at, round(days[at] or 0, 1)) for at in low]}; too far {len(seen) - len(low)}")
+        nearer = self._covered(goal, frame, nearer_than=days[low[0]] or 0) if low else []
+        if nearer:
+            self._set_zoom(1.0, frame, "a covered number is nearer")
+            self._back_from_afar = True
+            return self._look_closer(goal, nearer[0], s.seen_at)
+        if low:
+            if s.asked is None or s.asked.centre != low[0]:
+                x, y = low[0]
+                s.asked, s.misses = Plate((x - 22, y - 21, x + 22, y + 21), LOW), 0
+            ui.tap_at(*seen[low[0]].centre, why="world map: a low port in the wide look")
+            return ActivityResult(WORKING, {"did": f"opened the port at {low[0]} from afar",
+                                            "judged": s.progress}, detail=str(goal))
+        self._set_zoom(1.0, frame, "back from the wide look")
+        self._back_from_afar = True
+        if not s.next_view():
+            return self._look_closer_or_end(goal, s.seen_at)
+        return ActivityResult(WORKING, {"did": self._move_the_view(s.seen_at),
+                                        "judged": s.progress}, detail=str(goal))
+
+    def _look_closer_or_end(self, goal, frame) -> ActivityResult:
+        """Every stop is done and nothing is low. What was covered at all of them is looked at one
+        level closer, and then the search is over."""
+        s = self._low
+        mx, my = frame.width // 2, frame.height // 2
+        covered = self._covered(goal, frame)
+        if covered:
+            return self._look_closer(goal, min(covered, key=lambda at: (
+                at[0] - mx - s.view[0]) ** 2 + (at[1] - my - s.view[1]) ** 2), frame)
+        return ActivityResult(FINISHED, {"port": None, "unread": s.unread, "beyond": len(s.beyond),
+                                         "settled": s.settled_for(goal, frame.size)},
+                              detail=f"no port in sight is below {goal.below:,}"
+                                     + (f" ({s.unread} could not be read)" if s.unread else ""))
+
+    def _covered(self, goal, frame, nearer_than=None) -> list:
+        """Places whose number no look has shown whole, the nearest by sea first. `nearer_than` so many
+        days: Hamburg's `930` lay under Bremen's, a quarter of a day away, and Lübeck's `800` in full
+        view was taken, 2.4 days away (live 2026-12-17)."""
+        s = self._low
+        mx, my = frame.width // 2, frame.height // 2
+        if s.before is not None:
+            return []                                      # already as close as it gets
+        days = {at: _days_to(goal, at[0] - mx, at[1] - my) for at in s.unclear
+                if not s.has_judged(at) and not s.was_clear(at)
+                and not _is_settled(goal, (at[0] - mx, at[1] - my))}
+        return sorted((at for at, d in days.items() if not _beyond(goal, d) and (
+            nearer_than is None or (d is not None and d < nearer_than))),
+            key=lambda at: days[at] or 0)
+
+    def _look_closer(self, goal, at, frame) -> ActivityResult:
+        s = self._low
+        s.look_closer_at(at, (frame.width // 2, frame.height // 2))
+        return ActivityResult(WORKING, {"did": self._move_the_view(frame), "judged": s.progress},
+                              detail=str(goal))
 
     def _move_the_view(self, frame) -> Optional[str]:
         """One drag towards the place the search wants to look at, or one zoom once it is there and
@@ -1142,12 +1231,13 @@ class WorldMapActivity:
         s = self._low
         drag = s.drag_wanted()
         if drag is not None:
-            s.dragged = frame
+            s.dragged, s.moving = frame, drag
             ui.drag(round(drag[0] / _MAP_PER_FINGER), round(drag[1] / _MAP_PER_FINGER),
                     frame=frame, why=f"world map: from {s.view} towards {s.targets[0]}")
             return f"dragged the map from {s.view} towards {s.targets[0]}, try {s.still}"
         if s.close_on is None:
             return None
+        s.dragged = frame                 # what the map has to look like again after the close look
         self._low = s.close_up(frame)
         self._set_zoom(_ONE_LEVEL_IN, frame, "names and numbers overlap here")
         return f"zoomed in on the ports round {s.close_on}"
@@ -1172,11 +1262,9 @@ class WorldMapActivity:
                 low = True if s.asked.verdict == LOW else None   # no row of ours to count
             known = fold_name(info.port) in {fold_name(p) for p in goal.skip}
             if low and not known:
-                w, h = self._frame().size
-                at = (round((s.asked.centre[0] - w // 2) / self._zoom),
-                      round((s.asked.centre[1] - h // 2) / self._zoom))
+                settled = (s.before or s).settled_for(goal, self._frame().size)
                 return ActivityResult(FINISHED, {"port": info.port, "points": info.points,
-                                                 "at": at, "left": tuple(s.left)},
+                                                 "settled": settled},
                                       detail=f"{info.port} is below {goal.below:,}")
             if known or low is False:
                 s.judged.append(s.asked.centre)
@@ -1195,7 +1283,7 @@ class WorldMapActivity:
             ui.tap_at(*info.close, why="world map: close City Info")
         else:
             self._close_panel()
-        return ActivityResult(WORKING, {"did": "closed City Info", "judged": len(s.judged)},
+        return ActivityResult(WORKING, {"did": "closed City Info", "judged": s.progress},
                               detail=str(goal))
 
     def move(self, name: str, frame) -> None:
@@ -1207,16 +1295,18 @@ class WorldMapActivity:
             if self._zoom == 1.0:
                 self._low = _LowPortSearch()
                 self._set_zoom(_ONE_LEVEL_IN, frame, "a closer look")
-        elif name == "nudge":
+        elif name == "nudge" and self._zoom != _ONE_LEVEL_OUT:
             ui.drag(round(_NUDGE[0] / _MAP_PER_FINGER), round(_NUDGE[1] / _MAP_PER_FINGER),
                     frame=frame, why="world map: move what is in the way")
             if s.centred:                   # and stay there, instead of going back to the middle
-                s.dragged = frame
+                s.dragged, s.moving = frame, _NUDGE
                 s.targets[0] = (s.view[0] - _NUDGE[0], s.view[1] - _NUDGE[1])
 
     def _set_zoom(self, level: float, frame, why: str) -> None:
         from actions import ui
-        zoom = ui.zoom_map_to_normal if level == 1.0 else ui.zoom_map_in
+        back = level == 1.0 and self._zoom_set and self._map_level == _ONE_LEVEL_OUT
+        zoom = (ui.zoom_map_out if level == _ONE_LEVEL_OUT else
+                ui.zoom_map_in if back or level != 1.0 else ui.zoom_map_to_normal)
         zoom(frame=frame, why=f"world map: {why}")
         self._unzoomed = frame if level != self._map_level else None
         self._zoom, self._zoom_set, self._map_level = level, True, level
@@ -1919,22 +2009,35 @@ class WorldMapActivity:
         return destination_commit_control(capture_screen(), allow_bare_move=True) is not None
 
 
-# One inch of this phone's screen (392 x 409 dots to the inch): how much further the search looks on
-# each side when no port in sight is low (user, 2026-12-13).
-_INCH = (392, 409)
 # The map moves further than the finger. Measured 2026-12-13 over five drags, 1.9 to 2.2.
 _MAP_PER_FINGER = 2.1
 # The furthest one drag may move the map and leave enough of the old view to measure it by.
-_MAX_DRAG = (850, 480)
-_VIEW_CLOSE = 60
+_MAX_DRAG = (1600, 700)
+# THE SEARCH, when no port round the fleet is low (user, 2026-12-17): north, then east or west as it
+# falls out, and on round a rectangle in that direction. Four sides of it are twice as long as the
+# first two swipes, and an inch of finger north would leave no room for two inches south: this is
+# 0.85 of an inch across and a third of one up, in map px. Then the search ends.
+_TO_A_SIDE = (700, 300)
+_ROUGHLY = 0.10                  # each stop is off by up to this much, so no two rectangles agree
+_STOPS = 6                       # where the fleet is, and the five round it
+
+
+def _round_the_fleet() -> list:
+    side = random.choice((1, -1))
+    return [tuple(round(_TO_A_SIDE[i] * (way + random.uniform(-_ROUGHLY, _ROUGHLY)))
+                  for i, way in enumerate(stop))
+            for stop in ((0, -1), (side, -1), (side, 1), (-side, 1), (-side, -1))]
+
+
 _ZOOM_FROM = (150, 60)           # this near the middle, a place and what is round it stay in view
 _NUDGE = (150, 150)              # map px: more than a plate is high or a tab's row
 _ONE_LEVEL_IN = 3.07             # one level closer against the normal one; Ceuta to Casablanca
+_ONE_LEVEL_OUT = 0.352           # one level further away; measured over 16 ports, 2026-12-17
+_LOWER_FROM_AFAR = 32            # the number stands under a castle there too
 _LOWER_CLOSE_UP = 29             # there a castle stands over each name and pushes the number down
 # Ports whose names and numbers can lie over each other at the normal level: a name is up to 300 px
 # wide, and name, number and icon together are 124 high.
 _OVERLAP = (150, 124)
-_MAX_LOST = 2
 _MAX_ZOOMS = 2                   # times one search sets the zoom because no port is named
 
 
@@ -1943,6 +2046,10 @@ def _is_near(at, place, zoom) -> bool:
     spare = 0 if zoom == 1.0 else 30
     return (abs(at[0] - place[0]) <= _OVERLAP[0] * zoom + spare
             and abs(at[1] - place[1]) <= _OVERLAP[1] * zoom + spare)
+
+
+def _is_among(at, places, within) -> bool:
+    return any(abs(at[0] - x) < within[0] and abs(at[1] - y) < within[1] for x, y in places)
 
 
 class _LowPortSearch:
@@ -1958,21 +2065,42 @@ class _LowPortSearch:
         # THE VIEW: how far the middle of the screen is from the fleet, in map px.
         self.view = (0, 0)
         self.targets: list = [(0, 0)]    # views to look from; the first is the current one
-        self.tried: list = []            # the ones done with, reached or not
-        self.around = False              # the inch on each side has been added to them
+        self.stops = 0                   # the ones done with, reached or not
+        self.unclear: list = []          # numbers with something over them
+        self.clear: list = []            # numbers seen whole, whatever they said
+        self.seen_at = None              # the last frame read at the normal level
         self.views: list = []            # (view, controls, w, h) already read
-        self.left: list = []             # plates seen and not chosen, from the fleet
         self.zooms = 0                   # times this search set the map's zoom
-        self.beyond: set = set()         # plates further away than the supplies last
+        self.named = False               # ports were named at that zoom, so it is the right one
+        self.beyond: list = []           # plates further away than the supplies last
         self.dragged = None              # the frame the last drag was made on
+        self.moving = (0, 0)             # what that drag was asked to do, in map px
         self.still = 0                   # drags in a row that moved nothing
-        self.lost = 0                    # drags whose movement could not be read
+        self.there = False               # the swipe towards this stop has been made
         # THE CLOSE LOOK at ports that overlap. It is a search of its own, one level in, and the one
         # it came from goes on afterwards where it was.
         self.close_on = None             # the place to zoom in on
         self.looked_at: list = []        # the ones done with: nothing low within reach of them
+        self.settled: list = []          # of those, the ones where everything could be read
         self.before = None               # in a close look: the search it came from
         self.near = None                 # in a close look: the only place it is about
+
+    @property
+    def progress(self) -> int:
+        """Grows with every place done with, so that a search which gets on is not a circle."""
+        return (len(self.judged) + len(self.looked_at) + self.stops
+                + (self.before.progress if self.before else 0))
+
+    def pass_over(self, places) -> None:
+        """Out of reach. The same port is seen from several stops, and is still one port."""
+        for at in places:
+            if not _is_among(at, self.beyond, (60, 50)):
+                self.beyond.append(at)
+
+    def settled_for(self, goal, size) -> tuple:
+        """The places the next search need not zoom in on again."""
+        return tuple(filter(None, (_on_the_chart(goal, (x - size[0] // 2, y - size[1] // 2))
+                                   for x, y in self.settled)))
 
     def look_closer_at(self, at, middle) -> None:
         self.close_on, self.still = at, 0
@@ -1992,13 +2120,17 @@ class _LowPortSearch:
         return close
 
     def back_out(self):
-        """The close look found nothing low: the search it came from, told so. None outside one."""
+        """The close look found nothing low: the search it came from, told so. None outside one.
+        It goes on from where the map is, which the next look measures."""
         search = self.before
         if search is not None:
-            search.unread += self.unread or int(not self.has_seen(self.near))
+            unread = self.unread or int(not self.has_seen(self.near))
+            search.unread += unread
             search.looked_at.append(search.close_on)
+            if not unread and not self.beyond:
+                search.settled.append(search.close_on)
             search.targets.pop(0)
-            search.close_on, search.centred = None, False
+            search.close_on = None
         return search
 
     def centred_place(self, plate):
@@ -2015,55 +2147,48 @@ class _LowPortSearch:
                 return True
         return False
 
-    def measure(self, frame) -> bool:
-        """Where the last drag left the view. False when that cannot be told: centre again."""
+    def measure(self, frame) -> None:
+        """Where the last drag left the view. Where that cannot be seen, over the open sea, the drag
+        is taken to have done what was asked: roughly right is enough, and starting over is not."""
         if self.dragged is None:
-            return True
+            return
         from vision.region_detectors.map_shift import map_shift
         moved, self.dragged = map_shift(self.dragged, frame), None
-        if moved is None:
-            self.lost += 1
-            self.centred = False
-            if self.lost >= _MAX_LOST:
-                self.lost, self.unread = 0, self.unread + 1
-                self.tried.append(self.targets.pop(0))     # it cannot be reached; report it
-                if self.close_on is not None:
-                    self.looked_at.append(self.close_on)
-                    self.close_on = None
-                self.targets = self.targets or [(0, 0)]
-            return False
+        asked, self.moving = self.moving, (0, 0)
+        moved = asked if moved is None else moved
         self.view = (self.view[0] - moved[0], self.view[1] - moved[1])
+        if asked == (0, 0):
+            return                      # back from a close look: no drag was made, so none failed
         self.still = self.still + 1 if max(map(abs, moved)) < 20 else 0
-        return True
+        self.there = not self.still
 
     def drag_wanted(self):
         """How far the map's content must move for the next look, or None: look from here."""
         dx, dy = self.view[0] - self.targets[0][0], self.view[1] - self.targets[0][1]
-        close = _ZOOM_FROM if self.close_on is not None else (_VIEW_CLOSE, _VIEW_CLOSE)
-        if abs(dx) <= close[0] and abs(dy) <= close[1]:
-            return None
+        if self.close_on is None and self.there or (
+                abs(dx) <= _ZOOM_FROM[0] and abs(dy) <= _ZOOM_FROM[1]):
+            return None                        # one swipe to a stop; where it ends is the stop
         if self.still >= 2:
             return None                        # the edge of the world: this is as far as it goes
         return (max(-_MAX_DRAG[0], min(_MAX_DRAG[0], dx)),
                 max(-_MAX_DRAG[1], min(_MAX_DRAG[1], dy)))
 
-    def next_view(self, left) -> bool:
+    def next_view(self) -> bool:
         """Nothing low from here. Another place to look from, or False when there is none."""
-        self.tried.append(self.targets.pop(0))
-        self.still = 0
-        if not self.around:
-            self.around = True
-            x, y = _INCH
-            # THE FOUR CORNERS, NOT THE FOUR SIDES: together they cover the whole border, and
-            # up, down, left and right would leave the corners of it out.
-            self.targets += [(-x, -y), (x, -y), (x, y), (-x, y)]
-        left = [tuple(p) for p in left if tuple(p) not in self.tried]
-        if not self.targets:
-            self.targets += left[:1]
-        return bool(self.targets)
+        self.stops += 1
+        if self.stops == 1:
+            self.targets += _round_the_fleet()
+        if len(self.targets) == 1:
+            return False
+        self.targets.pop(0)
+        self.still, self.there = 0, False
+        return True
 
-    def has_judged(self, at) -> bool:
-        return (any(abs(at[0] - x) < 30 and abs(at[1] - y) < 25 for x, y in self.judged)
+    def was_clear(self, at) -> bool:
+        return _is_among(at, self.clear, (30, 25))
+
+    def has_judged(self, at, from_afar=False) -> bool:
+        return (_is_among(at, self.judged, (60, 50) if from_afar else (30, 25))
                 or any(_is_near(at, place, 1.0) for place in self.looked_at))
 
     def give_up_on_asked(self) -> None:
@@ -2087,6 +2212,21 @@ def _days_to(goal, dx, dy) -> Optional[float]:
     if here is None:
         return None
     return sailing_days(here, (here[0] + dx / _PX_PER_UNIT, here[1] + dy / _PX_PER_UNIT))
+
+
+def _on_the_chart(goal, off) -> Optional[tuple]:
+    """Where the place `off` px from the fleet is in the port catalogue, or None without its port."""
+    from brain.sea_distance import port_position
+    here = port_position(goal.origin)
+    return here and (here[0] + off[0] / _PX_PER_UNIT, here[1] + off[1] / _PX_PER_UNIT)
+
+
+def _is_settled(goal, off) -> bool:
+    """Was this covered number looked at close up before, from another port? The catalogue and the
+    map agree to 30 or 40 px, and a close look reads 150 x 124 px round its place."""
+    at = _on_the_chart(goal, off) if goal.settled else None
+    return at is not None and any(abs(at[0] - x) * _PX_PER_UNIT < 60
+                                  and abs(at[1] - y) * _PX_PER_UNIT < 50 for x, y in goal.settled)
 
 
 def _beyond(goal, days) -> bool:

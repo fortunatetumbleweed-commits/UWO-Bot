@@ -33,5 +33,17 @@ class TheBareMapHasNoGoToCity(unittest.TestCase):
         self.assertEqual(self._low(self.els + [button]), [])
 
 
+@unittest.skipUnless((_FRAME.parent / "map_flag_beside_my_location.png").exists(),
+                     "captured frames not present")
+class TheModeButtonIsTheOneBesideMyLocation(unittest.TestCase):
+    def test_not_a_flag_under_the_buttons_and_not_go_to_city(self):
+        """Live 2026-12-17: the flag was tapped twice, and opened Venice."""
+        from PIL import Image
+        from vision.region_detectors.map_mode import read_map_mode
+        for name in ("map_flag_beside_my_location", "map_go_to_city_beside_invest"):
+            mode = read_map_mode(Image.open(_FRAME.parent / f"{name}.png").convert("RGB"))
+            self.assertTrue(mode.is_mode("Invest"), (name, mode.current))
+
+
 if __name__ == "__main__":
     unittest.main()

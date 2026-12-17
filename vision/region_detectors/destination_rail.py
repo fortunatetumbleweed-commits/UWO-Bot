@@ -52,6 +52,10 @@ _FIELD_X = (0.04, 0.25)       #  96-600 px — the field, left of the X
 _BAR = (390, 50)
 _BAR_HALF = 20
 _BAR_DARK, _BAR_SHARE = 45, 0.5      # 0.76-0.96 on nine recorded lists, 0.10 on the misread map
+# IT IS SEE-THROUGH, and over Iceland's snow not dark at all (live 2026-12-17): it shows the map at
+# 0.40-0.43 of its brightness. So its top edge is looked at too: just above the bar against just in it.
+_ABOVE, _INSIDE, _BAR_DIMS = (-40, -33), (-24, -17), 0.6
+_X_FROM_SEARCH = 219          # the X, right of the middle of the word in the empty box
 
 _MY_LOCATION_X = 35           # its left edge with the phone in the landscape this was measured in
 
@@ -71,17 +75,25 @@ def left_margin_shift(elements: Optional[Sequence]) -> int:
     return 0
 
 
-def _the_bar_is_there(frame, close) -> bool:
-    """Is the strip left of the X the search bar's solid near-black? True when there are no pixels
-    to ask: then the parse is all there is to go by."""
+def _the_bar_is_there(frame, x, y) -> bool:
+    """Is the strip left of the X at (x, y) the search bar: near-black, or much darker than the map
+    right above it? True when there are no pixels to ask: then the parse is all there is to go by."""
     if not hasattr(frame, "crop"):
         return True
     import numpy as np
-    x, y, k = close.cx, close.cy, frame.width / 2400
-    strip = np.asarray(frame.convert("RGB").crop(
-        (round(x - _BAR[0] * k), round(y - _BAR_HALF * k),
-         round(x - _BAR[1] * k), round(y + _BAR_HALF * k))))
-    return bool(strip.size) and float((strip.max(axis=2) < _BAR_DARK).mean()) >= _BAR_SHARE
+    k = frame.width / 2400
+
+    def strip(top, bottom):
+        return np.asarray(frame.convert("RGB").crop(
+            (round(x - _BAR[0] * k), round(y + top * k),
+             round(x - _BAR[1] * k), round(y + bottom * k)))).max(axis=2)
+    bar = strip(-_BAR_HALF, _BAR_HALF)
+    if not bar.size:
+        return False
+    if float((bar < _BAR_DARK).mean()) >= _BAR_SHARE:
+        return True
+    above, inside = np.median(strip(*_ABOVE), axis=0), np.median(strip(*_INSIDE), axis=0)
+    return float((inside < _BAR_DIMS * above).mean()) >= 0.8
 
 
 @dataclass(frozen=True)
@@ -145,15 +157,24 @@ def detect_destination_rail(frame, elements: Optional[Sequence] = None
         # same band — measured 2026-09-01, when two of them classified a bare map as a list
         # and the bot typed 'Barc' into the map twice. The field alone is not enough because
         # a query in the box parses as bare text that nothing distinguishes from a label.
-        if close is None or field is None:
+        #
+        # `Search` IS THE EMPTY BOX'S OWN WORD, and nothing else on the map says it, so it stands for
+        # both when the X was not parsed: that one lay over the coast beside Edinburgh, and the open
+        # list was opened six times over (live 2026-12-17).
+        if close is None:              # and then the bar has to be seen in the picture
+            field = None if not hasattr(frame, "crop") else next((e for e in elements if _at(e, (f_lo, f_hi), (y_lo, y_hi))
+                          and (getattr(e, "label", "") or "").strip().lower() == "search"), None)
+        if field is None:
             return None
+        at = (close.cx, close.cy) if close is not None else (
+            round(field.cx + _X_FROM_SEARCH * w / 2400), field.cy)
         # AND THE FIELD IS A SOLID BAR, almost black, running up to the X. A map label and a port
         # marker can stand anywhere, these two places included: live 2026-12-16, with the map
         # centred on Benghazi, Cagliari's marker was the X and `Tunis` the field, and the run ended
         # on it.
-        if not _the_bar_is_there(frame, close):
+        if not _the_bar_is_there(frame, *at):
             return None
-        return DestinationRail(close_x=(close.cx, close.cy), field=field)
+        return DestinationRail(close_x=at, field=field)
     except Exception as exc:                      # noqa: BLE001 — a detector must not raise
         logger.debug(f"[rail] destination-rail check failed: {exc}")
         return None

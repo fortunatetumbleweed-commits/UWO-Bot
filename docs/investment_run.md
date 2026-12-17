@@ -93,12 +93,17 @@ truth, leaving out the port the fleet was in and 4 that read as no plate any mor
 | whole | 87 | 4: three taps that opened nothing, and Jeddah, whose City Info said 1,000 | 2 |
 | covered | 7 | 12 | 12 |
 
-**When the port it would tap next is covered**, and only then, the search
+A cut plate can have clean sides as well: Marseille's `2,801` behind a map button read as `801`. So
+its number has to stand in the middle too (`_is_centred`).
+
+**When a covered number is nearer by sea than the port about to be opened** (Hamburg's `930` under
+Bremen's, with Lübeck's `800` in full view further on), **or when every stop is done and nothing was
+low**, the search takes the number that no stop has shown whole and
 
 1. drags it towards the middle, unless it is near enough already;
 2. zooms in one step (3.07 times; the numbers stand 29 px lower there, under a castle);
 3. reads again only what is within overlapping distance of it, and opens a low one from there;
-4. finding none, zooms back, centres, and goes on with the rest of the map as it was.
+4. finding none, zooms back and goes on from there.
 
 It costs about as much as one wrong tap (a minute), so a number in full view never gets one. A place
 is looked at once per search. **Every zoom has to show that it changed the map**: nothing on the
@@ -112,22 +117,35 @@ maps were ports that take no investment from us (Lisboa, Athens, Amsterdam).
 
 ## Looking further
 
-In this order, and only as far as needed:
+The search looks from where the fleet is, and from five stops round it (user, 2026-12-17): **north,
+then east or west as it falls out, and on round a rectangle in that direction**, so for example
+north 1, east 1, south 2, west 2, north 2. Every stop is off by up to 10%, so no two rectangles
+agree. **It never goes back to a stop**, and where a swipe ends is the stop. At each one it
 
-1. **The map round the fleet.**
-2. **One inch further each way** (392 x 409 px on this phone), as four looks at the corners:
-   up-left, up-right, down-right, down-left. Together they cover the whole border; straight looks
-   would leave its corners out.
-3. **Where earlier maps showed a port worth a look** that this search has not had in clear view.
+1. reads the numbers at the normal size, and opens the nearest low one if there is one;
+2. **zooms out one step**, reads the whole region, and taps the nearest low one right there;
+3. finding none, zooms back in and swipes on.
 
-The third needs no names, which are cut off at the edge of the map. When a port is chosen, the other
-low or unreadable plates are kept as distances from the fleet, and when the fleet moves, they
-move by the voyage it made. It is a place to look again, never a verdict: City Info decides.
+The first low port ends the search. So does the last stop, after a closer look at numbers no stop
+showed whole: no port found, no more looking.
 
-**A drag is measured, never assumed** (`vision/region_detectors/map_shift.py`). The map moves about
+**One step out** every port is a castle with its number under it and no name, 2.84 times smaller: one
+look from the middle of the Mediterranean shows Ireland, St Petersburg, the Red Sea and the Gulf. A
+tap on the number opens that port's City Info as usual. The plates are 30 px high instead of 43, so
+the picture is enlarged before it is read (`read_plates_from_afar`), and only a whole, low number
+counts: clouds and coasts make plates of their own there.
+
+- **The swipes** move the map 700 px across and 300 px up for "1", twice that for "2". An inch of
+  finger north leaves no room on the screen for two inches south.
+- **The finger's line is bent**, unsteady and slow at both ends (`adb_actions.swipe_like_a_finger`).
+  It moves the map as far as a straight one did, and the map does not slide on after it.
+- **A covered number found fine close up is remembered for the run**, by its place on the port chart,
+  and not zoomed in on again. A whole number that reads low is opened all the same.
+
+**A drag is measured where it can be** (`vision/region_detectors/map_shift.py`). The map moves about
 2.1 px for each px of finger, and a drag can be dropped or stop at the edge of the world. Patches of
-the old picture are looked for in the new one. When they cannot be matched, the map is centred and
-the drag made again; twice, and that view is reported as unread.
+the old picture are looked for in the new one. When they cannot be matched, over the open sea, the
+drag is taken to have done what it was asked to.
 
 **A port nobody could judge is reported, never called fine.** The run's last line says how many.
 
@@ -145,7 +163,8 @@ sailing**, and one further than the supplies last is not offered (`brain/sea_dis
   (the game said 42), Basrah to Baghdad 1.2 (1), Massawa to Doha 6.9 (4). It errs on the long side.
 - **The canals are closed on it on purpose.** The game has them, Suez to Port Said and Panama to
   Portobelo (user, 2026-12-13), but auto-sail goes round.
-- **The reach is 11 days:** 13 of supplies, less 2 to spare. At sea the game's own ETA is checked
+- **The reach is 37 days:** 39 of supplies, less 2 to spare, until the run has read its own figure
+  at sea. It was 13 until the fleet changed (2026-12-16). At sea the game's own ETA is checked
   against the supplies left, and when it is longer on two looks running the fleet goes back to the
   port it left.
 - A port that is too far is counted in the last line, so "nothing low" is never said of one.
@@ -160,6 +179,10 @@ are four steps; three in and one out gives the one the plates are read at.
 Enforced in `brain/investment.py`, as for a single port: deeds first, never gold; ducats only for
 what deeds cannot cover, and never below 10 billion; never red gems. Each payment is judged from
 the Bureau's own numbers before and after. If money went out against the rules, the run ends there.
+
+**The dialog opens with 50,000 ducats filled in, and they stay** (user, 2026-12-17): one point, and
+taking them out cost a step of about 22 seconds at every port. That holds at any balance as long as
+deeds pay. Below 10 billion the bot never invests with ducats alone.
 
 **Once the bronze deeds are gone, a port costs a silver one** (2,000 points), and once those are
 gone, ducats down to the floor. At Massawa the last 50 bronze were paid alongside a silver that

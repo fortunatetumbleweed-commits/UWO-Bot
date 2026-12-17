@@ -115,4 +115,22 @@ def test_a_nudged_map_stays_nudged(frame, monkeypatch):
     activity._low.centred = True
     activity.move("nudge", frame)
     assert len(drags) == 1
-    assert activity._low.measure(frame) and activity._low.drag_wanted() is None
+    activity._low.measure(frame)
+    assert activity._low.view == (-148, -151) and activity._low.drag_wanted() is None
+
+
+def test_hamburg_under_bremens_number_is_looked_at_before_luebeck(monkeypatch):
+    """930, a quarter of a day away and half covered; Lübeck's 800 in full view, 2.4 days away."""
+    path = _FRAME.with_name("map_hamburg_under_bremen.png")
+    if not path.exists():
+        pytest.skip("no captured frame")
+    done = []
+    for name in ("zoom_map_to_normal", "zoom_map_in", "zoom_map_out", "tap_element", "tap_at"):
+        monkeypatch.setattr(ui, name, lambda *_a, _n=name, **_k: done.append(_n))
+    monkeypatch.setattr("vision.region_detectors.map_shift.map_shift", lambda *_a: None)
+    activity, goal = WorldMapActivity(), FindLowPort(origin="Bremen", reach=37, skip=("Bremen",))
+    frame = Image.open(path).convert("RGB")
+    for _ in range(3):                       # the zoom, the centre, the closer look
+        assert _look(activity, goal, frame).status == WORKING
+    assert done == ["zoom_map_to_normal", "tap_element", "zoom_map_in"]
+    assert activity._low.before.close_on == pytest.approx((1278, 508), abs=5)

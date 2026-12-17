@@ -29,6 +29,9 @@ first is not a discount, it is keeping the wide one.
                    no more than 5% at the weekly calculation
     deeds first    as long as there are deeds, invest with deeds — at ANY ducat balance
     then ducats    only for what the deeds cannot cover, and never below 10 billion
+    left alone     the 50,000 ducats the dialog opens with, whenever deeds pay, at ANY
+                   balance: one point, and zeroing it cost a step (user, 2026-12-17).
+                   Below 10 billion nothing is paid with ducats and no deeds
     stop           no deeds left and the balance at the floor: the goal may stay unmet
 
 The target was 2,000, then 1,000 from 2026-12-10, and 2,000 again from 2026-12-12.
@@ -49,6 +52,10 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 DUCATS_PER_POINT = 50_000
+
+# What the invest dialog opens with in its Regular row: one point. Left there when the deeds pay,
+# because taking it out costs a step at every port (user, 2026-12-17).
+REGULAR_MINIMUM = 50_000
 
 # Certificate denominations, in points. Ordered large to small for the greedy fill.
 CERTIFICATES = (("gold", 20_000), ("silver", 2_000), ("bronze", 20))
@@ -234,7 +241,7 @@ def judge(before: Reading, after: Reading, *,
                                      f"the deeds held account for")
 
     if ducats_spent:
-        if after.ducats < reserve:
+        if after.ducats < reserve and not (deed_points and ducats_spent <= REGULAR_MINIMUM):
             broken.append(f"ducats were spent down to {after.ducats:,}, below the "
                           f"{reserve:,} floor")
         if before.deeds is None:
@@ -244,9 +251,9 @@ def judge(before: Reading, after: Reading, *,
             if deed_points < min(usable, need):
                 broken.append(f"ducats were spent while deeds worth {usable:,} points were "
                               f"held; the deeds bought only {deed_points:,}")
-            elif deed_points >= need:
-                # The deeds covered the need on their own, so no ducat was required — the
-                # dialog's pre-filled 50,000 Regular minimum lands here unless it is zeroed.
+            elif deed_points >= need and (not need or ducats_spent > REGULAR_MINIMUM):
+                # The deeds covered the need on their own, so no ducat was required beyond the
+                # minimum the dialog opens with.
                 broken.append(f"{ducats_spent:,} ducats were spent although the port "
                               f"already held {before.points:,} of {target:,}" if not need else
                               f"{ducats_spent:,} ducats were spent although the deeds "

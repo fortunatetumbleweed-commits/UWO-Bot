@@ -36,9 +36,9 @@ gated on N, read back from the screen.
 condition, bounded above: a mis-typed 9,600 where 96 was meant buys 192,000 points, so N is
 refused when it exceeds the target by more than a silver's worth.
 
-The dialog opens pre-filled with the Regular Investment minimum of 50,000 ducats. That point
-was once tolerated; since the user's rule of 2026-12-10 (deeds pay whenever they can) the leg
-sets the Regular row to exactly the planned ducats, zeroing it with `Min` when the deeds pay.
+The dialog opens pre-filled with the Regular Investment minimum of 50,000 ducats. When the deeds
+pay it is left there, at any balance — one point, and zeroing it with `Min` cost a step of ~22s at
+every port. Below the floor nothing is paid with ducats and no deeds (user, 2026-12-17).
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from brain.investment import (CERTIFICATES, DEFAULT_TARGET, DUCATS_PER_POINT,
-                              MAX_WEEKLY_DROP, Payment)
+                              MAX_WEEKLY_DROP, REGULAR_MINIMUM, Payment)
 
 # A commit may overshoot by up to one silver's worth — the slack the deeds-first top-up can
 # introduce (a port at 999 cleared with a silver lands at 2,999) — and never by more. A typo
@@ -217,11 +217,10 @@ def next_step(*, held: Optional[int],
             return Step(SET_AMOUNT, row=row_name, amount=count,
                         why=f"{key}: {row.entered} entered, {count} planned")
 
-    # THEN THE DUCATS — exactly what the plan says, and 0 when the deeds pay. The dialog
-    # opens with the Regular row pre-filled at its 50,000 minimum; left there, it spends
-    # ducats the rule says the deeds should have saved (user, 2026-12-10). Last, because the
-    # row only goes below 50,000 once a deed is staged.
-    if payment.ducats:
+    # THEN THE DUCATS — exactly what the plan says. When the deeds pay, the 50,000 the dialog
+    # opened with is left there. Last, because the row only goes below 50,000 once a deed is
+    # staged.
+    if payment.ducats or payment.is_empty:
         # A ROW THAT WAS NOT READ IS NOT A ROW WITH NO DEEDS. The game draws both at 0/0, so a
         # missing one is a bad look. Live 2026-12-13 at Sofala the staged silver went unread,
         # the plan became all ducats, and the port was paid for twice: 99.8M too much.
@@ -230,10 +229,16 @@ def next_step(*, held: Optional[int],
         if unread:
             return Step(UNREADABLE, why=f"the {' and '.join(unread)} row was not read, so "
                                         f"ducats may not be needed")
+    if payment.is_empty:
+        # The dialog's own 50,000 would still buy a point, and with no deeds beside it that is
+        # an investment in ducats alone.
+        return Step(BLOCKED, why="no deeds, and the ducats are at the floor — nothing can pay")
     reg = dialog.row(_REGULAR)
     if reg is None:
         return Step(UNREADABLE, why="the Regular Investment row was not in this parse")
     want = int(payment.ducats)
+    if not want and reg.entered == REGULAR_MINIMUM:
+        want = REGULAR_MINIMUM
     if want and reg.available is not None and reg.available < want:
         return Step(BLOCKED, why=f"plan wants {want:,} ducats but the dialog allows "
                                  f"{reg.available:,}")
@@ -269,7 +274,7 @@ def next_step(*, held: Optional[int],
     # it is the one figure that shows a row nobody planned for.
     worth = dict(CERTIFICATES)
     planned = (sum(n * worth[k] for k, n in payment.certificates.items())
-               + payment.ducats // DUCATS_PER_POINT)
+               + want // DUCATS_PER_POINT)
     if held_before is not None and dialog.total_after != held_before + planned:
         return Step(UNREADABLE,
                     why=f"committing would reach {dialog.total_after:,}, but the plan is "

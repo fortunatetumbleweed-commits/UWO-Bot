@@ -99,11 +99,22 @@ class TheRunIsJudged(unittest.TestCase):
         self.assertEqual(j.verdict, RULE_BROKEN)
         self.assertIn("deeds", j.why)
 
-    def test_the_pre_filled_50000_beside_a_covering_deed_breaks_the_rule(self):
-        """The dialog opens with a 50,000 Regular minimum; the recording zeroed it."""
+    def test_the_pre_filled_50000_beside_a_covering_deed_is_allowed(self):
+        """The dialog opens with it, and it is left there (user, 2026-12-17)."""
         j = judge(Reading(0, RICH, {"silver": 2}), Reading(2_001, RICH - 50_000))
+        self.assertEqual(j.verdict, SUCCESS, j.why)
+
+    def test_it_is_allowed_below_the_floor_beside_a_deed_and_not_alone(self):
+        j = judge(Reading(0, POOR, {"silver": 2}), Reading(2_001, POOR - 50_000))
+        self.assertEqual(j.verdict, SUCCESS, j.why)
+        j = judge(Reading(999, POOR, {}), Reading(1_000, POOR - 50_000))
         self.assertEqual(j.verdict, RULE_BROKEN)
-        self.assertIn("50,000", j.why)
+        self.assertIn("floor", j.why)
+
+    def test_more_than_that_beside_a_covering_deed_breaks_the_rule(self):
+        j = judge(Reading(0, RICH, {"silver": 2}), Reading(2_002, RICH - 100_000))
+        self.assertEqual(j.verdict, RULE_BROKEN)
+        self.assertIn("100,000", j.why)
 
     def test_ducats_spent_through_the_floor_breaks_the_rule(self):
         before = DUCAT_RESERVE + 10_000_000

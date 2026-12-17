@@ -7,7 +7,7 @@ dialog's own total must be the plan's."""
 import unittest
 from pathlib import Path
 
-from brain.invest_leg import SET_AMOUNT, SET_MIN, UNREADABLE, next_step
+from brain.invest_leg import COMMIT, SET_AMOUNT, SET_MIN, UNREADABLE, next_step
 from brain.investment import plan_payment
 
 _FRAMES = Path(__file__).resolve().parents[1] / "stage_suite" / "frames"
@@ -47,9 +47,10 @@ class APortIsNotPaidForTwice(unittest.TestCase):
         self.assertEqual((d.row("Silver").entered, d.row("Silver").available), (1, 2))
         self.assertEqual((d.row("Bronze").entered, d.row("Bronze").available), (0, 0))
 
-    def test_so_the_next_step_takes_the_ducats_out(self):
+    def test_so_the_next_step_pays_with_the_silver(self):
+        """Beside the 50,000 ducats the dialog opens with, which stay (user, 2026-12-17)."""
         step = _step(_read(_STAGED), {"silver": 2, "bronze": 0})
-        self.assertEqual((step.action, step.row), (SET_MIN, "Regular"))
+        self.assertEqual((step.action, step.expect), (COMMIT, 2_005))
 
     def test_an_unread_deed_row_is_looked_at_again_never_paid_around(self):
         for row in ("silver", "bronze"):

@@ -193,7 +193,8 @@ class ThePanelIsReadNotTheMapBehindIt(unittest.TestCase):
 
         fr = _Frame()
         with mock.patch("actions.sail_actions._ocr_frame",
-                        lambda f, min_conf=0.3: [("City Info Faro Territory", 0.9, 0, 0)]):
+                        lambda f, min_conf=0.3: [("City Info Faro Territory", 0.9, 0, 0)]), \
+                mock.patch("vision.region_detectors.city_info.read_city_info", lambda _f: None):
             self.assertFalse(location_panel_is_for(fr, "Barcelona"))
             self.assertTrue(location_panel_is_for(fr, "Faro"))
         self.assertIsNotNone(fr.box, "it must crop to the panel, not read the whole frame")

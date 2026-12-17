@@ -22,7 +22,7 @@ from brain.activities import bureau
 from brain.activities.bureau import BureauActivity, Invest
 from brain.dispatcher import BLOCKED, FINISHED, UNREAD, ActivityResult
 from brain.intents import to_intent
-from brain.investment import SUCCESS
+from brain.investment import DUCAT_RESERVE, SUCCESS
 from brain.run_goal import default_activities, run_goal
 from vision.region_detectors.invest_dialog import InvestDialog, InvestRow
 
@@ -37,11 +37,14 @@ def _at(where):
 
 class _Port:
     """Jolo on 2026-12-12: 1,000 points falling 7%, 768 bronze aboard, the purse below 10B
-    only never — so 50 bronze is the whole payment."""
+    only never — so 50 bronze is the whole payment, beside the 50,000 ducats (one point) the
+    dialog opens with."""
 
-    def __init__(self, where="port_overworld", points=1_000, drop=7, interrupt=None):
+    def __init__(self, where="port_overworld", points=1_000, drop=7, interrupt=None,
+                 ducats=RICH):
         self.where, self.points, self.drop = where, points, drop
         self.bronze, self.rows, self.keypad = 768, None, None
+        self.ducats = ducats
         self.paid = 0
         self.width, self.height, self.size = 2400, 1080, (2400, 1080)
         self.sent, self.acts = [], 0
@@ -78,7 +81,8 @@ class _Port:
         return True
 
     def pay(self):
-        gain = self.rows["b"] * 20
+        gain = self.rows["b"] * 20 + self.rows["r"] // 50_000
+        self.ducats -= self.rows["r"]
         self.paid += 1
         self.points, self.drop = self.points + gain, 5
         self.bronze -= self.rows["b"]
@@ -99,7 +103,7 @@ class _Port:
                                   field_box=(1, 1, 9, 9)),
                 REGULAR: InvestRow(REGULAR, entered=self.rows["r"], available=10 ** 9,
                                    field_box=(1, 20, 9, 29))}
-        gain = self.rows["b"] * 20 + self.rows["r"] // 2_500
+        gain = self.rows["b"] * 20 + self.rows["r"] // 50_000
         return InvestDialog(rows=rows, total_after=self.points + gain, gain=gain)
 
 
@@ -135,7 +139,7 @@ def _in(port):
         patch.object(bureau, "read_weekly_drop", side_effect=lambda e, _h: e[0].drop),
         patch.object(bureau, "read_invest_dialog",
                      side_effect=lambda e, frame: frame.dialog()),
-        patch.object(bureau, "_ducats_seen", return_value=RICH),
+        patch.object(bureau, "_ducats_seen", side_effect=lambda _e, f: f.ducats),
         patch.object(bureau, "_invest_menu_item", side_effect=lambda f, _e: (
                 types.SimpleNamespace(label="Invest (menu)")
                 if f.where == "building:bureau" else None)),
@@ -181,8 +185,44 @@ class TheGoalIsReachedFromAnywhereInPort(unittest.TestCase):
             port = _Port(where)
             r, act = _invest(port)
             self.assertEqual(getattr(r, "status", None), FINISHED, (where, port.sent))
-            self.assertEqual((port.points, port.paid, port.bronze), (2_000, 1, 718), where)
+            self.assertEqual((port.points, port.paid, port.bronze), (2_001, 1, 718), where)
             self.assertEqual(act.verdict(), SUCCESS, where)
+
+    def test_the_ducats_the_dialog_opens_with_are_left_there(self):
+        port = _Port()
+        _, act = _invest(port)
+        self.assertNotIn("(min)", port.sent)
+        self.assertEqual(port.ducats, RICH - 50_000)
+        self.assertEqual(act.verdict(), SUCCESS)
+
+    def test_below_the_floor_they_stay_too_when_deeds_pay(self):
+        for ducats in (DUCAT_RESERVE, 3_000_000_000):
+            port = _Port(ducats=ducats)
+            r, act = _invest(port)
+            self.assertEqual((r.status, port.points), (FINISHED, 2_001))
+            self.assertEqual(port.ducats, ducats - 50_000)
+            self.assertEqual(act.verdict(), SUCCESS)
+
+    def test_below_the_floor_and_without_deeds_nothing_is_paid(self):
+        """Also when one point is all that is missing, which the dialog's 50,000 would buy."""
+        for points in (1_000, 2_000):
+            port = _Port(points=points, ducats=3_000_000_000)
+            port.bronze = 0
+            r, _ = _invest(port)
+            self.assertEqual((r.status, port.paid, port.points), (BLOCKED, 0, points))
+
+    def test_a_balance_missed_at_the_first_look_is_read_before_paying(self):
+        """Odesa, live 2026-12-17: 4 -> 2,004, reported as unreadable and counted as a failure."""
+        port, looks = _Port("sub_menu:invest"), []
+
+        def ducats(_els, frame):
+            looks.append(1)
+            return None if len(looks) <= 2 else frame.ducats        # both readers, on that look
+        with _in(port), patch.object(bureau, "_ducats_seen", side_effect=ducats):
+            activities = default_activities()
+            act = next(a for a in activities["sub_menu:invest"] if isinstance(a, BureauActivity))
+            self.assertEqual(run_goal(Invest(2_000), activities=activities).status, FINISHED)
+        self.assertEqual((act.verdict(), port.points), (SUCCESS, 2_001))
 
     def test_a_port_already_there_costs_nothing(self):
         port = _Port("sub_menu:invest", points=2_000, drop=5)
@@ -208,7 +248,7 @@ class WhateverInterruptsIt(unittest.TestCase):
             r, act = _invest(port)
             with self.subTest(name, step=k, was=clean.sent[k - 1]):
                 self.assertEqual(getattr(r, "status", None), FINISHED, port.sent)
-                self.assertEqual((port.points, port.paid), (2_000, 1), port.sent)
+                self.assertEqual((port.points, port.paid), (2_001, 1), port.sent)
                 self.assertEqual(act.verdict(), SUCCESS)
 
     def test_a_wrong_tap_into_a_wrong_building(self):
@@ -232,7 +272,7 @@ class WhateverInterruptsIt(unittest.TestCase):
     def test_the_payment_lands_and_THEN_it_is_thrown_out(self):
         """The case where starting over could pay twice."""
         def paid_then_out(p):
-            if p.rows and p.rows["b"] == 50 and p.rows["r"] == 0 and not p.paid:
+            if p.rows and p.rows["b"] == 50 and not p.paid:
                 p.pay()
                 p.go("building:market")
                 return True
@@ -240,7 +280,7 @@ class WhateverInterruptsIt(unittest.TestCase):
         port = _Port(interrupt=lambda _n, p: p.sent[-1] == "Invest (commit)"
                      and paid_then_out(p))
         r, act = _invest(port)
-        self.assertEqual((r.status, port.points, port.paid), (FINISHED, 2_000, 1), port.sent)
+        self.assertEqual((r.status, port.points, port.paid), (FINISHED, 2_001, 1), port.sent)
         self.assertEqual(act.verdict(), SUCCESS)
 
 

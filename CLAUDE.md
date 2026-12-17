@@ -824,9 +824,10 @@ Detail:
   5** (user; `--max-ports`, 0 for no limit, and `--dry-run` pays nothing).  `--below 2000` tops up
   every port under 2,000, and `--start <port>` sails somewhere first.  It reads the PLATE and not the number,
   because the parser misses a lone red digit, and a port nobody could judge is reported, never
-  called fine.  With nothing low in view it drags the map **an inch further each way**, then goes
-  back to where earlier maps showed a low port that dropped out of view (user, 2026-12-13); a drag
-  is measured from the picture, because the map moves ~2.1x as far as the finger.  **Nearest is by sea** (user, 2026-12-13):
+  called fine.  With nothing low in view it looks from
+  **five stops on a rectangle round the fleet**, north first, then east or west as it falls out, and
+  **zooms out one step at each** to read the whole region at once (user, 2026-12-17); no port found
+  ends it.  **Nearest is by sea** (user, 2026-12-13):
   `brain/sea_distance.py` over a chart of the game's map, after Beirut was picked 42 days away on 13
   days of supplies; a port the supplies cannot reach is not offered.  The map keeps its zoom, so the
   run sets it (`ui.zoom_map_to_normal`, by mouse wheel — a pinch is refused).

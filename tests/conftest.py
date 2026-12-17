@@ -281,6 +281,7 @@ def _offline_device(request, monkeypatch):
             return fn
 
         for _fn in ("tap", "tap_fast", "long_press", "swipe", "swipe_fast",
+                    "swipe_like_a_finger",
                     "press_back", "wake", "pinch_zoom", "input_text", "hide_keyboard",
                     "launch_game"):
             monkeypatch.setattr(_adb_actions, _fn, _recorder(_fn), raising=False)

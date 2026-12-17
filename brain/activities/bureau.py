@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 import numpy as np
@@ -417,6 +417,13 @@ class BureauActivity:
                 return self._unread("no close X on the invest dialog")
             s["last_step"] = Step(CLOSE_DIALOG)
             return self._did("closed the invest dialog")
+
+        before = s.get("before")
+        if before is not None and before.ducats is None and not s.get("ever_committed"):
+            # THE BALANCE WAS NOT IN THAT FIRST PARSE, and nothing has been paid since, so this one
+            # is the same. Without it Odesa, 4 -> 2,004, was reported as unreadable and counted as a
+            # failure (live 2026-12-17).
+            s["before"] = replace(before, ducats=_ducats_seen(els, frame))
 
         inventory = {}
         for key, name in (("bronze", "Bronze"), ("silver", "Silver"), ("gold", "Gold")):

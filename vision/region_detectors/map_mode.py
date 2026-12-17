@@ -56,9 +56,10 @@ when open, from WHICH OPTION IS GOLD. They are independent, and on the measured 
 said `Invest`. The selector is the authority because it answers in both states; the gold
 option is the cross-check.
 
-The selector is found STRUCTURALLY, not by its words — it is the RIGHT-MOST white button on
-the cluster's bottom row, `My Location` being the left one. Its label is the only thing read,
-because the label IS the state.
+The selector is found STRUCTURALLY, not by its words — it is the white button NEXT TO `My
+Location`, on the same row. Its label is the only thing read, because the label IS the state.
+"The right-most on the bottom row" was not enough: at 13:08 and 13:10 on 2026-12-17 that was the
+white flag of a port beside the cluster, whose tap opened Venice, and then `Go to City`.
 
 NOTE the map does not remember this. World-map state dies with the map (it reopens on the
 Port tab), so the mode is expected to need re-selecting every time the map is opened — which
@@ -147,10 +148,16 @@ def read_map_mode(frame, elements: Optional[Sequence] = None) -> MapModeCluster:
             else:
                 greys.append(box)
 
-        # The selector: bottom row of the white fixtures, right-most of that row. `My Location`
-        # is its neighbour on the left; `Trade Event Schedule` sits a row above.
+        # The selector: next to `My Location`, less than a button's width from it. Without that
+        # label, the right-most of the bottom row; `Trade Event Schedule` sits a row above.
         selector = None
-        if whites:
+        beside = next((b[1] for b in whites if "my location" in b[0].lower()), None)
+        if beside:
+            x1, y1, x2, y2 = beside
+            row = [b for b in whites if y1 < (b[1][1] + b[1][3]) / 2 < y2
+                   and x2 - 10 <= b[1][0] < x2 + (x2 - x1)]
+            selector = min(row, key=lambda b: b[1][0], default=None)
+        elif whites:
             lowest = max(b[1][1] for b in whites)
             bottom_row = [b for b in whites if b[1][1] >= lowest - 20]
             selector = max(bottom_row, key=lambda b: b[1][0])

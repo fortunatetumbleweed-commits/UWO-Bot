@@ -251,6 +251,41 @@ def swipe(x1: int, y1: int, x2: int, y2: int, duration_ms: int = 300) -> None:
     _human_delay()
     _acted('swipe', 0.8)
 
+def _finger_path(x1: int, y1: int, x2: int, y2: int) -> list[tuple[int, int]]:
+    """The points a finger passes: a line bent to one side by 4 to 11% of its length, a little
+    unsteady, slow at both ends."""
+    length = math.hypot(x2 - x1, y2 - y1) or 1.0
+    bow = random.choice((-1, 1)) * random.uniform(0.04, 0.11) * length
+    nx, ny = -(y2 - y1) / length, (x2 - x1) / length
+    steps, peak = random.randint(11, 16), random.uniform(0.75, 1.35)      # the bend is off centre
+    path = []
+    for i in range(steps + 1):
+        t = i / steps
+        along = t * t * (3 - 2 * t)
+        aside = bow * math.sin(math.pi * along ** peak)
+        shake = random.uniform(-2, 2) if 0 < i < steps else 0.0
+        path.append((round(x1 + (x2 - x1) * along + nx * (aside + shake)),
+                     round(y1 + (y2 - y1) * along + ny * (aside + shake))))
+    return path
+
+
+def swipe_like_a_finger(x1: int, y1: int, x2: int, y2: int) -> None:
+    """Swipe along a bent line, point by point: `input swipe` can only draw a straight one. It takes
+    about a second, and ends where it stops: the map does not slide on (measured 2026-12-17)."""
+    try:
+        from actions import action_trace
+        if action_trace.active():
+            action_trace.record_tap(int(x1), int(y1), "swipe")
+    except Exception:
+        pass
+    path = _finger_path(x1 + random.randint(-4, 4), y1 + random.randint(-4, 4),
+                        x2 + random.randint(-6, 6), y2 + random.randint(-6, 6))
+    touches = [("DOWN", path[0]), *(("MOVE", at) for at in path[1:]), ("UP", path[-1])]
+    _adb(["shell", "; ".join(f"input motionevent {what} {x} {y}" for what, (x, y) in touches)])
+    _human_delay()
+    _acted('swipe', 0.8)
+
+
 def swipe_fast(x1: int, y1: int, x2: int, y2: int,
                duration_ms: int = 300, settle_ms: int = 500) -> None:
     """

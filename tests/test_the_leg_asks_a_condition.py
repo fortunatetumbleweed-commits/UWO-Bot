@@ -91,14 +91,23 @@ class TestTheLeg(unittest.TestCase):
                       dialog=_dialog(bronze_entered=96, total_after=2_006))
         self.assertEqual(s.action, COMMIT)
 
-    def test_the_pre_filled_minimum_is_zeroed_when_the_deeds_pay(self):
-        """The dialog opens with 50,000 ducats in the Regular row. Deeds pay whenever they
-        can (user, 2026-12-10), so once the bronze is staged the row goes to 0 by its Min —
-        the keypad cannot, 50,000 is the row's floor until a deed is staged."""
-        from brain.invest_leg import SET_MIN
-        s = next_step(held=86, payment=_plan(86), need=1_914,
+    def test_the_pre_filled_minimum_stays_when_the_deeds_pay(self):
+        """One point, and taking it out cost a step at every port (user, 2026-12-17)."""
+        s = next_step(held=86, payment=_plan(86), need=1_914, held_before=86,
                       dialog=_dialog(bronze_entered=96, total_after=2_007, regular=50_000))
+        self.assertEqual((s.action, s.expect), (COMMIT, 2_007))
+
+    def test_only_the_minimum_stays(self):
+        from brain.invest_leg import SET_MIN
+        s = next_step(held=86, payment=_plan(86), held_before=86,
+                      dialog=_dialog(bronze_entered=96, total_after=2_016, regular=500_000))
         self.assertEqual((s.action, s.row), (SET_MIN, "Regular"))
+
+    def test_the_point_it_buys_has_to_be_in_the_total(self):
+        from brain.invest_leg import UNREADABLE
+        s = next_step(held=86, payment=_plan(86), held_before=86,
+                      dialog=_dialog(bronze_entered=96, total_after=2_006, regular=50_000))
+        self.assertEqual(s.action, UNREADABLE)
 
     def test_the_deeds_are_staged_before_the_regular_row_is_touched(self):
         """Min only reaches 0 once a deed is staged, so the deed rows go first."""

@@ -39,9 +39,10 @@ FAILED = "failed"
 # map that cannot be read twice, is a fact about this run.
 _MAX_FAILURES = 2
 _AT_SEA = ("sea", "sea_cinematic")
-# Days of sailing a full load lasts, until this run has read it at sea: 13 on all nine voyages of
-# 2026-12-13. Two are kept back.
-_SUPPLY_DAYS = 13
+# Days of sailing a full load lasts, until this run has read it at sea: 39 on every voyage since
+# 2026-12-16, and 13 before that, when the fleet was another. Too high is put right at sea
+# (`_cannot_last`); too low hid Luebeck, 18 days from Taganrog, from a new run. Two are kept back.
+_SUPPLY_DAYS = 39
 _SPARE_DAYS = 2
 
 
@@ -64,9 +65,7 @@ class InvestmentRunner:
     _bound_for: Optional[str] = None
     _here: Optional[str] = None        # the port underfoot; dies at sea
     _failures: int = 0
-    # Ports seen and not chosen, (dx, dy) in map px from the fleet, so they move when it does.
-    _left: tuple = ()
-    _hop: tuple = (0, 0)               # where the port it is bound for was, the same way
+    _settled: tuple = ()               # covered numbers found fine close up, on the port chart
     _from: Optional[str] = None        # the port the voyage left
     _supplies: Optional[int] = None    # the most days of sailing seen aboard
     _too_long: int = 0                 # looks at sea in a row that the supplies would not last
@@ -118,7 +117,7 @@ class InvestmentRunner:
                 return self._voyage.next_goal(None, state)
             self._pending = FindLowPort(below=self.below,
                                         skip=CLOSED_TO_US + tuple(p["port"] for p in self.ports),
-                                        left=self._left, origin=self._here or "",
+                                        settled=self._settled, origin=self._here or "",
                                         reach=(self._supplies or _SUPPLY_DAYS) - _SPARE_DAYS)
         return self._pending
 
@@ -133,6 +132,7 @@ class InvestmentRunner:
         if status != FINISHED:
             return                                 # still looking, or on the way to the map
         self._pending = None
+        self._settled += tuple(seen.get("settled") or ())
         port = seen.get("port")
         if port is None:
             unread, beyond = seen.get("unread") or 0, seen.get("beyond") or 0
@@ -143,7 +143,6 @@ class InvestmentRunner:
         if self.dry_run:
             self._record(port, "would sail here and invest", before=seen.get("points"))
             return
-        self._left, self._hop = tuple(seen.get("left") or ()), seen.get("at") or (0, 0)
         self._bound_for = port
         if self._here and _same_place(self._here, port):
             self._invest()
@@ -169,7 +168,7 @@ class InvestmentRunner:
             return False
         why = f"{eta} days away with supplies for {supply}; going back to {self._from}"
         self._record(self._only_to or self._bound_for, f"not reached: {why}")
-        self._left, self._going_back, self._only_to = (), True, ""
+        self._going_back, self._only_to = True, ""
         self._voyage = SailRunner(self._from)
         return True
 
@@ -185,9 +184,6 @@ class InvestmentRunner:
             if voyage.status != ARRIVED:
                 self._end(FAILED, f"could not get to {port}: {voyage.reason}")
             return
-        # Measured from a place the fleet is no longer at. Arrived, they are this much nearer or
-        # further; anywhere else, nobody knows.
-        left, self._left = self._left, ()
         landed = voyage.port or self._here
         if voyage.status != ARRIVED:
             self._record(self._bound_for, f"not reached: {voyage.reason or 'the leg ended'}")
@@ -197,7 +193,6 @@ class InvestmentRunner:
             self._record(self._bound_for, f"not reached: the fleet is at {landed}")
             self._failed(f"sailed for {self._bound_for}, arrived at {landed}")
         else:
-            self._left = tuple((x - self._hop[0], y - self._hop[1]) for x, y in left)
             self._invest()
 
     def _invest(self) -> None:

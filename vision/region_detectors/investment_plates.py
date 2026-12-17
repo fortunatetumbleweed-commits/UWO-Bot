@@ -43,6 +43,7 @@ UNSURE = "unsure"      # a plate is there and cannot be judged
 _PLATE_RGB = (219, 211, 206)
 _TOLERANCE = 7
 _HEIGHT = 43
+_HEIGHT_FROM_AFAR = 30
 _FOUR_DIGITS_FROM = 95          # between 77 (three digits) and 105 (four and a comma)
 _THREE_DIGITS = (72, 84)
 _MIN_WIDTH = 22                  # what the ship leaves of a three-digit plate, each side
@@ -106,6 +107,18 @@ def _is_whole(mask, box) -> bool:
              mask[y1 + 6:y2 - 6, x1 + 1:x1 + 6].mean(axis=0),
              mask[y1 + 6:y2 - 6, x2 - 6:x2 - 1].mean(axis=0))
     return all(side.max() >= 0.95 for side in sides)
+
+
+def _is_centred(rgb, box) -> bool:
+    """Does the number stand in the middle of the plate? Something over one end of a plate leaves a
+    clean edge of its own, and the rest looks whole: `2,801` behind a button read as `801`, and
+    `2,011` behind a castle as `011` (live 2026-12-17). The two margins of a number in the open
+    differ by 3 px at the most (66 measured), and of those two by 5."""
+    x1, y1, x2, y2 = box
+    inside = rgb[max(0, y1) + 8:y2 - 8, max(0, x1) + 3:x2 - 3]
+    ink = (inside.sum(axis=2) < 520) | ((inside[..., 0] > 170) & (inside[..., 1] < 110))
+    columns = np.flatnonzero(ink.sum(axis=0) >= 2)
+    return not len(columns) or abs(columns[0] - (ink.shape[1] - 1 - columns[-1])) <= 3
 
 
 def _starts_with_one(rgb, box):
@@ -199,8 +212,28 @@ def read_plates(frame, *, ignore: Sequence[Tuple[int, int, int, int]] = (),
             verdict = LOW
         else:
             verdict = UNSURE
-        out.append(Plate((x1, y1, x2, y2), verdict, _is_whole(mask, (x1, y1, x2, y2))))
+        out.append(Plate((x1, y1, x2, y2), verdict, _is_whole(mask, (x1, y1, x2, y2))
+                         and _is_centred(rgb, (x1, y1, x2, y2))))
     return out
+
+
+def read_plates_from_afar(frame, *, ignore: Sequence[Tuple[int, int, int, int]] = (),
+                          below: int = 1000) -> List[Plate]:
+    """`read_plates` for the map zoomed out one step, where a plate is 30 px high instead of 43: the
+    picture is enlarged to the size the numbers above were measured at. Clouds and coasts make
+    plates of their own there, so only a WHOLE one is worth believing."""
+    from PIL import Image
+    k = _HEIGHT / _HEIGHT_FROM_AFAR
+    large = frame.convert("RGB").resize((round(frame.width * k), round(frame.height * k)),
+                                        Image.LANCZOS)
+    found = read_plates(large, ignore=[tuple(v * k for v in box) for box in ignore], below=below)
+    return [Plate(tuple(round(v / k) for v in p.box), p.verdict, p.whole) for p in found]
+
+
+def is_from_afar(frame) -> bool:
+    """Is this the map one step out? Told by the size of its plates; no when it shows too few."""
+    afar = sum(p.whole for p in read_plates_from_afar(frame))
+    return afar >= 2 and afar > sum(p.whole for p in read_plates(frame))
 
 
 def plate_under_the_ship(frame) -> bool:

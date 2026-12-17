@@ -192,13 +192,14 @@ def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll",
 
 def drag(dx: int, dy: int, *, why: str, frame=None, dwell: str = "panel") -> None:
     """Drag a map by (dx, dy) px of FINGER, across the middle of the screen and away from the
-    controls round its edge. What the map does with it is the caller's to measure."""
+    controls round its edge, in the bent line a finger draws (user, 2026-12-17). What the map does
+    with it is the caller's to measure."""
     import random
-    from actions.adb_actions import swipe
+    from actions.adb_actions import swipe_like_a_finger
     cx, cy = screen_centre(frame)
     x, y = cx - dx // 2 + random.randint(-40, 40), cy - dy // 2 + random.randint(-30, 30)
     logger.info(f"[ui] drag ({x},{y}) by ({dx},{dy}) — {why}")
-    swipe(x, y, x + dx, y + dy, _SCROLL_MS)
+    swipe_like_a_finger(x, y, x + dx, y + dy)
     settle(dwell)
 
 
@@ -221,6 +222,14 @@ def zoom_map_in(*, why: str, frame=None, dwell: str = "panel") -> None:
     from actions.adb_actions import mouse_wheel
     logger.info(f"[ui] zoom the map in — {why}")
     mouse_wheel(*screen_centre(frame), 1)
+    settle(dwell)
+
+
+def zoom_map_out(*, why: str, frame=None, dwell: str = "panel") -> None:
+    """The world map one level further away, about the middle of the screen."""
+    from actions.adb_actions import mouse_wheel
+    logger.info(f"[ui] zoom the map out — {why}")
+    mouse_wheel(*screen_centre(frame), -1)
     settle(dwell)
 
 

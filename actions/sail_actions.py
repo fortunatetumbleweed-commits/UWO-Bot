@@ -5557,6 +5557,9 @@ def location_panel_is_for(frame, destination: str) -> Optional[bool]:
     showed Porto, Azores, Madeira, Valencia and Tunis — so a whole-frame search for the
     destination answers yes almost anywhere. The panel region is the only place the question
     means anything.
+
+    A "no" IS ASKED AGAIN OF THE PORT CATALOGUE. As bare text Lübeck came back as `Libeck`, its own
+    panel was closed twice as some other port's, and the run ended (live 2026-12-17).
     """
     try:
         from actions.world_map_gather import (_PANEL_BOTTOM, _PANEL_LEFT, _PANEL_RIGHT,
@@ -5569,7 +5572,11 @@ def location_panel_is_for(frame, destination: str) -> Optional[bool]:
     if not text.strip():
         return None
     from actions.world_map_nav import fold_name
-    return fold_name((destination or "").split()[0]) in fold_name(text.lower())
+    if fold_name((destination or "").split()[0]) in fold_name(text.lower()):
+        return True
+    from vision.region_detectors.city_info import read_city_info
+    info = read_city_info(frame)
+    return bool(info and info.port and fold_name(info.port) == fold_name(destination or ""))
 
 
 # THE SHIP CANNOT MAKE THIS TRIP. "There is an area that requires 80 or above Ice Breaking within

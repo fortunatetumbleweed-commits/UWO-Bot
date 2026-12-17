@@ -99,6 +99,7 @@ class _Sea:
         self.bound, self.unopenable = None, unopenable
         self.ship_hides_plate = ship_hides_plate
         self.title_misread = False
+        self.nameless = lambda pan: False       # views of the map with no port in them
         self.zoomed_out = False         # left that way by somebody; distances would be wrong
         self.days = None                # {port: days by sea from here}; None: nobody knows them
         self.hud = {}                   # what the sea screen says: supply_days, eta_days
@@ -119,11 +120,15 @@ class _Sea:
     def at(self, name):
         off = (self.names.index(name) - self.names.index(self.middle)) * self.apart
         return (_CENTRE[0] + round(off * self.level) - self.pan[0],
-                _CENTRE[1] + (29 if self.close else 0) - self.pan[1])
+                _CENTRE[1] + (29 if self.close else 32 if self.afar else 0) - self.pan[1])
 
     @property
     def close(self):
-        return self.level != 1.0
+        return self.level > 1.0
+
+    @property
+    def afar(self):
+        return self.level < 1.0
 
     def zoom(self, level):
         by = level / self.level
@@ -142,6 +147,8 @@ class _Sea:
                 continue
             if 0 < x < 2400 and 0 < y < 1080 and not (self.ship_hides_plate and n == self.here):
                 plate = Plate((x - 40, y - 21, x + 40, y + 21), LOW if p < below else FINE)
+                if not 40 < x < 2360 and p >= below:       # cut off by the edge of the screen
+                    plate = Plate(plate.box, UNSURE, whole=False)
                 if n in self.covered and not self.close:
                     plate = Plate(plate.box, self.covered[n], whole=False)
                 out.append(plate)
@@ -242,8 +249,12 @@ def _in(sea):
         sea.act("the notice went", lambda: sea._set(where=sea.behind))
         return ActivityResult(FINISHED, {"gesture": "tap"})
 
+    def chart(name):
+        return ((sea.names.index(name) * sea.apart / world_map._PX_PER_UNIT, 0)
+                if sea.days and name in sea.names else None)
+
     def days_to(_origin, place):
-        i = sea.names.index(sea.here) + round(place[0] * world_map._PX_PER_UNIT / 300)
+        i = round(place[0] * world_map._PX_PER_UNIT / sea.apart)
         return sea.days.get(sea.names[i]) if 0 <= i < len(sea.names) else None
 
     box = (357, 974, 541, 1038)
@@ -264,17 +275,24 @@ def _in(sea):
                                                   y2=1040)]),
         patch("vision.region_detectors.investment_plates.read_plates",
               side_effect=lambda f, ignore=(), below=1000: f.plates(ignore, below)),
+        patch("vision.region_detectors.investment_plates.read_plates_from_afar",
+              side_effect=lambda f, ignore=(), below=1000: f.plates(ignore, below)),
+        patch("vision.region_detectors.investment_plates.is_from_afar",
+              side_effect=lambda f: f.afar),
         patch("vision.region_detectors.investment_plates.plate_under_the_ship",
               side_effect=lambda f: f.middle == f.here),
         patch("vision.region_detectors.map_shift.map_shift", side_effect=sea.moved),
         patch("actions.ui.drag", side_effect=sea.drag),
         patch("actions.ui.zoom_map_to_normal",
               side_effect=lambda **_: sea.act("zoom", lambda: sea.zoom(1.0))),
-        patch("actions.ui.zoom_map_in",
-              side_effect=lambda **_: sea.act("zoom in", lambda: sea.zoom(3.07))),
-        patch.object(world_map, "_names_are_drawn", lambda _els: not sea.zoomed_out),
+        patch("actions.ui.zoom_map_in", side_effect=lambda **_: sea.act(
+            "zoom back" if sea.afar else "zoom in",
+            lambda: sea.zoom(1.0 if sea.afar else 3.07))),
+        patch("actions.ui.zoom_map_out",
+              side_effect=lambda **_: sea.act("zoom out", lambda: sea.zoom(0.352))),
+        patch.object(world_map, "_names_are_drawn", lambda _els: not sea.zoomed_out and not sea.nameless(sea.pan)),
         patch("brain.sea_distance.port_position",
-              side_effect=lambda name: (0, 0) if sea.days and name else None),
+              side_effect=chart),
         patch("brain.sea_distance.sailing_days", side_effect=days_to),
         patch("vision.region_detectors.map_mode.read_map_mode", side_effect=lambda f, _e:
               MapModeCluster(current=f.mode, selector_box=box,
@@ -340,6 +358,13 @@ class ItGoesPortToPort(unittest.TestCase):
         self.assertEqual((r.status, sea.zoomed_out), (DONE, False))
         self.assertEqual([a for a in sea.sent if a == "zoom" or a.startswith("open D")],
                          ["zoom", "zoom", "open Doha"])
+
+    def test_a_stretch_with_no_port_in_it_is_not_a_wrong_zoom(self):
+        """North-east of Taganrog, live 2026-12-17: it set the zoom again and started over."""
+        sea = self._line(41, 20, 1)
+        sea.nameless = lambda pan: pan[1] < -200
+        self.assertEqual(_run(sea).status, DONE)
+        self.assertEqual((sea.sent.count("zoom"), sea.sent.count("drag")), (1, 5))
 
     def test_a_voyage_the_supplies_cannot_last_is_turned_back(self):
         """The same voyage, if the chart had been wrong: 13 days of supplies, 42 to go."""
@@ -419,35 +444,53 @@ class ItGoesPortToPort(unittest.TestCase):
         """Ports 300px apart, named by their place in the line; `low` are the ones to invest in."""
         return _Sea({str(i): 5 if i in low else 1000 for i in range(n)}, str(here))
 
-    def test_with_none_in_sight_it_looks_an_inch_further_each_way(self):
-        """User, 2026-12-13. 1,500px away: the screen's edge is at 1,200 and an inch is 392."""
-        for low in (5, 15):
+    def test_with_none_in_sight_it_looks_from_further_away(self):
+        """3,000px away: the screen's edge is at 1,200, and one step out at 3,400."""
+        for low in (0, 20):
             sea = self._line(21, 10, low)
-            self.assertEqual((_run(sea).status, sea.invested), (DONE, [str(low)]))
+            _run(sea, max_ports=1)
+            self.assertEqual(sea.invested, [str(low)])
+            self.assertNotIn("drag", sea.sent)
 
-    def test_and_no_further(self):
-        sea = self._line(21, 10, 4)
-        r = _run(sea)
-        self.assertEqual((r.status, sea.invested), (DONE, []))
-        self.assertEqual(r.reason, "no port in sight is below 1,000")
+    def test_a_rectangle_round_the_fleet_and_then_it_ends(self):
+        """User, 2026-12-17: north, east or west as it falls out, round in that direction, out and
+        back in at each stop, never back to a stop, and no port found ends it."""
+        ways = set()
+        for _ in range(12):
+            sea = self._line(41, 20, 1)              # 5,700px away
+            real, seen = sea.drag, []
+            sea.drag = lambda dx, dy, **k: (real(dx, dy, **k), seen.append(sea.pan))
+            r = _run(sea)
+            self.assertEqual((r.status, sea.invested), (DONE, []))
+            self.assertEqual(r.reason, "no port in sight is below 1,000")
+            side = 1 if seen[1][0] > 0 else -1
+            ways.add(side)
+            self.assertEqual([(round(x / 700), round(y / 300)) for x, y in seen],
+                             [(0, -1), (side, -1), (side, 1), (-side, 1), (-side, -1)])
+            self.assertEqual((sea.sent.count("zoom out"), sea.sent.count("zoom back")), (6, 6))
+            self.assertEqual(sum("centre on the fleet" in a for a in sea.sent), 1)
+        self.assertEqual(ways, {1, -1})
+
+    def test_a_low_port_only_a_stop_shows_is_found(self):
+        sea = self._line(41, 20, 7)                  # 3,900px away, past the first wide look
+        self.assertEqual((_run(sea).status, sea.invested), (DONE, ["7"]))
+
+    def test_a_drag_that_lands_a_little_off_is_not_put_right(self):
+        sea = self._line(41, 20, 1)
+        real = sea.drag
+        sea.drag = lambda dx, dy, **k: real(dx * 1.1, dy * 0.8, **k)
+        self.assertEqual((_run(sea).status, sea.sent.count("drag")), (DONE, 5))
 
     def test_it_does_not_drag_the_map_while_one_in_sight_is_low(self):
         sea = self._line(21, 10, 12)
         _run(sea, max_ports=1)
         self.assertNotIn("drag", sea.sent)
 
-    def test_a_low_port_that_dropped_out_of_sight_is_gone_back_for(self):
-        """Socotra showed from Kochi and not from Ceylon (live 2026-12-12). 7 is 900px from the
-        start; the nearer ones lead away from it until it is 2,400px behind."""
-        sea = self._line(21, 10, 7, 12, 15)
-        self.assertEqual((_run(sea).status, sea.invested), (DONE, ["12", "15", "7"]))
-
-    def test_a_map_whose_movement_cannot_be_read_is_reported(self):
-        sea = self._line(21, 10, 5)
+    def test_a_swipe_that_cannot_be_measured_is_taken_to_have_worked(self):
+        """Over the open sea nothing on the map shows how far it went."""
+        sea = self._line(41, 20, 7)
         sea.moved = lambda *_: None
-        r = _run(sea)
-        self.assertEqual((r.status, sea.invested), (DONE, []))
-        self.assertIn("could not be read", r.reason)
+        self.assertEqual((_run(sea).status, sea.invested), (DONE, ["7"]))
 
     def test_the_edge_of_the_world_stops_the_map_and_not_the_search(self):
         sea = self._line(21, 10, 5)
@@ -502,6 +545,63 @@ class PortsThatOverlapAreLookedAtCloser(unittest.TestCase):
             first = sea.sent.index("open Seville")
             self.assertEqual(sea.sent[first - 2:first], ["drag", "zoom in"])
             self.assertEqual(sea.level, 1.0)
+
+    def test_a_covered_number_that_is_nearer_is_looked_at_first(self):
+        """Hamburg's 930 under Bremen's number, and Lübeck's 800 in full view further on (live
+        2026-12-17). The second time the further one is only seen from afar."""
+        for gap in ([], ["a", "b", "c"]):
+            for hamburg, first in ((930, "Hamburg"), (2930, "Lübeck")):
+                ports = {"Bremen": 2001, "Hamburg": hamburg, **{n: 2000 for n in gap}, "Lübeck": 800}
+                sea = _Sea(ports, "Bremen")
+                sea.covered = {"Hamburg": UNSURE}
+                sea.days = {n: i / 2 for i, n in enumerate(ports)}
+                r = _run(sea, max_ports=1)
+                self.assertEqual(sea.invested, [first], (r.reason, sea.sent))
+                self.assertEqual(sea.sent.count("zoom in"), 1)
+
+    def test_after_that_look_the_map_is_not_dragged_back(self):
+        """It went from Hamburg all the way back to Dublin (live 2026-12-17)."""
+        ports = {"Dublin": 2009, "a": 2000, "Hamburg": 2011, **{n: 2000 for n in "bcd"}, "Riga": 800}
+        sea = _Sea(ports, "Dublin")
+        sea.covered, sea.days = {"Hamburg": UNSURE}, {n: i for i, n in enumerate(ports)}
+        _run(sea, max_ports=1)
+        self.assertEqual(sea.invested, ["Riga"], sea.sent)
+        self.assertEqual((sea.sent.count("zoom in"), sea.sent.count("drag")), (1, 1), sea.sent)
+
+    def test_one_cut_off_by_the_edge_gets_no_closer_look(self):
+        """Four close looks at numbers it had read in full one drag before (live 2026-12-17)."""
+        for apart in (280, 290, 300, 310, 405):
+            sea = _Sea({str(i): 1000 for i in range(31)}, "15")
+            sea.apart = apart
+            r = _run(sea)
+            self.assertEqual(r.reason, "no port in sight is below 1,000")
+            self.assertNotIn("zoom in", sea.sent)
+
+    def test_the_closer_looks_come_last_and_never_lead_back(self):
+        """One used to interrupt the stops and lead back to the fleet (live 2026-12-17)."""
+        sea = _Sea({str(i): 1000 for i in range(21)}, "10")
+        sea.covered = {"5": LOW, "14": LOW}
+        r = _run(sea)
+        self.assertEqual((r.status, r.reason), (DONE, "no port in sight is below 1,000"))
+        self.assertEqual(sea.sent.count("zoom in"), 2)
+        self.assertNotIn("zoom out", sea.sent[sea.sent.index("zoom in"):])
+        self.assertEqual(sum("centre on the fleet" in a for a in sea.sent), 1)
+
+    def test_a_place_found_fine_close_up_is_not_zoomed_in_on_again(self):
+        """Trieste, 2,006 under Venice's name, at every search since (live 2026-12-17)."""
+        sea = _Sea({"Trieste": 2006, "Zadar": 2004, "Varna": 5, "Odesa": 5}, "Zadar")
+        sea.covered = {"Trieste": LOW}
+        sea.days = {"Trieste": 1, "Zadar": 0, "Varna": 3, "Odesa": 4}
+        r = _run(sea)
+        self.assertEqual((r.status, sea.invested), (DONE, ["Varna", "Odesa"]), r.reason)
+        self.assertEqual(sea.sent.count("zoom in"), 1)
+
+    def test_but_its_low_neighbour_in_full_view_is_still_opened(self):
+        sea = _Sea({"Trieste": 2006, "Venice": 5, "Zadar": 2004}, "Zadar")
+        sea.days, sea.apart = {"Trieste": 2, "Venice": 1, "Zadar": 0}, 60
+        sea.covered = {"Trieste": LOW}
+        r = _run(sea)
+        self.assertEqual(sea.invested, ["Venice"], r.reason)
 
     def test_a_number_in_full_view_needs_no_zoom(self):
         sea = _Sea(_EAST, "Jolo")
