@@ -95,6 +95,23 @@ class ARailNeedsBothHalvesOfItsHead(unittest.TestCase):
         self.assertIsNone(detect_destination_rail(_Frame(), tabs))
 
 
+class TheMapCanPutALabelAndAMarkerThere(unittest.TestCase):
+    """Live 2026-12-16 the map was centred on Benghazi: Cagliari's marker stood where the X goes and
+    `Tunis` beside it. Read as a list, it was "closed", which closed the map and ended the run."""
+
+    def test_a_label_right_of_the_x_is_not_the_field(self):
+        self.assertIsNone(detect_destination_rail(
+            _Frame(), [_el(555, 143, 70, 30, "button", "Tunis"), CLOSE_X]))
+
+    def test_the_field_is_a_solid_dark_bar_up_to_the_x(self):
+        from PIL import Image, ImageDraw
+        label = _el(300, 146, 120, 40, "text", "Algiers")
+        sea = Image.new("RGB", (2400, 1080), (70, 85, 75))
+        self.assertIsNone(detect_destination_rail(sea, [label, CLOSE_X]))
+        ImageDraw.Draw(sea).rectangle((110, 114, 490, 170), fill=(14, 16, 14))
+        self.assertIsNotNone(detect_destination_rail(sea, [label, CLOSE_X]))
+
+
 class ARowlessRailIsStillARail(unittest.TestCase):
     """THE CASE THE OLD TEST COULD NOT EXPRESS. "There is no rail" and "the rail is open and
     nothing matched" both came back False, and they call for opposite responses — only the

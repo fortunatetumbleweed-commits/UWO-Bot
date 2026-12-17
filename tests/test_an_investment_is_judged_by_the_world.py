@@ -193,6 +193,46 @@ class TheDeedsAreReadWhateverTheDialogCallsThem(unittest.TestCase):
         self.assertEqual((silver.entered, silver.available), (1, 10))
         self.assertEqual(d.row("Regular").available, 9_308_000_000)
 
+    def _season(self, bronze, silver, gold, worth=("1,000,000", "100,000,000", "1,000,000,000")):
+        """Syracuse on 2026-12-16, with these names printed on the three deed rows."""
+        from types import SimpleNamespace as E
+        from vision.region_detectors.invest_dialog import read_invest_dialog
+        els = [E(label="Regular Investment", x1=787, y1=301, x2=1089, y2=343),
+               E(label="0/100,000,000,000", x1=1081, y1=345, x2=1451, y2=410)]
+        for i, (name, value, has) in enumerate(zip((bronze, silver, gold), worth,
+                                                   ("0/4,474", "1/309", "0/2"))):
+            y = 168 * i
+            els += [E(label=f"{value} will be", x1=1420, y1=434 + y, x2=1660, y2=468 + y),
+                    E(label=name, x1=787, y1=447 + y, x2=1372, y2=489 + y),
+                    E(label="invested per page:", x1=1400, y1=476 + y, x2=1610, y2=510 + y),
+                    E(label=has, x1=1078, y1=510 + y, x2=1447, y2=572 + y)]
+        return read_invest_dialog([e for e in els if e.label and not e.label.startswith(" ")])
+
+    def test_next_seasons_names_do_not_matter_the_value_does(self):
+        for names in (("Bronze Shipbuilding Bond", "Silver Shipbuilding Bond", "Gold Bond"),
+                      ("Small Royal Grant", "Royal Grant", "Great Royal Grant"),
+                      ("Gold Letter", "Bronze Letter", "Silver Letter"), ("", "", "")):
+            d = self._season(*names)
+            self.assertEqual({k: (r.entered, r.available) for k, r in d.rows.items()},
+                             {"Regular Investment": (0, 100_000_000_000), "Bronze": (0, 4_474),
+                              "Silver": (1, 309), "Gold": (0, 2)}, names)
+
+    def test_a_deed_worth_something_new_is_nobodys_bronze(self):
+        d = self._season("Bronze Letter", "Silver Letter", "Gold Letter",
+                         worth=("5,000,000", "100,000,000", "1,000,000,000"))
+        self.assertIsNone(d.row("Bronze"))
+        self.assertEqual(d.row("Deed of 5,000,000").available, 4_474)
+
+    def test_a_value_not_read_leaves_it_to_the_name(self):
+        d = self._season("Bronze Letter", "Silver Letter", "Gold Letter", worth=("", "1,00", ""))
+        self.assertEqual((d.row("Bronze").available, d.row("Silver").available), (4_474, 309))
+
+    def test_the_values_are_the_ones_the_plan_is_made_from(self):
+        from brain.investment import CERTIFICATES, DUCATS_PER_POINT
+        from vision.region_detectors.invest_dialog import _DEED_OF
+        self.assertEqual({v.lower(): k // DUCATS_PER_POINT for k, v in _DEED_OF.items()},
+                         dict(CERTIFICATES))
+
     def test_a_price_line_is_not_a_deed_row(self):
         from vision.region_detectors.invest_dialog import _row_name
         self.assertIsNone(_row_name("Bronze 1,000,000 will be"))

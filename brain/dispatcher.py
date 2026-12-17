@@ -348,10 +348,12 @@ class Dispatcher:
                  refresh: Optional[Callable[[Any], Any]] = None,
                  unblock: Optional[Callable[[Any], bool]] = None,
                  dialog: Optional[Callable[[Any], Any]] = None,
-                 unknown: Any = None) -> None:
+                 unknown: Any = None, stuck: Any = None) -> None:
         self._perceive = perceive
         self._unknown = unknown          # screens nobody taught us (`brain.unknown_screens`)
         self._unknown_looks = 0          # consecutive steps on a screen nobody can name
+        self.stuck = stuck               # going round in circles (`brain.stuck`)
+        self.acted_on: tuple = (None, None, None)   # this step's activity, state name and frame
         self._undrawn_looks = 0          # consecutive looks at a port whose UI has not landed
         self._unread: Any = None         # (state, order) the last UNREAD was about
         self._unread_looks = 0           # how many in a row
@@ -771,14 +773,20 @@ class Dispatcher:
         # obstruction is cleared, because popups STACK: live 2026-12-15 the daily news and the
         # event window were closed and a store offer was underneath, which nothing then looked
         # for, and the run ended on it.
-        learned = self._at_an_unknown_screen("known", state)
+        #
+        # BUT NOT ON A WINDOW THE RUNNING ACTIVITY MAY HAVE OPENED ITSELF. A lesson is learned when
+        # nobody owns the screen, and somebody may the next time. Live 2026-12-16 an invest dialog
+        # left open at the start was rightly closed and learned, and at Calvi that lesson closed
+        # the dialog the Bureau had just opened, three times, until the port was given up. So where
+        # an activity answers dialogs it is asked first, and the lesson waits in `_offer_dialog`.
+        learned = self._a_learned_screen(state)
         if learned is not None:
             return learned
 
         if self._unblock is not None and self._unblock(state):
             logger.info("[dispatch] cleared an obstruction — re-perceiving")
             state = self._perceive()
-            learned = self._at_an_unknown_screen("known", state)
+            learned = self._a_learned_screen(state)
             if learned is not None:
                 return learned
             # AN INTENT DISPATCHED UNDER A MODAL WAS SWALLOWED. The game blocks input
@@ -853,6 +861,7 @@ class Dispatcher:
         # to look for one. `activity` may be None here; the activity gets first refusal when
         # there is one, and the game rules answer either way.
         activity = self._pick(where, self.goal)
+        self.acted_on = (activity, where, getattr(state, "frame", None))
 
         dialog = self._dialog_on(state)
         if dialog is not None:
@@ -890,6 +899,11 @@ class Dispatcher:
 
         if where != "unknown":
             self._unknown_looks = 0
+        # WHAT CLAUDE SAID TO DO INSTEAD, the last time this screen came round again.
+        did = self.stuck.before(state, where, self.goal) if self.stuck is not None else None
+        if did is not None:
+            self.forget_what_is_in_flight()
+            return {"state": where, "goal": self.goal, "intent": did, "did": did}
         if activity is None:
             # AN ACTIVITY BEHIND A DIALOG HAS NOT GONE ANYWHERE (user, 2026-09-04).
             #
@@ -915,6 +929,7 @@ class Dispatcher:
             carried = self._carry_on_standing(where)
             if carried is not None:
                 activity = carried
+                self.acted_on = (activity, *self.acted_on[1:])
             else:
                 # Not a world we can work in — a transition screen, or something unmodelled.
                 # This is NOT an error and NOT recovered from here; the task runner is told and
@@ -1132,7 +1147,20 @@ class Dispatcher:
         self._standing_looks = 0
         self._undrawn_looks = 0
 
-    def _at_an_unknown_screen(self, how: str, state: Any, *why) -> Optional[dict]:
+    def forget_what_is_in_flight(self) -> None:
+        """The last intent is not on its way after all, so it may be dispatched again."""
+        self._in_flight, self._in_flight_looks = None, 0
+
+    def _a_learned_screen(self, state: Any) -> Optional[dict]:
+        """Clear a screen a lesson knows, unless an activity has first refusal on the dialog."""
+        where = getattr(state, "state", None) or getattr(state, "location", None)
+        # Behind a dialog a chromed screen often cannot be named; we are still standing in it.
+        owner = self._pick(self._standing_in if where == "unknown" else where, self.goal)
+        owned = (self.goal is not None and getattr(owner, "on_dialog", None) is not None
+                 and _serves_goal(owner, self.goal) and self._dialog_on(state) is not None)
+        return self._at_an_unknown_screen("known", state, **({"owned": True} if owned else {}))
+
+    def _at_an_unknown_screen(self, how: str, state: Any, *why, **kw) -> Optional[dict]:
         """`known` or `ask` of `brain.unknown_screens`, as a step record. None: nothing done.
 
         The goal is untouched: the screen was in the way of the order, it was not the order. And
@@ -1140,10 +1168,10 @@ class Dispatcher:
         """
         if self._unknown is None:
             return None
-        did = getattr(self._unknown, how)(state, str(self.goal or ""), *why)
+        did = getattr(self._unknown, how)(state, str(self.goal or ""), *why, **kw)
         if did is None:
             return None
-        self._in_flight, self._in_flight_looks = None, 0
+        self.forget_what_is_in_flight()
         return {"state": "unknown screen", "goal": self.goal, "intent": did, "did": did}
 
     def _offer_dialog(self, activity: Activity, dialog: Any, state: Any):
@@ -1153,6 +1181,8 @@ class Dispatcher:
         normal work proceed (which it may, if the activity says the dialog is not in its way).
         """
         kind = dialog.kind() if hasattr(dialog, "kind") else "unknown"
+        if activity is None and getattr(state, "state", None) == "unknown":
+            activity = self._pick(self._standing_in, self.goal)     # see `_a_learned_screen`
         who = getattr(activity, "name", None) or "no activity"
         handler = getattr(activity, "on_dialog", None) if activity is not None else None
         if handler is not None:
@@ -1172,8 +1202,13 @@ class Dispatcher:
             if result is not None and result.status != UNRECOGNISED:
                 logger.info(f"[dispatch] {who} answered the {kind} dialog -> "
                             f"{result.status} {dict(result.observed)}")
+                if self._unknown is not None:
+                    self._unknown.was_somebodys()
                 return self._advance(result, state)
             logger.info(f"[dispatch] {who} does not own this {kind} dialog")
+            learned = self._at_an_unknown_screen("known", state)
+            if learned is not None:
+                return learned
 
         # NOTHING OWNS IT — TAKE THE POSITIVE OPTION, WHICH IS WHAT MOVES THE GAME ON.
         #

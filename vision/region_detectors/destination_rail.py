@@ -48,6 +48,11 @@ _HEAD_Y = (0.10, 0.18)        # 108-194 px at 1080 tall
 _FIELD_X = (0.04, 0.25)       #  96-600 px — the field, left of the X
 
 
+# The bar itself, measured from the X: it runs from about 410 px to 35 px left of it, 56 px tall.
+_BAR = (390, 50)
+_BAR_HALF = 20
+_BAR_DARK, _BAR_SHARE = 45, 0.5      # 0.76-0.96 on nine recorded lists, 0.10 on the misread map
+
 _MY_LOCATION_X = 35           # its left edge with the phone in the landscape this was measured in
 
 
@@ -64,6 +69,19 @@ def left_margin_shift(elements: Optional[Sequence]) -> int:
             shift = int(getattr(e, "x1", _MY_LOCATION_X)) - _MY_LOCATION_X
             return shift if 60 <= shift <= 200 else 0
     return 0
+
+
+def _the_bar_is_there(frame, close) -> bool:
+    """Is the strip left of the X the search bar's solid near-black? True when there are no pixels
+    to ask: then the parse is all there is to go by."""
+    if not hasattr(frame, "crop"):
+        return True
+    import numpy as np
+    x, y, k = close.cx, close.cy, frame.width / 2400
+    strip = np.asarray(frame.convert("RGB").crop(
+        (round(x - _BAR[0] * k), round(y - _BAR_HALF * k),
+         round(x - _BAR[1] * k), round(y + _BAR_HALF * k))))
+    return bool(strip.size) and float((strip.max(axis=2) < _BAR_DARK).mean()) >= _BAR_SHARE
 
 
 @dataclass(frozen=True)
@@ -111,6 +129,8 @@ def detect_destination_rail(frame, elements: Optional[Sequence] = None
                       if _at(e, (x_lo, x_hi), (y_lo, y_hi))
                       and (getattr(e, "element_type", "") or "") == "icon"), None)
         f_lo, f_hi = _FIELD_X[0] * w + shift, _FIELD_X[1] * w + shift
+        if close is not None:
+            f_hi = min(f_hi, close.cx)            # the field ends where its X begins
         field = next((e for e in elements
                       if _at(e, (f_lo, f_hi), (y_lo, y_hi))
                       and (getattr(e, "element_type", "") or "") != "icon"), None)
@@ -126,6 +146,12 @@ def detect_destination_rail(frame, elements: Optional[Sequence] = None
         # and the bot typed 'Barc' into the map twice. The field alone is not enough because
         # a query in the box parses as bare text that nothing distinguishes from a label.
         if close is None or field is None:
+            return None
+        # AND THE FIELD IS A SOLID BAR, almost black, running up to the X. A map label and a port
+        # marker can stand anywhere, these two places included: live 2026-12-16, with the map
+        # centred on Benghazi, Cagliari's marker was the X and `Tunis` the field, and the run ended
+        # on it.
+        if not _the_bar_is_there(frame, close):
             return None
         return DestinationRail(close_x=(close.cx, close.cy), field=field)
     except Exception as exc:                      # noqa: BLE001 — a detector must not raise

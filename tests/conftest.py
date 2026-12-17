@@ -326,7 +326,9 @@ def _nothing_learned_and_nobody_to_ask(request, monkeypatch, tmp_path):
     """No test reads the screens learned live, writes one, or pays Claude for an answer."""
     from brain import unknown_screens
     monkeypatch.setattr(unknown_screens, "LESSONS_DIR", tmp_path / "learned_screens")
-    monkeypatch.setattr(unknown_screens, "ask_claude", lambda frame, prompt: None)
+    monkeypatch.setattr(unknown_screens, "ask_claude", lambda frame, prompt, **_kw: None)
+    from brain import stuck
+    monkeypatch.setattr(stuck, "LESSONS_DIR", tmp_path / "learned_stuck")
     yield
 
 

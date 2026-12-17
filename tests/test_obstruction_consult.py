@@ -134,6 +134,54 @@ class ConsultObstructionTests(unittest.TestCase):
         self.assertIn("set_sail", captured["prompt"])
         self.assertIn("Lisbon", captured["prompt"])
 
+    def test_the_same_dialog_with_other_numbers_is_the_same_dialog(self):
+        """The invest dialog's amounts change at every step: 31 questions in one run, 2026-12-16."""
+        def seen(*texts):
+            return [(t, 0.9, 900, 700) for t in texts]
+        with patch.object(oc, "_call_claude", return_value=_good_claude_response()) as fake:
+            for tokens in (seen("Industry Investment", "1", "Min", "50,000/2,040,000,000", "Y5"),
+                           seen("Industry Investment", "2,401", "Min", "0/4,040,000,000", "2,005"),
+                           seen("industry  investment", "Min", "2,004 +2,000/")):
+                self.assertIsNotNone(oc.consult_obstruction(
+                    _frame(), _obstruction(), tokens, None))
+            self.assertEqual(fake.call_count, 1)
+            oc.consult_obstruction(_frame(), _obstruction(), seen("Exit Game?"), None)
+            self.assertEqual(fake.call_count, 2, "another dialog is still another question")
+
+    # ── next season the deeds have other names (user, 2026-12-16) ─────────────
+    INVEST = ObstructionResult(kind="dialog", bbox=(637, 83, 1763, 1001), confidence="high",
+                               signals=["test"])
+
+    def _look(self, title, *body, answer=None, goal="Invest", **kw):
+        from brain.goal_context import GoalContext
+        response = _good_claude_response()
+        response["parsed"].update(answer or {})
+        tokens = [(title, 0.9, 1200, 105)] + [(t, 0.9, 1000, 300 + 60 * i)
+                                              for i, t in enumerate(body)]
+        with patch.object(oc, "_call_claude", return_value=response) as fake:
+            got = oc.consult_obstruction(_frame(), self.INVEST, tokens,
+                                         GoalContext(intent=goal), **kw)
+        return got, fake.call_count
+
+    def test_the_bots_own_window_is_known_by_its_title(self):
+        _, asked = self._look("Industry Investment", "Bronze Exploration Sponsorship Letter")
+        self.assertEqual(asked, 1)
+        got, asked = self._look("Industry Investment", "Bronze Shipbuilding Bond", by_title=True)
+        self.assertEqual(asked, 0)
+        self.assertTrue(got.relates_to_goal)
+        self.assertEqual(got.dismissal, "unknown", "a title says nothing about how to close it")
+        _, asked = self._look("Commerce Investment", "Bronze Shipbuilding Bond", by_title=True)
+        self.assertEqual(asked, 1)
+
+    def test_a_title_answer_is_not_for_those_who_tap_nor_for_another_goal(self):
+        self._look("Notice", "Cannot depart")
+        self.assertEqual(self._look("Notice", "Exit Game?")[1], 1)
+        self.assertEqual(self._look("Notice", "Hold full", goal="Hold", by_title=True)[1], 1)
+
+    def test_an_answer_that_closes_something_is_never_kept_by_title(self):
+        self._look("Notice", "Seasonal event", answer={"relates_to_goal": False})
+        self.assertEqual(self._look("Notice", "Exit Game?", by_title=True)[1], 1)
+
     def test_different_goals_get_separate_cache(self):
         from brain.goal_context import GoalContext
         goal_a = GoalContext(intent="set_sail", target={})

@@ -183,6 +183,75 @@ def test_the_run_carries_on_with_the_same_order(world):
     assert _lessons() == ["limited_pack_offer.json"]
 
 
+class _Bureau:
+    """Opens the dialog and, when the dialog is its own, finishes the work in it."""
+    name, SERVES, GOALS = "bureau", ("sub_menu",), (str,)
+
+    def __init__(self, owns=True):
+        self.owns, self.answered = owns, 0
+
+    def work(self, _goal, _state):
+        return ActivityResult(WORKING, {"did": "opened the dialog"})
+
+    def on_dialog(self, _dialog, _goal):
+        if not self.owns:
+            return None
+        self.answered += 1
+        return ActivityResult(WORKING, {"did": "set the amount"})
+
+
+def _at_the_bureau(w, bureau, goal, screens):
+    """The dispatcher over `screens`, with the offer's card up for as long as it is not closed."""
+    screens = iter(screens)
+    dialog = types.SimpleNamespace(actions=[], close_button=None, kind=lambda: "unknown",
+                                   title_bar=None, body_text=[], anchors_fired=("close",))
+    d = Dispatcher(perceive=lambda: w.state(next(screens)), next_goal=lambda r, s: goal,
+                   to_intent=lambda g, s: None, dispatch=lambda i: None, unknown=w.handler,
+                   activities={"sub_menu": bureau})
+    d._dialog_on = lambda _s: dialog if w.lines == OFFER else None
+    d._screen_signature = lambda _s: "x"
+    d._dialog_signature = lambda _d: "offer"
+    d.goal = goal
+    return d
+
+
+def _learn_it(world):
+    w = world(_answer())
+    w.handler.ask(w.state(), "", "")
+    w.handler.known(w.state("port_overworld"), "")
+    assert _lessons() == ["limited_pack_offer.json"]
+
+
+@pytest.mark.parametrize("screens", [["sub_menu"] * 9, ["sub_menu"] + ["unknown"] * 8])
+def test_a_lesson_never_closes_the_activitys_own_window(world, screens):
+    """Calvi, 2026-12-16: an invest dialog left open was learned as a popup to close, and the
+    Bureau's own dialog was then closed three times. Named or not, the screen behind is its own."""
+    _learn_it(world)
+    w, bureau = world(), _Bureau()
+    w.lines = list(PORT)
+    d = _at_the_bureau(w, bureau, "invest", screens)
+    d.step()                                          # the work that opens the dialog
+    w.lines = list(OFFER)
+    d._fresh = None
+    d.step()
+    assert bureau.answered == 1 and w.taps == []
+
+
+def test_a_window_the_activity_refuses_is_still_closed_by_its_lesson(world):
+    _learn_it(world)
+    w, bureau = world(), _Bureau(owns=False)
+    d = _at_the_bureau(w, bureau, "invest", ["sub_menu"] * 9)
+    d.step()
+    assert w.taps == [(1763, 215)]
+
+
+def test_a_window_left_open_with_no_order_in_hand_is_closed(world):
+    _learn_it(world)
+    w = world()
+    _at_the_bureau(w, _Bureau(), None, ["sub_menu"] * 9).step()
+    assert w.taps == [(1763, 215)]
+
+
 def test_a_screen_nobody_can_name_is_asked_about_on_the_second_look(world):
     """One unnamed look is usually the game redrawing."""
     w = world(_answer())

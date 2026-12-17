@@ -47,10 +47,14 @@ from loguru import logger
 
 _FIELD = re.compile(r"^([\d,.]+)\s*/\s*([\d,.]+)$")
 
-# A row is known by its DENOMINATION, the label's first word — not by its full name, which
-# varies by dialog: `Bronze Share Certificate` on 2026-10-07, `Bronze Exploration Sponsorship
-# Letter` in the 2026-12-09 recording, where matching the full name read no deeds at all.
-# The row keeps the name the game printed; callers ask for it by denomination.
+# A DEED IS KNOWN BY WHAT IT IS WORTH (user, 2026-12-16): every deed row prints `1,000,000 will be
+# invested per page`. Its name changes with the season — `Alliance Bronze Credit` in April 2026,
+# `Bronze Share Certificate` in October, `Bronze Exploration Sponsorship Letter` in December — and
+# the value is what the plan is made from. So the value names the row, as Bronze, Silver or Gold
+# whatever is printed beside it, and the printed name is only asked when that line was not read.
+# The three lines read right on 219 of 220 looks.
+_WORTH = re.compile(r"(\d[\d,.]*)\s*will be\b", re.I)
+_DEED_OF = {1_000_000: "Bronze", 100_000_000: "Silver", 1_000_000_000: "Gold"}   # ducats a page
 _DEED_WORDS = ("certificate", "letter")
 _DENOMINATIONS = ("bronze", "silver", "gold")
 
@@ -67,8 +71,18 @@ def _row_name(lab: str) -> Optional[str]:
         return lab
     first = low.split(" ", 1)[0]
     if first in _DENOMINATIONS and any(w in low for w in _DEED_WORDS):
-        return lab
+        return first.capitalize()
     return None
+
+
+def _deed_worth(lab: str) -> Optional[str]:
+    """The deed this value line belongs to. One worth something new is named by its value, so it is
+    a row of its own and nobody's Bronze; a figure that is not well formed names nothing."""
+    m = _WORTH.search(lab)
+    if not m or not _GROUPED.fullmatch(m.group(1)):
+        return None
+    worth = _digits(m.group(1))
+    return _DEED_OF.get(worth, f"Deed of {worth:,}")
 
 _POINT_LABEL = "investment point"
 
@@ -148,10 +162,14 @@ def read_invest_dialog(elements: Sequence, frame=None) -> InvestDialog:
 
         rows: Dict[str, InvestRow] = {}
         last_label: Optional[str] = None
+        worths = [box for _, _, lab, box in items if _deed_worth(lab)]
         bare: Dict[str, list] = {}             # label -> what may be its half-read field
         line: Dict[str, tuple] = {}            # label -> its row's `Max`, which gives the height
         for _, _, lab, box in items:
-            name = _row_name(lab)
+            name = _deed_worth(lab) or _row_name(lab)
+            if name and name.lower() in _DENOMINATIONS and not _deed_worth(lab) \
+                    and any(abs(w[1] - box[1]) <= 2 * (box[3] - box[1]) for w in worths):
+                continue                       # this row's value has already said what it is
             if name:
                 last_label = name
                 continue

@@ -53,7 +53,54 @@ recognised and closed twice with no call to Claude, the second time at Bergen in
 almost identical lesson, learned offline from the recorded popup, matched none of 120 ordinary
 frames sampled from the traces.
 
+## A lesson never closes the activity's own window
+
+A lesson is learned when nobody owns the screen, and somebody may own it the next time. Live
+2026-12-16 an invest dialog was left open on the phone while the bot was looking for a port; Claude
+closed it and the answer was kept. At Calvi the Bureau then opened that very dialog to pay, and the
+lesson closed it three times, until the port was given up with nothing spent.
+
+So where the running activity answers dialogs, it is asked first (`Dispatcher._a_learned_screen`),
+also when the screen behind the dialog cannot be named, and the lesson is used only if the activity
+says the window is not its own.
+
+## The other way to stop: going round in circles
+
+**Built 2026-12-16**, `brain/stuck.py`, tests `tests/test_going_in_circles_asks_claude.py`. Here
+every screen HAS a name. After eight ports an investment run took the bare map for an open port list
+(Cagliari's marker stood where the list's X goes), and closing the "list" closed the map, again and
+again. User: *"after 3 tries it should ask Claude … both cases it should ask ClaudeAPI to see how to
+proceed, and learn how to handle it."*
+
+- **When**: the same step comes out the same for the third time for one goal. Both loops in
+  `brain/run_goal.py` ask `StuckWatch.note` after every step.
+- **What Claude sees**: the last steps, and every screen in the circle (up to three) with what the bot
+  took it for and what it did there. Every screen, because the step that repeated need not be the one
+  at fault: in a replay that showed only the port, Claude blamed a harmless card on it three times.
+- **What it may answer**: the actions above, and `read_as`: the bot took this screen for the wrong
+  one. An activity allows that by declaring `READINGS` and keeping `reading` / `read_as`; only
+  `WorldMapActivity` does so far. A corrected reading lasts until the goal changes.
+- **What is kept**: an answer after which the goal was REACHED, in `memory/knowledge/learned_stuck/`.
+  It is used without asking the first time the same step repeats, never on a first go.
+- **The end**: three answers that did not help, and the run stops as before.
+
+Replayed on that run's own frames with the old detector, Claude answered *read destination_list as
+map_open* and the search went on. The misreading itself is fixed too, so this has not fired live.
+
+## The bot's own windows are known by their title
+
+`vision/obstruction_consult.py` asks Claude about a window too, and files the answer under its words.
+Amounts are left out of that since 2026-12-16, but the deeds in the invest dialog are renamed every
+season (user). So the answer "this is about the goal, leave it to the activity" is also kept under
+the window's TITLE, `dialog__title_industry_investment__Invest.json`. Only that answer: it taps
+nothing. How to close a window still goes by its words, because every `Notice` has the same title,
+and `brain/recovery.py`, which taps what the answer says, never gets one kept by title.
+
+The same goes for the deeds themselves: `invest_dialog.py` knows a row by `1,000,000 will be invested
+per page`, not by its name.
+
 ## Not done
+
 
 - `brain/perceive.py::handle_unknown_blocking` is the older learner (Qwen, then Claude, then a
   person). It still serves the loops that do not use the dispatcher, and is off while the dispatcher

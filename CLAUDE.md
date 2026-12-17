@@ -798,6 +798,8 @@ Detail:
   and the CONTROL that gets past it, by id and never by coordinate.  The bot's own rules can refuse
   the tap, the next step checks it, and only an answer that worked is kept, in
   `memory/knowledge/learned_screens/`.  So a new popup needs no new word list.
+  **Going round in circles is the other case** (2026-12-16): the same step the same way three times
+  → `brain/stuck.py` shows Claude every screen in the circle, and it may say the bot misread one.
 - **★ Learn mode — use cases learned from captures, run from data (PROPOSED, 2026-12-08)** →
   `docs/learn_mode.md`.  The UI components exist but nothing assembles them into a SCREEN: no
   element has a role, nothing records containment, so three readers hold three boxes for "the

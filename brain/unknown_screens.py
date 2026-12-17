@@ -123,6 +123,15 @@ def _controls(frame) -> list:
     return [e for e in parse_fast_cached(frame) if e.element_type in ("button", "icon")]
 
 
+def _listed_lines(lines: list) -> str:
+    return "\n".join(f"[L{i}] ({x},{y}) {t}" for i, (t, x, y) in enumerate(lines))
+
+
+def _listed_controls(controls: list) -> str:
+    return "\n".join(f"[C{i}] ({int(e.cx)},{int(e.cy)}) {e.x2 - e.x1}x{e.y2 - e.y1} {e.label}"
+                     for i, e in enumerate(controls))
+
+
 def _norm(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", str(text).lower()))
 
@@ -192,39 +201,48 @@ def _save(lesson: dict) -> None:
 
 # ── asking ───────────────────────────────────────────────────────────────────
 
-def ask_claude(frame, prompt: str) -> Optional[dict]:
-    """Claude's answer as a dict, or None. Never raises: no answer means the bot reports, as it
-    did before there was anybody to ask."""
-    import anthropic
+def _picture(frame) -> dict:
     buf = io.BytesIO()
     frame.convert("RGB").save(buf, format="JPEG", quality=88)
+    return {"type": "image", "source": {
+        "type": "base64", "media_type": "image/jpeg",
+        "data": base64.standard_b64encode(buf.getvalue()).decode()}}
+
+
+def ask_claude(frame, prompt: str, *, schema: dict = _ANSWER, more: tuple = (),
+               about: str = "unknown screen") -> Optional[dict]:
+    """Claude's answer as a dict, or None. Never raises: no answer means the bot reports, as it
+    did before there was anybody to ask. `more` is further pictures, after the first."""
+    import anthropic
     started = time.monotonic()
     text = ""
     try:
         reply = anthropic.Anthropic(timeout=90.0).messages.create(
             model=_MODEL, max_tokens=8000,
             output_config={"effort": "medium",
-                           "format": {"type": "json_schema", "schema": _ANSWER}},
+                           "format": {"type": "json_schema", "schema": schema}},
             messages=[{"role": "user", "content": [
-                {"type": "image", "source": {
-                    "type": "base64", "media_type": "image/jpeg",
-                    "data": base64.standard_b64encode(buf.getvalue()).decode()}},
+                *(_picture(f) for f in (frame, *more)),
                 {"type": "text", "text": prompt}]}])
         text = next((b.text for b in reply.content if b.type == "text"), "")
         if reply.stop_reason != "end_turn":
-            logger.warning(f"[unknown_screen] Claude stopped early: {reply.stop_reason}")
+            logger.warning(f"[{about}] Claude stopped early: {reply.stop_reason}")
             return None
         return json.loads(text)
     except anthropic.AuthenticationError:
-        logger.error("[unknown_screen] Claude refused the API key — this screen cannot be "
+        logger.error(f"[{about}] Claude refused the API key — nothing can be "
                      "learned until ANTHROPIC_API_KEY is good")
     except (anthropic.APIError, ValueError) as exc:
-        logger.warning(f"[unknown_screen] no answer from Claude: {exc}")
+        logger.warning(f"[{about}] no answer from Claude: {exc}")
     finally:
         from vision.llm_trace import record
-        record("claude (unknown screen)", "What is this screen, and how do we get past it?",
+        record(f"claude ({about})", "What is this screen, and how do we get past it?",
                prompt, text, elapsed_s=time.monotonic() - started)
     return None
+
+
+def _safe_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:60]
 
 
 def _lesson_from(answer: dict, lines: list, controls: list) -> Optional[dict]:
@@ -235,7 +253,7 @@ def _lesson_from(answer: dict, lines: list, controls: list) -> Optional[dict]:
         logger.warning("[unknown_screen] the answer names fewer than two lines — that would "
                        "not recognise this screen again")
         return None
-    lesson = {"name": re.sub(r"[^a-z0-9]+", "_", answer["name"].lower()).strip("_")[:60],
+    lesson = {"name": _safe_name(answer["name"]),
               "what_it_is": answer["what_it_is"], "action": answer["action"],
               "control": answer["control"], "why": answer["why"], "label": ""}
     cx = cy = 0
@@ -266,8 +284,12 @@ class UnknownScreens:
     _worked: list = field(default_factory=list)  # cleared, waiting for a screen we can name
     _distrusted: set = field(default_factory=set)
 
-    def known(self, state: Any, doing: str) -> Optional[str]:
-        """Check the last action, then act if a learned screen is up. What was done, or None."""
+    def known(self, state: Any, doing: str, *, owned: bool = False) -> Optional[str]:
+        """Check the last action, then act if a learned screen is up. What was done, or None.
+
+        `owned`: an activity has yet to say whether the dialog on this screen is its own. The last
+        action is still checked, but nothing is tapped.
+        """
         frame = getattr(state, "frame", None)
         if frame is None:
             return None
@@ -278,8 +300,11 @@ class UnknownScreens:
         if self._pending is not None:
             lesson, self._pending = self._pending, None
             if matches(lesson, lines):
+                if owned:
+                    self._pending = lesson        # still up: looked at again once it is refused
+                    return None
                 if self._taps < _MAX_TAPS:
-                    return self._act(lesson, frame, lines, again=True)
+                    return self.act(lesson, frame, lines, again=True)
                 self._gave_up_on(lesson)
                 return self.ask(state, doing, "the last answer did not clear this screen")
             logger.info(f"[unknown_screen] {lesson['name']} is gone")
@@ -291,16 +316,22 @@ class UnknownScreens:
             for lesson in self._worked:
                 self._remember(lesson, frame_state=state.state)
             self._worked = []
+        if owned:
+            return None
         for lesson in lessons:
             if lesson["name"] not in self._distrusted and matches(lesson, lines):
                 logger.info(f"[unknown_screen] this is {lesson['name']}, learned "
                             f"{lesson.get('learned_at', '')[:10]} — {lesson['what_it_is']}")
                 self._taps = 0
-                done = self._act(lesson, frame, lines)
+                done = self.act(lesson, frame, lines)
                 if done is None:
                     self._gave_up_on(lesson)
                 return done
         return None
+
+    def was_somebodys(self) -> None:
+        """An activity answered the dialog as its own, so its going is no proof of any lesson."""
+        self._pending = None
 
     def ask(self, state: Any, doing: str, why: str) -> Optional[str]:
         """Ask Claude about this screen and act on the answer. None leaves it to the caller."""
@@ -324,9 +355,8 @@ class UnknownScreens:
             doing=doing or "nothing in particular", why=why,
             tried=("Already tried, and it did NOT clear the screen: "
                    + "; ".join(self._tried) + "\n" if self._tried else ""),
-            lines="\n".join(f"[L{i}] ({x},{y}) {t}" for i, (t, x, y) in enumerate(lines)),
-            controls="\n".join(f"[C{i}] ({int(e.cx)},{int(e.cy)}) {e.x2 - e.x1}x{e.y2 - e.y1} "
-                               f"{e.label}" for i, e in enumerate(controls)))
+            lines=_listed_lines(lines),
+            controls=_listed_controls(controls))
         logger.info(f"[unknown_screen] asking Claude about a screen nobody here knows — {why}")
         answer = (self.ask_fn or ask_claude)(frame, prompt)
         if answer is None:
@@ -339,13 +369,13 @@ class UnknownScreens:
         if lesson is None:
             return None
         self._taps = 0
-        done = self._act(lesson, frame, lines, controls)
+        done = self.act(lesson, frame, lines, controls)
         if done is None:
             self._tried.append(f"{lesson['action']} {lesson['control']} (refused as unsafe or "
                                "not found)")
         return done
 
-    def _act(self, lesson: dict, frame, lines: list, controls: Optional[list] = None, *,
+    def act(self, lesson: dict, frame, lines: list, controls: Optional[list] = None, *,
              again: bool = False) -> Optional[str]:
         """The lesson's one action. The PROMISE is that its signature is gone at the next look."""
         from actions import ui

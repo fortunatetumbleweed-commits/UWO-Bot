@@ -37,6 +37,19 @@ ROUTE_LIST = "route_list"              # the Route tab's saved routes
 CONTEXT_STATES = (MAP_OPEN, DESTINATION_LIST, DESTINATION_PANEL, ROUTE_LIST,
                   VILLAGE_INFO_BASE, VILLAGE_INFO_BARTER, EVENT_SCHEDULE, LOCATION_INFO)
 
+# The same states in words, for whoever has to look at the picture and say which one it is.
+READINGS = {
+    MAP_OPEN: "the world map itself, with no list and no panel over it",
+    DESTINATION_LIST: "a list of ports or villages is open at the left: a search box with a white X "
+                      "beside it, and rows of names under it",
+    DESTINATION_PANEL: "a place is selected and the button that sails there is showing",
+    ROUTE_LIST: "the Route tab, with the list of saved routes",
+    LOCATION_INFO: "a port's info panel (City Info or Location Info) is open",
+    VILLAGE_INFO_BASE: "a village's info panel is open on its Base tab",
+    VILLAGE_INFO_BARTER: "a village's info panel is open on its Barter tab",
+    EVENT_SCHEDULE: "the Trade Event Schedule is open",
+}
+
 # The commit control on a selected destination is what makes this state, and WHERE it sits
 # is what identifies it: the bottom action bar. `actions.sail_actions` has owned that rule
 # since before the world map was an activity — bare "move" and "destination" matched against

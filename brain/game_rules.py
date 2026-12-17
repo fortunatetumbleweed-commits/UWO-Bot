@@ -82,8 +82,8 @@ _RED_GEM_PHRASES = ("red gem", "red gems", "redgem")
 # "Ok" at (1200,963) — `Invest`, with 50 bronze letters staged by a dry run. Only a swallowed
 # tap saved them. Committing belongs to the invest leg, which checks the total first. Any ONE
 # of these settles it, so a label the parse drops does not reopen the hole.
-_INVEST_PHRASES = ("total investment", "regular investment", "sponsorship letter",
-                   "share certificate")
+_INVEST_PHRASES = ("total investment", "regular investment", "invested per page",
+                   "industry investment", "sponsorship letter", "share certificate")
 
 
 def answer_dialog(options: Sequence[str], text: Sequence[str], *,

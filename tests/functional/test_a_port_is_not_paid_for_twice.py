@@ -16,6 +16,7 @@ _BOTH = _FRAMES / "invest_silver_and_ducats_staged.png"
 _NONE_LEFT = _FRAMES / "invest_no_deeds_left.png"
 _NONE_WHOLE = _FRAMES / "invest_no_field_read_whole.png"
 _ICON_FIELD = _FRAMES / "invest_ducats_field_icon.png"
+_ANOTHER_SEASON = _FRAMES / "invest_alliance_credit_april.png"
 DUCATS = 202_802_124_339
 
 
@@ -94,6 +95,20 @@ class APortIsNotPaidForTwice(unittest.TestCase):
         self.assertEqual((d.row("Regular").entered, d.row("Regular").available),
                          (57_500_000, 100_000_000_000))
         self.assertEqual((d.row("Silver").available, d.total_after), (0, 2_000))
+
+    @unittest.skipUnless(_ANOTHER_SEASON.exists(), "captured frame not present")
+    def test_another_seasons_deeds_are_known_by_what_they_are_worth(self):
+        """April 2026: `Alliance Bronze Credit`, neither a certificate nor a letter. Read by name
+        there were no deeds, and the Bronze field was taken for the ducats'. The Gold field is
+        below the edge of the list, so Gold is rightly absent."""
+        from dataclasses import replace
+        d = _read(_ANOTHER_SEASON)
+        self.assertEqual({k: (r.entered, r.available) for k, r in d.rows.items()},
+                         {"Regular Investment": (50_000, 100_000_000), "Bronze": (0, 0),
+                          "Silver": (0, 0)})
+        held = replace(d, rows={**d.rows, "Bronze": replace(d.rows["Bronze"], available=1_500)})
+        step = _step(held, {"silver": 0, "bronze": 1_500})
+        self.assertEqual((step.action, step.row, step.amount), (SET_AMOUNT, "Bronze", 100))
 
 
 if __name__ == "__main__":

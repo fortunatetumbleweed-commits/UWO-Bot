@@ -827,6 +827,7 @@ def _detect_interruptors(frame, ocr_tokens: list):
                     obstruction=obstruction,
                     ocr_tokens=ocr_tokens,
                     goal_context=current_goal(),
+                    by_title=True,
                 )
                 # 2026-05-19: extended from tap_decline-only to the full
                 # set of consult methods _dismiss_interruptor knows how to

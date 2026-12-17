@@ -19,6 +19,7 @@ from loguru import logger
 from brain.dispatcher import (ActivityResult, BLOCKED, Dispatcher, FINISHED,
                               UNRECOGNISED, WORKING)
 from brain.intents import dispatch, to_intent
+from brain.stuck import GIVE_UP, HELPED
 
 
 # The last port the SCREEN named. A building interior does not carry the port's name — there
@@ -312,8 +313,10 @@ def _sleep_jittered(seconds: float) -> None:
 
 def _build_dispatcher(next_goal, perceive, activities, unblock):
     """The one place a Dispatcher is wired. Shared by `run_goal` and `run_task`."""
+    from brain.stuck import StuckWatch
     from brain.unknown_screens import UnknownScreens
     return Dispatcher(perceive=perceive or _refined_state, unknown=UnknownScreens(),
+                      stuck=StuckWatch(),
                       activities=dict(activities or default_activities()),
                       next_goal=next_goal, to_intent=to_intent, dispatch=dispatch,
                       unblock=unblock)
@@ -427,6 +430,7 @@ def run_goal(goal: Any, *, max_ticks: int = 120, max_stalled: int = _MAX_RETRIES
     for step in range(1, max_ticks + 1):
         record = d.step() or {}
         if "result" in outcome:
+            d.stuck.goal_over(outcome["result"])
             logger.info(f"[run_goal] {goal} finished on step {step}: "
                         f"{outcome['result'].status}")
             return outcome["result"]
@@ -442,6 +446,12 @@ def run_goal(goal: Any, *, max_ticks: int = 120, max_stalled: int = _MAX_RETRIES
         # why `expect_changed` lives there and nowhere else.
         # EVERY step is judged, WORKING included — see `_what_this_step_amounted_to`.
         here = _what_this_step_amounted_to(record, d, None)
+        way_out = d.stuck.note(record, here, d)
+        if way_out == GIVE_UP:
+            return None
+        if way_out == HELPED:
+            stalled, seen = 0, None
+            continue
         if here != seen:
             stalled = 0
         else:
@@ -501,6 +511,7 @@ def run_task(runner: Any, *, max_ticks: int = 200, max_stalled: int = _MAX_RETRI
             logger.warning(f"[run_task] step {step} failed: {exc} — stopping")
             return runner
         if done["idle"]:
+            d.stuck.goal_over(d.last)
             logger.info(f"[run_task] {runner.__class__.__name__} has nothing more to ask "
                         f"for after {step} step(s) — status {getattr(runner, 'status', '?')}")
             return runner
@@ -535,6 +546,12 @@ def run_task(runner: Any, *, max_ticks: int = 200, max_stalled: int = _MAX_RETRI
         # cycle detector is written for a cycle nobody has seen.
             pass
         here = _what_this_step_amounted_to(record, d, getattr(runner, "status", None))
+        way_out = d.stuck.note(record, here, d)
+        if way_out == GIVE_UP:
+            return runner
+        if way_out == HELPED:
+            stalled, seen = 0, None
+            continue
         if here != seen:
             stalled = 0
         else:

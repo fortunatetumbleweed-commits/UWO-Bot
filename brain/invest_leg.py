@@ -55,8 +55,8 @@ from brain.investment import (CERTIFICATES, DEFAULT_TARGET, DUCATS_PER_POINT,
 MAX_OVERSHOOT = dict(CERTIFICATES)["silver"]
 
 # The plan's rows, in the order the dialog draws them.
-# Asked for by DENOMINATION: the full name varies by dialog (`Share Certificate`,
-# `Exploration Sponsorship Letter`), and `InvestDialog.row` matches a prefix.
+# Asked for by DENOMINATION, which the reader takes from what a page is worth: the printed name
+# changes with the season.
 _ROW_FOR = {"bronze": "Bronze", "silver": "Silver", "gold": "Gold"}
 
 DONE, OPEN_DIALOG, SET_AMOUNT, COMMIT, BLOCKED, CLOSE_DIALOG, UNREADABLE = (

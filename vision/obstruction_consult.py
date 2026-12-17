@@ -29,7 +29,8 @@ import hashlib
 import io
 import json
 import os
-from dataclasses import asdict, dataclass, field
+import re
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -41,6 +42,7 @@ from PIL import Image
 # ── Storage paths ──────────────────────────────────────────────────────────
 
 
+_TITLE_STRIP, _ONE_LINE = 45, 15      # px at 1080 high
 _CACHE_DIR = Path("memory/knowledge/obstruction_analyses")
 _TRAINING_LOG = Path("data/training/obstructions/log.jsonl")
 
@@ -87,16 +89,46 @@ class ObstructionAnalysis:
 
 
 def _structural_hash(tokens_in_bbox: List[Tuple[str, int, int]]) -> str:
-    """Build a stable hash from the OCR tokens inside the obstruction.
+    """A stable hash of the WORDS inside the obstruction: which dialog it is.
 
-    Sorted by text content (spatial positions are not part of the
-    hash so minor pixel drift between visits still cache-hits).
+    THE NUMBERS ARE WHAT IT SAYS TODAY, not which dialog it is. They were part of this hash until
+    2026-12-16, and the invest dialog changes its own at every step: 31 questions in one run, and
+    220 in all, each answered the same way and each filed where nothing would find it again.
+    Positions are left out for the same reason, and so are scraps of a letter or two, which the
+    OCR sees on one look and not on the next.
     """
-    payload = "|".join(sorted(
-        (t.strip().lower() for t, _cx, _cy in tokens_in_bbox if t.strip()),
-        key=str,
-    ))
+    words = {w for t, _cx, _cy in tokens_in_bbox for w in re.findall(r"[^\W\d_]{3,}", t.lower())}
+    payload = "|".join(sorted(words) or sorted(
+        t.strip().lower() for t, _cx, _cy in tokens_in_bbox if t.strip()))
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _title(obstruction, tokens_in_bbox: List[Tuple[str, int, int]], scale: float) -> Optional[str]:
+    """The dialog's title as `industry_investment`, or None when there is not exactly one line of
+    text in the strip where a title goes (22-31 px below the top edge, on every recorded dialog)."""
+    if obstruction.kind != "dialog":
+        return None
+    strip = [(cx, cy, t) for t, cx, cy in tokens_in_bbox
+             if cy - obstruction.bbox[1] <= _TITLE_STRIP * scale]
+    if not strip or max(s[1] for s in strip) - min(s[1] for s in strip) > _ONE_LINE * scale:
+        return None
+    words = re.findall(r"[^\W\d_]{3,}", " ".join(t for _x, _y, t in sorted(strip)).lower())
+    return "_".join(words) or None
+
+
+def _remember_by_title(path: Optional[Path], analysis: "ObstructionAnalysis") -> None:
+    """Keep "this is the bot's own window, leave it to the activity" under the TITLE as well.
+
+    What is inside a window changes: the deeds in the invest dialog are renamed every season (user,
+    2026-12-16), and its title is not. Only this one answer may be kept so loosely, because it taps
+    nothing — wrong, and the window goes to the dispatcher, which looks again. How to CLOSE a
+    window depends on what it says, and every `Notice` has the same title, so that part is left out.
+    """
+    if path is None or path.exists() or not analysis.relates_to_goal \
+            or analysis.outcome_for_goal == "irrelevant":
+        return
+    _save_cached(path, replace(analysis, dismissal="unknown", full_text="", visit_count=0,
+                               raw_api_response={}))
 
 
 def _cache_path(kind: str, structural_hash: str, goal_intent: Optional[str]) -> Path:
@@ -329,6 +361,7 @@ def consult_obstruction(
     ocr_tokens: list,           # list of (text, conf, cx, cy)
     goal_context=None,          # brain.goal_context.GoalContext | None
     force: bool = False,
+    by_title: bool = False,
 ) -> Optional[ObstructionAnalysis]:
     """Analyse an obstruction with Claude (cache-first).  Returns None
     when Claude is unavailable AND no cache hit.
@@ -337,6 +370,10 @@ def consult_obstruction(
     The same obstruction text under different goals records different
     analyses — e.g. an Innkeeper overlay during a recruit_crew goal vs
     a sell_all_cargo goal may have different outcome_for_goal verdicts.
+
+    `by_title`: the caller leaves a window that belongs to the goal alone, so an answer kept for
+    any window with this title will do. NOT for a caller that taps what the answer says
+    (`brain/recovery.py`): such an answer does not know how this one is closed.
     """
     if obstruction.bbox is None:
         return None
@@ -353,16 +390,26 @@ def consult_obstruction(
     goal_intent = goal_context.intent if goal_context is not None else None
     cache_path = _cache_path(obstruction.kind, structural_hash, goal_intent)
 
-    # Cache hit
+    title = _title(obstruction, tokens_in_bbox, frame.height / 1080)
+    title_path = _cache_path(obstruction.kind, f"title_{title}", goal_intent) if title else None
+
+    # Cache hit: this very text first, and only then any window with this title.
     if not force:
         cached = _load_cached(cache_path)
+        if cached is not None:
+            _remember_by_title(title_path, cached)
+        elif by_title and title_path is not None:
+            cached = _load_cached(title_path)
+            if cached is not None:
+                cache_path, structural_hash = title_path, f"title_{title}"
         if cached is not None:
             cached.visit_count = (cached.visit_count or 0) + 1
             cached.cached_at = cached.cached_at or datetime.now(timezone.utc).isoformat()
             _save_cached(cache_path, cached)
             logger.info(
                 f"[obstruction_consult] cache hit: "
-                f"{obstruction.kind!r}/{structural_hash[:8]}/{goal_intent or 'no_goal'} "
+                f"{obstruction.kind!r}/{structural_hash if title_path == cache_path else structural_hash[:8]}"
+                f"/{goal_intent or 'no_goal'} "
                 f"(visit #{cached.visit_count})"
             )
             return cached
@@ -436,6 +483,7 @@ def consult_obstruction(
         raw_api_response = parsed,
     )
     _save_cached(cache_path, analysis)
+    _remember_by_title(title_path, analysis)
     _append_training_record({
         "timestamp":         analysis.cached_at,
         "obstruction_kind":  obstruction.kind,

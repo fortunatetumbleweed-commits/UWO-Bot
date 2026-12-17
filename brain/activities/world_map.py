@@ -24,7 +24,7 @@ and persisted as the port-list icon (memory: world-map-state-dies-with-the-map).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from loguru import logger
 
@@ -183,6 +183,11 @@ class WorldMapActivity:
     # answer: a route may not be planned THROUGH the map, only to it.
     LEADS_TO: dict = {}
     CONTEXT_STATES = _ctx.CONTEXT_STATES
+    # What `brain.stuck` asks Claude to choose between when this activity is going round in
+    # circles, what the last screen was read as, and the readings corrected for this goal.
+    READINGS = _ctx.READINGS
+    reading: Optional[str] = None
+    read_as: Mapping[str, str] = {}
     GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo,
                     FindLowPort)
 
@@ -352,7 +357,8 @@ class WorldMapActivity:
                 return ActivityResult(WORKING, {"did": "put the keyboard away"},
                                       detail=str(goal))
 
-        local = self._classify(state)
+        self.reading = self._classify(state)
+        local = self.read_as.get(self.reading, self.reading)      # see `brain.stuck`
         # Remember that the rail opened at all: the icon that produced it is settled, and a
         # later failure must not send the search back to a different icon.
         if local in (_ctx.DESTINATION_LIST, _ctx.ROUTE_LIST):
@@ -1115,8 +1121,14 @@ class WorldMapActivity:
                               detail=str(goal))
 
     def _close_the_rail(self, goal: FindLowPort) -> ActivityResult:
-        """The port list covers the left of the map, plates included."""
-        self._close_panel()
+        """The port list covers the left of the map, plates included. Its own X closes it; Back
+        closes the whole map, list or no list (user, 2026-12-16)."""
+        from actions import ui
+        from vision.region_detectors.destination_rail import detect_destination_rail
+        rail = detect_destination_rail(self._frame())
+        if rail is None:
+            return ActivityResult(UNREAD, {}, detail="the list over the map has no X to close it by")
+        ui.tap_at(*rail.close_x, why="world map: close the port list")
         return ActivityResult(WORKING, {"did": "closed the list over the map"}, detail=str(goal))
 
     # ── helpers, all injectable: the defaults CAPTURE THE SCREEN ─────────────
