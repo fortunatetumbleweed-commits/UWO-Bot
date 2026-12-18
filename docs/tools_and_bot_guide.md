@@ -1,5 +1,10 @@
 # UWO Bot — Tools & Bot Usage Guide
 
+> **Out of date for the business run.** For barter, investment, routes and event selling see
+> [usage_guide.md](usage_guide.md). This page covers the older entry points and the capture /
+> labelling tools.
+
+
 Quick reference for every runnable script in the project.
 
 ---

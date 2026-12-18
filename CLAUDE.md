@@ -196,7 +196,7 @@ freshness guarantees:
 | **Code + tests** | Bot's actual behaviour | ✓ ground truth | Every commit |
 | **`memory/`** (`~/.claude/projects/.../memory/`) — index in `MEMORY.md` | Per-incident lessons, user preferences, gotchas | Notes about truth | Auto, when I learn something new or you correct me |
 | **`CLAUDE.md`** (this file) | Concise project-level rules, current milestone, knowledge map | Project intent | Manual; **must be updated** when major decisions or phase shifts happen — see `memory/feedback_claudemd_update_on_decisions.md` |
-| **`docs/`** | Long-form designs, schemas, milestone detail, game mechanics | Authoritative when current; can drift | Manual; updated alongside code |
+| **`docs/`** | Long-form designs, schemas, milestone detail, game mechanics; **how to run every feature: `docs/usage_guide.md`** — update it when a run command or its options change | Authoritative when current; can drift | Manual; updated alongside code |
 
 When in doubt about where to put something new:
 - A behaviour rule that applies to every future change → memory `feedback_*` entry

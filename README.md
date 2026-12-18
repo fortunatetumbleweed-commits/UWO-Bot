@@ -78,6 +78,9 @@ deps (`pip install -r requirements.txt`), and model weights
 (`python -m vision.omniparser --download`; CNN weights live in `data/models/`).
 `vision/models/` and `data/sessions/` are git-ignored (downloaded/produced at runtime).
 
+**Barter, investment, routes, event selling — how to run each: [docs/usage_guide.md](docs/usage_guide.md).**
+The table below is the navigation and model tooling.
+
 | Tool | Command | Purpose |
 |---|---|---|
 | **Live navigation** | `python -m tools.run_ai_nav_live --tactical loop --side port --max-ticks 800` | drive a real voyage on the phone |
