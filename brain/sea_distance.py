@@ -12,10 +12,17 @@ Port Said and Panama to Portobelo: they exist in the game, but `Go to City` does
 
 The days are an upper bound: 3.5 a hundred cells is the slowest of the nine voyages it was checked
 against (Baghdad to Beirut itself); most came in near 2.
+
+THE SEA GOES ON SOUTH OF CAPE HORN. The picture stops at Ushuaia's row, with Tierra del Fuego touching
+its bottom edge, so no voyage could round the Horn and Ushuaia to Lima came out 63 days; the game's
+route planner made it 8 (2026-12-17). Rows of open sea are added below.
+
+WATERS THIS FLEET CANNOT SAIL are closed (`closed_waters.json`), each with what the game showed.
 """
 from __future__ import annotations
 
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional, Tuple
@@ -28,12 +35,56 @@ _CELL = 4
 _ICON = 32                     # the chart's first row is 60 px above y=0; a port's plate is 28 below it
 DAYS_PER_CELL = 0.035
 _NEAR_WATER = 15               # cells; a port further inland than this is one the chart cannot place
+_SOUTH_OF_THE_HORN = 20        # rows of open sea below the picture
+
+
+@lru_cache(maxsize=1)
+def _closed() -> dict:
+    path = _DIR / "closed_waters.json"
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 @lru_cache(maxsize=1)
 def _chart() -> np.ndarray:
     from PIL import Image
-    return np.asarray(Image.open(_DIR / "sea.png").convert("L")) > 127
+    sea = np.asarray(Image.open(_DIR / "sea.png").convert("L")) > 127
+    sea = np.vstack([sea, np.ones((_SOUTH_OF_THE_HORN, sea.shape[1]), bool)])
+    for area in _closed().get("areas", ()):
+        (r0, r1), (c0, c1) = area["rows"], area["cols"]
+        sea[r0:r1, c0:c1] = False
+    return sea
+
+
+def is_closed(name: Optional[str]) -> bool:
+    """Has the game shown this port's waters closed to the fleet?"""
+    from memory.places import fold_name
+    return bool(name) and fold_name(name) in {fold_name(p) for p in _closed().get("ports", {})}
+
+
+def world_width() -> float:
+    """How far east the catalogue goes before it is back where it started."""
+    return _chart().shape[1] * _CELL / _PX
+
+
+# Where the sea HUD's latitude and longitude fall on the catalogue: east linear in the longitude,
+# south linear in the MERCATOR latitude. Fitted 2026-12-17 to thirteen ports at their real
+# positions, Bergen to Ushuaia and Ohlone to Nagasaki, every one within 36 units. The straight
+# line in `actions/latlon_localize.py`, fitted round the Mediterranean, put the fleet 275 units
+# south of Ohlone while it was 13 km out of it.
+_EAST = (4661.2, 27.820)
+_SOUTH = (2941.2, -1610.9)
+
+
+def from_latlon(lat: float, lon: float) -> Tuple[float, float]:
+    """The catalogue position of a latitude and longitude as the sea HUD shows them."""
+    merc = math.log(math.tan(math.pi / 4 + math.radians(max(-85.0, min(85.0, lat))) / 2))
+    return _EAST[0] + _EAST[1] * lon, _SOUTH[0] + _SOUTH[1] * merc
+
+
+def all_ports() -> dict:
+    """Every port in the catalogue, by its name as the catalogue spells it."""
+    raw = json.loads((_DIR / "port_coordinates.json").read_text())["ports"]
+    return {p["name"]: (p["x"], p["y"]) for p in raw.values()}
 
 
 @lru_cache(maxsize=1)

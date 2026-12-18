@@ -1,0 +1,14 @@
+{
+  "why": "Waters this fleet cannot sail, as the game's route planner showed them: a leg it cannot sail is drawn RED (user, 2026-12-17: 'the fleet does not have the capability to sail that leg due to seaworthiness or ice breaking'). The planner routes through them all the same, so the chart has to know. Rows and columns are cells of sea.png. Better ships or parts may open them again.",
+  "areas": [
+    {
+      "name": "the Northwest Passage",
+      "rows": [0, 100],
+      "cols": [0, 455],
+      "seen": "2026-12-17: Nutak to Cambridge Bay, Cambridge Bay to Barrow and Barrow to Unalaska were all drawn red; Nutak itself was green"
+    }
+  ],
+  "ports": {
+    "Tacoma": "2026-12-17: the legs from Ohlone, Acapulco and Unalaska were all drawn red; it requires higher Ice Breaking (user)"
+  }
+}

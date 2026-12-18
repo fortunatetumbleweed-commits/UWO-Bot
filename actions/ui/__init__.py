@@ -190,14 +190,21 @@ def scroll(x: int, y: int, dy: int, *, why: str = "", dwell: str = "scroll",
     settle(dwell)
 
 
-def drag(dx: int, dy: int, *, why: str, frame=None, dwell: str = "panel") -> None:
+def drag(dx: int, dy: int, *, why: str, frame=None, dwell: str = "panel",
+         start: Optional[Tuple[int, int]] = None) -> None:
     """Drag a map by (dx, dy) px of FINGER, across the middle of the screen and away from the
     controls round its edge, in the bent line a finger draws (user, 2026-12-17). What the map does
-    with it is the caller's to measure."""
+    with it is the caller's to measure.
+
+    `start` is where the finger goes down, for a map whose markers take a touch as a tap: the route
+    planner adds a port that a drag begins on (live 2026-12-17)."""
     import random
     from actions.adb_actions import swipe_like_a_finger
-    cx, cy = screen_centre(frame)
-    x, y = cx - dx // 2 + random.randint(-40, 40), cy - dy // 2 + random.randint(-30, 30)
+    if start is not None:
+        x, y = start[0] + random.randint(-6, 6), start[1] + random.randint(-6, 6)
+    else:
+        cx, cy = screen_centre(frame)
+        x, y = cx - dx // 2 + random.randint(-40, 40), cy - dy // 2 + random.randint(-30, 30)
     logger.info(f"[ui] drag ({x},{y}) by ({dx},{dy}) — {why}")
     swipe_like_a_finger(x, y, x + dx, y + dy)
     settle(dwell)

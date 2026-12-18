@@ -197,6 +197,10 @@ def _keyable_query(name: str, limit: int | None = None) -> str:
     return best.strip()[:limit]
 
 
+from brain.activities.route_planner import PlanRoute, RoutePlanning  # noqa: E402
+from brain.activities.route_planner import step as plan_route_step  # noqa: E402
+
+
 class WorldMapActivity:
     """Read the tab, find the place, commit. One step per call."""
 
@@ -226,7 +230,7 @@ class WorldMapActivity:
     _zoom = 1.0                # how much larger than the normal level the map is shown
     _tab_taken: Optional[str] = None
     GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo,
-                    FindLowPort)
+                    FindLowPort, PlanRoute)
 
     _TAB_FOR = {"port": "port", "village": "explore", "route": "route"}
 
@@ -287,6 +291,7 @@ class WorldMapActivity:
         self._base: dict = {}
         self._goal_key: Optional[tuple] = None
         self._low = _LowPortSearch()
+        self._route = RoutePlanning()
         self._zoom_set = False     # by this run; the map keeps it from then on
         self._map_level = 1.0      # where the last zoom put the map, through closing it and sailing
         self._back_from_afar = False       # the last step zoomed back in, and may not have
@@ -330,6 +335,14 @@ class WorldMapActivity:
             self._top_seen = False
             self._rewind_prev = None
             self._rewinds = 0
+            self._route = RoutePlanning()
+
+        # THE ROUTE PLANNER HIDES THE TABS, so it is asked before the tab is: the planner, its
+        # cards and the route list are `brain.activities.route_planner`'s.
+        if isinstance(goal, PlanRoute):
+            from vision.omniparser import parse_fast_cached
+            frame = self._frame(state)
+            return plan_route_step(self._route, self, goal, frame, list(parse_fast_cached(frame)))
 
         # THE TAB BEFORE THE RAIL. The rail belongs to whichever tab is lit, so touching it
         # first is reading another list's rows. But the tab is only a MEANS: not being able to
@@ -439,6 +452,17 @@ class WorldMapActivity:
 
         logger.info(f"[world_map] {local} -> {handler.__name__}")
         return handler(self, goal)
+
+    def on_tick_frame(self, frame) -> None:
+        self._tick_frame = frame
+
+    def on_dialog(self, dialog, goal):
+        """First refusal on a card over the map: only the route planner's, and only for PlanRoute."""
+        if not isinstance(goal, PlanRoute) or self._goal_key is None:
+            return None
+        from vision.omniparser import parse_fast_cached
+        frame = self._frame()
+        return self._route.on_card(goal, frame, list(parse_fast_cached(frame)))
 
     # ── one handler per context state ────────────────────────────────────────
     def _on_map(self, goal: ChooseDestination) -> ActivityResult:

@@ -831,6 +831,15 @@ Detail:
   `brain/sea_distance.py` over a chart of the game's map, after Beirut was picked 42 days away on 13
   days of supplies; a port the supplies cannot reach is not offered.  The map keeps its zoom, so the
   run sets it (`ui.zoom_map_to_normal`, by mouse wheel — a pinch is refused).
+- **★ Smart sailing — long voyages planned in the game (BUILT, 2026-12-17)** →
+  `docs/smart_sailing.md`.  `python run_route.py <port>` plans a route in the game's own route
+  planner (World Map → Route → `Empty Slot`) and sails it; the game resupplies AT SEA as the fleet
+  passes each stop.  **Fewest stops**: the 20 under "Remaining Supply Count" is the DAILY resupply
+  allowance (user).  The chart offers stops (`brain/route_stops.py`), the game decides: a leg drawn
+  RED (ice, seaworthiness) or longer than `--leg-days` is undone.  **The "+" rows under the saved
+  routes cost 1,400 RED GEMS** and are never tapped; only routes the bot saved are deleted to free
+  the slot.  The chart now rounds Cape Horn and closes what the game drew red
+  (`closed_waters.json`).  **Off a route, a fleet under 5 days of supply with over 5 to sail puts in** at the port along the way that adds least (`brain/resupply.py`), placed by the HUD's lat/lon on a Mercator fit.
 - **★ NAVIGATION IS NOT A BUSINESS RUN (RULE, 2026-09-12)** →
   `docs/navigation_is_not_a_business_run.md`.  Two loops drive this bot and they have OPPOSITE
   costs.  A business run meets anything — port, market, dialog, notice — and must perceive what

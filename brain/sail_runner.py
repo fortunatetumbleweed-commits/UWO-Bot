@@ -81,6 +81,11 @@ class SailRunner:
     _departs: int = field(default=0)
     _courses: int = field(default=0)
     _pending: Any = None
+    # PUTTING IN FOR SUPPLIES (`brain.resupply`). The port the leg turned aside to, while it is
+    # sailing there; and once it has been, that the next departure goes through the harbour,
+    # which is where supplies are loaded, even on a leg that left straight off the map.
+    _putting_in: Optional[str] = None
+    _resupplied: bool = field(default=False)
 
     # ── the interface the dispatcher uses ────────────────────────────────────
 
@@ -117,9 +122,8 @@ class SailRunner:
             # ARRIVED. Which port it is belongs to the caller: this runner was told where to
             # sail, not how to recognise success, and re-checking the name here would be a
             # second copy of a decision the mission already owns.
-            self.status, self.port = ARRIVED, getattr(state, "port", None)
-            self._pending = None
-            return None
+            if self._landed(getattr(state, "port", None)):
+                return None
 
         # THE GOAL PERSISTS UNTIL THE PHASE ENDS, whatever screen we are looking at.
         #
@@ -145,13 +149,53 @@ class SailRunner:
             return self._ask_for_a_course()
         if not (self._seen_sea or self._departure_ok):
             return self._ask_to_depart()
-        self._pending = ArriveAshore(f"the leg to {self.destination}")
+        self._pending = ArriveAshore(f"the leg to {self._bound_for}")
         return self._pending
+
+    @property
+    def _bound_for(self) -> str:
+        return self._putting_in or self.destination
+
+    def _landed(self, port: Optional[str]) -> bool:
+        """Ashore after sailing: the end of the leg, or of the detour for supplies, after which
+        the leg sets out again for its destination, through the harbour."""
+        self._pending = None
+        if self._putting_in is None:
+            self.status, self.port = ARRIVED, port
+            return True
+        logger.info(f"[sail] put in at {port or self._putting_in} for supplies — on to "
+                    f"{self.destination} through the harbour")
+        self._putting_in, self._resupplied = None, True
+        self._seen_sea = self._departure_ok = self._course_set = False
+        self._courses = self._departs = 0
+        return False
+
+    def _turn_aside(self, observed: dict) -> None:
+        """The supply rule (`brain.resupply`), weighed on every report from the sea."""
+        from brain import resupply
+        from brain.sea_distance import from_latlon
+        days, eta = observed.get("supply_days"), observed.get("eta_days")
+        if self._putting_in is not None or not resupply.needs_resupply(
+                days, eta, self.kind == "route"):
+            return
+        latlon = observed.get("latlon")
+        if not latlon:
+            logger.info(f"[sail] {days}d of supply and {eta}d to sail, but the position did "
+                        "not read — looking again before turning aside")
+            return
+        port = resupply.resupply_port(from_latlon(*latlon), self.destination, float(days))
+        if port is None:
+            logger.warning(f"[sail] {days}d of supply and {eta}d to sail, and the chart knows "
+                           f"no port near {latlon}")
+            return
+        logger.info(f"[sail] {days}d of supply and {eta}d to {self.destination}: putting in at "
+                    f"{port} for supplies")
+        self._putting_in, self._course_set, self._courses, self._pending = port, False, 0, None
 
     # ── what to ask for ──────────────────────────────────────────────────────
 
     def _ask_to_depart(self):
-        if not self.resupply:
+        if not self.resupply and not self._resupplied:
             # Straight off the map. The course itself is what puts the fleet to sea.
             return self._ask_for_a_course()
         if isinstance(self._pending, Depart):
@@ -163,7 +207,7 @@ class SailRunner:
             self._pending = None
             return None
         self._departs += 1
-        self._pending = Depart(destination=self.destination)
+        self._pending = Depart(destination=self._bound_for)
         logger.info(f"[sail] departing for {self.destination!r} "
                     f"({self._departs}/{self._MAX_DEPARTS})")
         return self._pending
@@ -179,8 +223,9 @@ class SailRunner:
             self._pending = None
             return None
         self._courses += 1
-        self._pending = ChooseDestination(where=self.destination, kind=self.kind)
-        logger.info(f"[sail] setting the course for {self.destination!r} "
+        self._pending = ChooseDestination(where=self._bound_for,
+                                          kind="port" if self._putting_in else self.kind)
+        logger.info(f"[sail] setting the course for {self._bound_for!r} "
                     f"({self._courses}/{self._MAX_COURSES})")
         return self._pending
 
@@ -220,6 +265,9 @@ class SailRunner:
         # is there but serves ArriveAshore and ReadHold), so every tick of the walk to the
         # harbour reported "no activity for state 'port_overworld'". The two-attempt bound was
         # spent in two ticks and the leg gave up while the character was still walking.
+        if isinstance(self._pending, ArriveAshore) and status == WORKING:
+            self._turn_aside(observed)
+
         if status in (WORKING, UNRECOGNISED):
             return False
 
@@ -284,8 +332,7 @@ class SailRunner:
                                 f"having never been at sea — the departure for "
                                 f"{self.destination!r} has not landed, not arrival")
                     return False
-                self.status, self.port = ARRIVED, observed.get("port")
-                return True
+                return self._landed(observed.get("port"))
             if status == BLOCKED and observed.get("moving") is False:
                 # NOT MOVING. The course did not take after all — ask for it again rather
                 # than watching an ETA that will never fall.

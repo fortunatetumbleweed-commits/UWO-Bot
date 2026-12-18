@@ -57,6 +57,21 @@ DIALOG_RULES: Tuple[DialogRule, ...] = (
                  "possible"),
     ),
     DialogRule(
+        name="expand_route_slots",
+        phrases=("expand", "currency used"),
+        answer="cancel",
+        because=("it buys another saved-route slot for 1,400 RED GEMS, which are real money; "
+                 "it comes up from a '+' row under the saved routes, and its text never says "
+                 "'red gem' (2026-12-17)"),
+    ),
+    DialogRule(
+        name="delete_saved_route",
+        phrases=("delete", "sailing route"),
+        answer="cancel",
+        because=("a saved route may be the user's; only the route planner deletes one, a route "
+                 "it saved itself, and it answers this card before any rule is asked"),
+    ),
+    DialogRule(
         name="attempt_negotiation",
         phrases=("negotiat",),
         answer="no",

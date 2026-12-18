@@ -186,8 +186,9 @@ class SeaActivity:
     # ordering. This is a warm-up, not an alarm.
     _WARMUP_CHECKBACK_S = 30.0
 
-    def __init__(self, *, hud_fn=None, checkback_fn=None, speed_fn=None) -> None:
+    def __init__(self, *, hud_fn=None, checkback_fn=None, speed_fn=None, latlon_fn=None) -> None:
         self._hud = hud_fn
+        self._latlon = latlon_fn
         self._checkback = checkback_fn
         self._speed = speed_fn
         self._goal_key = None
@@ -228,6 +229,7 @@ class SeaActivity:
         moving = self._is_moving(speed)
         self._moving = moving
         observed = {"supply_days": days, "eta_days": eta, "destination": dest,
+                    "latlon": self._read_latlon(state),
                     "speed": speed, "moving": moving, "etas_seen": len(self._etas),
                     "checkback_s": self._checkback_seconds(days, eta)}
 
@@ -285,6 +287,19 @@ class SeaActivity:
             return read_speed(frame, locate=True)
         except Exception as exc:
             logger.debug(f"[sea] speed unreadable: {exc}")
+            return None
+
+    def _read_latlon(self, state):
+        """(lat, lon) as the HUD prints it under the mini-map, or None. Reported for the task
+        runner, which turns aside for supplies (`brain.resupply`) and needs to know from where."""
+        if self._latlon is not None:
+            return self._latlon()
+        try:
+            from vision.sea_hud import read_latlon
+            frame = getattr(state, "frame", None)
+            return read_latlon(frame) if frame is not None else None
+        except Exception as exc:
+            logger.debug(f"[sea] position unreadable: {exc}")
             return None
 
     def _read_hud(self, state) -> dict:

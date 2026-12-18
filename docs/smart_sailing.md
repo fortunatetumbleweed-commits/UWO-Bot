@@ -1,0 +1,131 @@
+# Smart sailing — voyages longer than one load of supplies
+
+Sailing management that investment, trade and barter all use (user, 2026-12-17). Two parts:
+
+1. **Route planning (BUILT, 2026-12-17).** A voyage longer than the supplies is planned in the
+   game's own route planner and sailed as one voyage. The game resupplies the fleet as it passes
+   each stop: it does not put in, and the fleet stays at sea (Pernambuco, 2026-12-17: the days of
+   supply went back to 38, the ETA kept counting down).
+2. **Supply management at sea (NOT BUILT).** When the fleet is *not* on a planned route, has less
+   than 5 days of supply and more than 5 days still to sail, it puts in at the nearest port, ideally
+   one along the way, to resupply. This belongs to the sea activity's reading of the HUD
+   (`days of sailing left`, `ETA`) and the sea runner's decision; `brain.sea_distance` already
+   answers "nearest by sea".
+
+## The route planner, as the game draws it
+
+World Map → Route tab → **Empty Slot** opens it. The tabs go; **Cancel / Undo / Save** come up.
+
+| What | How it is read (`vision/region_detectors/route_planner.py`) |
+|---|---|
+| planner open | Undo and Save among the bottom buttons |
+| the stop added last | a YELLOW disc, 28-38 px, with a dark chip to its right; earlier discs turn white |
+| the leg's days | the chip's `⚑ Nd`, read at full size with the flag cut off: the whole chip reads `9d` as `hgd` |
+| can the fleet sail it | the leg into the disc is bright GREEN, or CRIMSON when the fleet lacks ice breaking or seaworthiness; the planner routes through red legs all the same |
+| resupplies | `Remaining Supply Count: 20(-k) / 20`, k = stops − 1, of the **20 a DAY** |
+| save card | `Can enter up to 20 characters`, the name the game filled in (`Sailing Route 1`), and a gold OK that OmniParser does not always see |
+| the slot | one `Empty Slot` row. **The `+` rows buy a slot for 1,400 RED GEMS** — never tapped; `game_rules` cancels their card |
+
+The fleet's own port is not a stop: the first disc is the first place sailed to. Save turns gold at
+two stops, so a destination one leg away needs no route (`PlanRoute` cancels and says so).
+
+## How a route is planned (`brain/activities/route_planner.py`)
+
+`PlanRoute(to, origin, leg_days)` is a `WorldMapActivity` goal; the planner hides the tabs, so it is
+handled before the tab is checked. One action a step:
+
+1. the Route tab, `Empty Slot` — or, with no empty slot, the bin of a route **this bot saved**
+   (`memory/knowledge/world_map/bot_routes.json`); with only the user's routes, BLOCKED;
+2. the map to its normal level, then one level out (a two-week leg fits on the screen), then
+   **My Location**: the fleet's port is now the middle of the screen, which anchors the chart;
+3. the next stop: `brain.route_stops.next_stops` offers the ports the chart puts within
+   `leg_days / 0.67` that leave less to sail, the destination first, then the one that leaves the
+   least — **the fewest stops** (user: the 20 is a day's allowance). The map is dragged until
+   the port is in view (`map_shift` measures the drag), its castle is tapped (32 px above its
+   number, snapped to a plate when one is drawn);
+4. the next step checks it: a new yellow disc **on that castle**, a leg not red and not over
+   `leg_days`. Otherwise **Undo**, and the next port. A tap that adds nothing is tried once more;
+5. at the destination, **Save**, then the card's **OK**; done when the list shows the name.
+
+The chart only offers; the game decides. Its days run 0.67–0.99 of the chart's, and the ratio
+belongs to the LEG, not the world: down the Pacific 0.67–0.74, north up the Atlantic 0.88–0.99.
+So a port refused for its days teaches how far a leg goes **from that stop** (`reach_from`), and
+the next offers from there shrink to match — from Buenos Aires the Caribbean is not offered port
+by port after Port Royal came back 16 days. Days far off the chart's (under half, over 1.3x) say
+the stop went in on some other port, and teach nothing.
+
+### What the live runs of 2026-12-17 taught
+
+* **A drag is short and is measured.** A 700 px swipe flings: one took the map from Ohlone past
+  Valparaíso into the cloud, where `map_shift` cannot match. Drags of at most (450, 250) move the
+  map 2.2 px a finger px. `map_shift` is believed, **a move of nothing included**: at the edge of
+  the world the map stops, and taking the asked move instead put the reckoning 430 px out.
+* **The ports in view correct the reckoning, by a vote.** Each number drawn on the map is paired
+  with every port the chart puts within 600 px; the correction most of them agree on to 20 px
+  wins (`_reanchor`). On the recorded frames it lands within 6 px from 430 px out.
+* **A drag begins where nothing is drawn** (`_quiet_start`). The planner takes a touch on a
+  castle as a tap: a drag begun by Lima added Lima and moved nothing, and the drags after it took
+  hold of that stop and pulled it along the coast. OmniParser misses most of the marks; white
+  drawn sharply against dark finds them all and none of the cloud. A stop a drag puts in anyway is
+  seen in the count and undone.
+* **Save is pressed once.** After the card's OK the planner lingers a moment with Save still
+  gold; a second press landed on the route list's **Go to City** and put the fleet to sea.
+* **Undo is judged by the count**, never by the last good stop's disc, which the drags may have
+  taken out of view: reading its absence as a failed Undo pressed Undo twice more and took back
+  two good stops.
+* **The days chip is white ink only**: the green ship after it read `9d` as `9dl`, and `11d`
+  comes back `lld`. A leg is red by crimson with more blue than green; a low port's red number
+  beside a stop is not.
+
+## The chart, corrected (`brain/sea_distance.py`)
+
+* **Cape Horn is open**: rows of sea are added under the picture, which ended at Ushuaia with
+  Tierra del Fuego on its bottom edge (Ushuaia → Lima was 63 days; the game made it 8).
+* **Closed waters** (`memory/knowledge/world_map/closed_waters.json`), each with what the game showed:
+  the Northwest Passage (every leg through it red) and Tacoma (red from Ohlone, Acapulco and
+  Unalaska; needs higher Ice Breaking). Better ships or parts may open them.
+
+## Running it
+
+```bash
+python run_route.py Ohlone --plan-only     # plan and save, do not sail
+python run_route.py Ohlone                 # plan, then sail it: Go to City, the harbour, the sea
+python run_route.py Ohlone --leg-days 20
+```
+
+`brain/route_runner.py` (passive): where is the fleet → `PlanRoute` → `SailRunner(route, kind="route")`
+(or the port itself when one leg will do) → ashore at `to`.
+
+## Putting in for supplies, off a route (`brain/resupply.py`)
+
+The rule (user): **not** on a route planned in the game, **under 5 days** of supply, **more than 5
+days** still to sail -> put in at the nearest port, along the way where one is.
+
+* `SeaActivity` reports what the HUD shows: supply, ETA, and now the fleet's **latitude and
+  longitude** (under the mini-map). It decides nothing, as before.
+* `SailRunner` weighs the rule on every report from the sea, because only it knows whether the leg
+  is a planned route (`kind="route"`) and where the leg ends. Every voyage goes through it, so
+  investment, barter, trade and routes all get it.
+* **Where the fleet is**: `sea_distance.from_latlon`, east linear in the longitude and south
+  linear in the Mercator latitude, fitted to thirteen ports from Bergen to Ushuaia and Ohlone to
+  Nagasaki, all within 36 units. The older straight-line fit, made round the Mediterranean, put
+  the fleet 275 units off at Ohlone.
+* **Which port**: among those the supplies reach (chart days x 0.99, the least generous ratio
+  seen), the one that adds the least to the voyage: to it, plus on from it, less what was left.
+  None in reach -> the nearest. The destination and closed ports are never offered.
+* **The detour**: a course for that port, set from sea; ashore there is not arrival. The leg then
+  sets its course for the destination and leaves **through the harbour**, where supplies load,
+  even on a leg that first left straight off the map.
+
+Not done here: ports that refuse our nation (Groningen, Amsterdam, London) can still be offered;
+an unread position defers the turn to the next look, with no other way to place the fleet.
+
+## Not done
+
+* Planning from **sea** or a village: the origin must be a port (My Location anchors on its number).
+* **A runner started at sea on its own route asks for the course again**: SailRunner has no reading
+  of the HUD's destination ("Sailing Route 1 ETA 59d"), so it cannot see the course is set.
+* The bot's own departure on a route it planned has not run live: on 2026-12-17 the fleet left by
+  the stray Save above, before the fix. `SailRunner(kind="route")` sailed a saved route before.
+* A stop picked by the chart that the game draws on another port's castle is undone, not
+  re-identified as that port.

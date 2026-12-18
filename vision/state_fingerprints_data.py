@@ -506,6 +506,15 @@ register_fingerprint(Fingerprint(
             labels=KNOWN_SUB_MENU_TITLES,
             min_matches=1,
         ),
+        # THE ROUTE PLANNER HIDES THE MODE TABS, and says "Sailing Routes can be drawn..." and
+        # "Remaining Supply Count" — two sea-HUD tokens. Live 2026-12-17 it read as `sea`, and the
+        # map opener tapped the minimap's place on it. Its title still says World Map.
+        LabelSetSignal(
+            name="not_world_map_title",
+            region=TOP_LEFT_TITLE,
+            labels=frozenset({"world map"}),
+            min_matches=1,
+        ),
     ),
     min_positive_to_match=1,
 ))
