@@ -290,3 +290,21 @@ def test_one_wild_supply_reading_cannot_stretch_the_sleep():
             act._supplies.append(float(days))
     assert (honest._checkback_seconds(15, 40)
             == lied._checkback_seconds(415, 40)), "the outlier changed the pacing"
+
+
+def test_a_look_that_reads_nothing_puts_off_nothing():
+    """Live 2026-12-20 the fleet was entering Kochi: speed 0.0 on a gauge the reader could not
+    find, and no ETA. The ETAs of 22 minutes before (25, 23, 22) still said "moving", and the
+    next look was put off 20 minutes while the port screen was up. A look that read nothing
+    says nothing: it looks again soon."""
+    hud = {"supply_days": 38, "eta_days": 25, "destination": "Sailing Route 2"}
+    act = SeaActivity(hud_fn=lambda: dict(hud), speed_fn=lambda: None,
+                      checkback_fn=lambda d: 1200.0)
+    for eta in (25, 23, 22):
+        hud["eta_days"] = eta
+        res = act.work(None, STATE)
+    assert res.observed["moving"] is True and res.observed["checkback_s"] == 1200.0
+    hud.update(eta_days=None, destination=None)
+    res = act.work(None, STATE)
+    assert res.observed["moving"] is None
+    assert res.observed["checkback_s"] == SeaActivity._UNCONFIRMED_CHECKBACK_S

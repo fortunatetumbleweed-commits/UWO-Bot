@@ -31,13 +31,17 @@ from brain import mission_progress
 from brain.activities.bootstrap import establish_position
 
 # barter <good> at <village> [ [,] (then|and) (take the route <name> | sail to <port>) ]
+#                            [ [,] (carrying|with) <N> days of supply ]
 _COMMAND_RE = re.compile(
     r"^\s*barter\s+(?P<good>.+?)\s+at\s+(?P<village>.+?)"
     r"(?:\s*,?\s*(?:then|and)\s+(?:"
     r"take\s+the\s+route\s+(?P<route>.+?)"
     r"|sail(?:\s+(?:back\s+)?to)\s+(?P<port>.+?)"
     r"(?P<nosell>\s*(?:,?\s*(?:but|and)\s+)?(?:do\s+not|don't|without)\s+sell(?:ing)?(?:\s+it)?)?"
-    r"))?\s*[.!]?\s*$",
+    r"))?"
+    r"(?:\s*,?\s*(?:carrying|with)\s+(?P<supply>\d+(?:\.\d+)?)\s*days?(?:'s|')?\s+(?:of\s+)?"
+    r"suppl(?:y|ies))?"
+    r"\s*[.!]?\s*$",
     re.IGNORECASE,
 )
 
@@ -51,13 +55,17 @@ class BarterCommand:
     #                               a mission can exist to MOVE goods, not to turn them into
     #                               ducats, and selling at the wrong port is not undoable.
     tail_value: Optional[str] = None
+    # The days of supply the fleet carries (user, 2026-12-18): a leg longer than this is sailed
+    # by a route the game resupplies on, planned once and kept. None sails every leg straight.
+    supply_days: Optional[float] = None
 
     def describe(self) -> str:
         tail = {"route": f", then take the route {self.tail_value}",
                 "sail": f", and sail to {self.tail_value}",
                 "sail_only": f", and sail to {self.tail_value} without selling",
                 }.get(self.tail_kind, "")
-        return f"barter {self.good} at {self.village}{tail}"
+        supply = f", carrying {self.supply_days:g} days of supply" if self.supply_days else ""
+        return f"barter {self.good} at {self.village}{tail}{supply}"
 
 
 def parse_barter_command(text: str) -> Optional[BarterCommand]:
@@ -72,14 +80,15 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
     village = _clean(m.group("village"))
     if not good or not village:
         return None
+    supply = float(m.group("supply")) if m.group("supply") else None
     if m.group("route"):
-        return BarterCommand(good, village, "route", _clean(m.group("route")))
+        return BarterCommand(good, village, "route", _clean(m.group("route")), supply)
     if m.group("port"):
         # "...and sail to Port Said but do not sell it" — the qualifier is what separates a
         # DELIVERY from a sale, and the two are not recoverable from each other.
         kind = "sail_only" if m.group("nosell") else "sail"
-        return BarterCommand(good, village, kind, _clean(m.group("port")))
-    return BarterCommand(good, village)
+        return BarterCommand(good, village, kind, _clean(m.group("port")), supply)
+    return BarterCommand(good, village, supply_days=supply)
 
 
 def _clean(s: Optional[str]) -> str:
@@ -206,6 +215,33 @@ def _depart_village_to_sea(max_backs: int = 4) -> bool:
 
 
 
+def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
+    """The sale leg alone, walked by the dispatcher like the rest of a mission."""
+    from brain.barter_mission_live import catalogue_coords
+    from brain.mission import SubTask
+    from brain.mission_runner import DONE, MissionRunner
+    from brain.run_goal import run_task
+    from brain.sea_distance import sailing_days
+
+    trade = _cached_trade(prog)
+    leg = SubTask(id="sail_to_sell", kind="sail_to_sell", location=cmd.tail_value or "",
+                  params={"sell_port": cmd.tail_value})
+    mission = MissionRunner(subtasks=[leg], coords=catalogue_coords(), good=cmd.good,
+                            village=cmd.village,
+                            keep=("Water", "Food", *sorted((trade.materials if trade else {}))),
+                            min_supply_days=_village_leg_floor(),
+                            days_fn=sailing_days, supply_days=cmd.supply_days)
+    # It starts where the barter left it: at the village, just put to sea. Not knowing that, it
+    # waited at sea for a port name to read, and none ever came (live 2026-12-18, Tucano).
+    mission._last_world = "village"
+    runner = run_task(mission, max_ticks=_MISSION_MAX_TICKS)
+    ok = runner.status == DONE
+    if ok:
+        mission_progress.finish()
+    return {"ok": ok, "step": "mission", "command": cmd,
+            "reason": "sold at " + str(cmd.tail_value) if ok else runner.where_it_stopped()}
+
+
 def _resume_tail(cmd, prog: dict) -> dict:
     """Run the TAIL phase: take the route (or sail to the sell port), then sell.
 
@@ -224,6 +260,13 @@ def _resume_tail(cmd, prog: dict) -> dict:
     # calibrated port globe into whatever sits at that coordinate, so without a deliberate
     # departure the tail simply cannot start.
     _depart_village_to_sea()
+
+    # A VOYAGE THE SUPPLIES CANNOT MAKE IS THE MISSION'S, resumed or not (2026-12-18). The
+    # executor below sails straight there; from the Gulf to Edinburgh that is far past the 12
+    # days aboard, and it ignores the route the first run kept for the leg. The mission runner
+    # measures the leg, sails the kept route, and sells.
+    if cmd.tail_kind == "sail" and cmd.supply_days:
+        return _resume_tail_as_a_mission(cmd, prog)
 
     if cmd.tail_kind == "route":
         leg = ex["sail_route"](SubTask(id="sail_route", kind="sail_route",
@@ -793,8 +836,11 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     return {**summary, **_run_mission_for(
         cmd, trade, plan, from_port=from_port,
         # What the hold was measured to contain during the surplus clear, so the gather
-        # legs cover only the shortfall instead of re-checking each port.
-        already_held=(cleared or {}).get("owned") if isinstance(cleared, dict) else None,
+        # legs cover only the shortfall instead of re-checking each port. Else the last
+        # sighting, the one the round count above was planned from: live 2026-12-18 at Las
+        # Palmas the plan counted 807 Copper Plate aboard and still routed back to Dover for it.
+        already_held=((cleared or {}).get("owned") if isinstance(cleared, dict) else None)
+        or _last_known_hold(),
         allow_low_stock=allow_low_stock)}
 
 
@@ -937,7 +983,8 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
                                     village=cmd.village,
                                     keep=("Water", "Food", *sorted(trade.materials)),
                                     min_supply_days=_village_leg_floor(),
-                                    days_fn=sailing_days),
+                                    days_fn=sailing_days,
+                                    supply_days=cmd.supply_days),
                       max_ticks=_MISSION_MAX_TICKS)
     ok = runner.status == DONE
     return {"ok": ok, "step": "mission",

@@ -359,9 +359,16 @@ def _largest_left_column(
     # span but 157px below a 133px row, is not a row.
     # Whole columns merge, after the left-edge grouping: joining row by row made the result
     # depend on the order the rows came in (the Bureau's Event went with Invest, Manage Mark not).
+    # TWO MENU COMMANDS REACH FURTHER. Live 2026-12-18 at Las Palmas, the Purchase page: the lit
+    # `Purchase` row was boxed with its glow, x 0-449 y 109-213 (104 tall), and `Sell` tight at
+    # 149-215, 114px below — past the 104, so neither column had a second row and the market had
+    # no menu. Geometry cannot settle it: Sell's gap is 0.42 of Purchase's height, the Hutu
+    # sign's 0.43 of Barter's. What differs is what they SAY: Hutu is no command.
     def _within(a, b):
-        return (b.x1 <= a.x1 and a.x2 <= b.x2
-                and abs(a.cy - b.cy) <= max(a.y2 - a.y1, b.y2 - b.y1))
+        reach = max(a.y2 - a.y1, b.y2 - b.y1)
+        if _says_any(a.label, _MENU_WORDS) and _says_any(b.label, _MENU_WORDS):
+            reach *= 1.5
+        return (b.x1 <= a.x1 and a.x2 <= b.x2 and abs(a.cy - b.cy) <= reach)
 
     merged = nested
     while merged:

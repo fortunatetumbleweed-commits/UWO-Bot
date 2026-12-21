@@ -997,6 +997,13 @@ def read_market_page_omni(
     fill_missing_quantities(frame, goods, cells=(grid.cells if measured else None))
     if tab != "purchase":
         fill_missing_prices(frame, goods)
+    else:
+        # ON THE PURCHASE PAGE THE TILE'S NUMBER IS THE SHELF'S STOCK. Live 2026-12-18 at Kochi the
+        # red "152" over Indigo was read only here and filed as owned, so the port "held only 0"
+        # and was left with one round's worth.
+        for g in goods:
+            if g.available_qty is None and g.owned_qty and not (g.sold_out or g.conditional):
+                g.available_qty = g.owned_qty
 
     logger.info(
         f"[{tab}] omni grid {grid.n_rows}×{grid.n_cols}: {len(goods)} goods"

@@ -509,6 +509,27 @@ def _spare_tiles(state: OverflowState, spare) -> list:
     return out if freed >= _WORTH_AN_EARLY_DUMP else []
 
 
+# SUPPLY ABOVE THE RESERVE IS WORTH A PROBE ONCE THE OVERFLOW IS LARGE (user, 2026-12-20).
+# The "just receive" rule below was made at San Village for 47 pending, where the probe found
+# six units of supply to spare. At Mura on 2026-12-20 rounds four to six let 426 Maya Blue go
+# EACH while 1,850 Water sat aboard against 319 Food — water the fleet could never drink,
+# since its days at sea are set by whichever of the two runs out first — and the last round
+# then dumped 426 of that same Water without trouble. About 1,100 Maya Blue were lost.
+_WORTH_A_SUPPLY_DUMP = 100
+
+
+def _supply_candidates(state: OverflowState, spare, reserves: dict) -> list:
+    """The tiles that could be supply with something above its reserve.
+
+    A tile at or below the reserve has nothing to give, and a tile showing exactly what a
+    material has left is that material, so neither needs opening. What remains is opened,
+    the output among it (inert, so its probe costs one tap)."""
+    floor = min((int(v) for v in (reserves or {}).values()), default=0)
+    materials = {left for left, _extra in spare or []}
+    return [t for t in state.tiles
+            if (t.qty or 0) > floor and t.qty not in materials]
+
+
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
                    spare=None,
@@ -551,7 +572,10 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     # that overflowed. Only do probe at the last round."*
     early = (_spare_tiles(state, spare)
              if last_round is False and _needs_map(needs_per_round) else [])
-    if last_round is False and not early:
+    supply = (_supply_candidates(state, spare, reserves)
+              if last_round is False and not early and _needs_map(needs_per_round)
+              and pending_before >= _WORTH_A_SUPPLY_DUMP else [])
+    if last_round is False and not early and not supply:
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
                     "and letting the rest go; a further round still needs the materials, and "
@@ -562,7 +586,8 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                           "spending supply or a round's materials"}
 
     found = probe_tiles(capture_fn, tap_fn,
-                        replace(state, tiles=[t for t, _n in early]) if early else state,
+                        replace(state, tiles=[t for t, _n in early]) if early
+                        else replace(state, tiles=supply) if supply else state,
                         omni_fn=omni_fn, ui=ui_mod)
     # Decided BEFORE anything is discarded, and logged WITH ITS REASON, because it is the
     # one judgement here that can cost a whole round's product if it is wrong either way.
@@ -570,6 +595,10 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         last = False
         why = ("rounds remain, and these are more than they can use: "
                f"{[(t.qty, n) for t, n in early]} (aboard, spare)")
+    elif supply:
+        last = False
+        why = (f"rounds remain, and {pending_before} pending is worth supply above the "
+               "reserve — materials are protected")
     elif last_round:
         # THE CALLER READ THE PANEL; THIS CARD COVERS IT. An answer taken from the barter
         # panel beats one re-derived from the tiles in front of us — see `_is_last_round`.

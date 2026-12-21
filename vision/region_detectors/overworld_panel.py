@@ -66,7 +66,9 @@ from loguru import logger
 # "wet" and "dry" stand alone because OCR truncates them: off Hutu Village the row came back
 # as just `Dry`. They are safe as bare words here only because a match must still produce a
 # COHERENT panel — a tab strip above it or a list below it — before it is believed.
-_SEASONS = ("spring", "summer", "autumn", "fall", "winter", "wet", "dry")
+# "Tropical" is a season of its own, with no wet or dry (live 2026-12-18, off Tucano and off San
+# Juan): without it a fleet stopped there had no speed to read, and was waited on for good.
+_SEASONS = ("spring", "summer", "autumn", "fall", "winter", "wet", "dry", "tropical")
 
 # NO SEARCH REGION. There was one — the right fifth of the frame — and it was the same
 # mistake in miniature as the constants above (user, 2026-09-11: *"I hope to avoid the
@@ -298,6 +300,13 @@ def _span(els, season) -> Tuple[int, int]:
             and e.x2 > season[0] and e.x1 < season[2]]
     if not wide:
         return season[0], season[2]
+    # THE MAP SPANS THE PANEL; a list need not. Off Tucano (2026-12-18) the ships' condition rows
+    # began 40 px inside it, outvoted the map, and the gauge strip no longer met the edge, so a
+    # stopped fleet had no speed. What starts above the season row and reaches past both its ends
+    # decides, where there is any.
+    over = [e for e in wide if e.y1 < season[1] and e.y2 > season[1] - (season[2] - season[0])
+            and e.x1 <= season[0] and e.x2 >= season[2]]
+    wide = over or wide
     lefts = sorted(e.x1 for e in wide)
     rights = sorted(e.x2 for e in wide)
     return lefts[len(lefts) // 2], rights[len(rights) // 2]

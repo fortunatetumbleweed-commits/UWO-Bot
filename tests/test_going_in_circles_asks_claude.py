@@ -131,6 +131,23 @@ def test_it_is_asked_after_three_goes_put_right_and_learned(go):
     assert stuck.load_lessons()[0]["worked"] == 2
 
 
+class _NeedsTheSellTab(_Map):
+    """Says what it needs first, as the market does when the Sell tab will not open."""
+
+    def work(self, goal, state):
+        result = super().work(goal, state)
+        if result.status != WORKING:
+            return result
+        return ActivityResult(WORKING, {**result.observed, "needs": "to see the cargo: tap Sell"})
+
+
+def test_claude_is_told_what_the_screen_needs_first(go):
+    """Live 2026-12-18, Las Palmas: told only "buy Sugar", Claude called the Sell tab a means to
+    skip. The step the activity needs, and that it is no means to skip, go into the question."""
+    prompt = go(_answer(), activity=_NeedsTheSellTab).asked[0]
+    assert "WHAT IT NEEDS FIRST" in prompt and "to see the cargo: tap Sell" in prompt
+
+
 def test_claude_sees_every_screen_of_the_circle_and_what_was_done_there(go):
     """Shown the port alone, it blamed a harmless card on the port, three times over."""
     prompt = go(_answer()).asked[0]
@@ -260,10 +277,12 @@ def test_go_on_is_refused_where_nothing_listens_to_it(go):
 
 def test_every_errand_on_the_world_map_says_what_reaches_it():
     from brain.activities import world_map as wm
+    from brain.activities.route_planner import PlanRoute
     for goal in (wm.ChooseDestination("San Village", "village"), wm.ChooseDestination("Faro"),
                  wm.ChooseDestination("Sans to London", "route"), wm.RemoteCheck("San Village"),
-                 wm.ReadEventSchedule(), wm.MoveViaLocationInfo("Bremen"), wm.FindLowPort()):
+                 wm.ReadEventSchedule(), wm.MoveViaLocationInfo("Bremen"), wm.FindLowPort(),
+                 PlanRoute("Nagasaki")):
         assert goal.reached_by, goal
     assert {type(g) for g in (wm.ChooseDestination(""), wm.RemoteCheck(""), wm.ReadEventSchedule(),
-                              wm.MoveViaLocationInfo(""), wm.FindLowPort())} \
+                              wm.MoveViaLocationInfo(""), wm.FindLowPort(), PlanRoute(""))} \
         == set(wm.WorldMapActivity.GOALS)

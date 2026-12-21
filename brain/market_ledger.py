@@ -118,6 +118,7 @@ class MarketLedger:
             return
         self.pending[k] = self.pending.get(k, 0) + int(qty)
         self.session[k] = self.session.get(k, 0) + int(qty)
+        _add_to_the_remembered_hold(k, int(qty))
         logger.info(f"[ledger] bought {qty} {good} — believed {self.believed(good)} "
                     f"(fleet {self.fleet.get(k, 0)} + pending {self.pending[k]})")
 
@@ -164,3 +165,38 @@ class MarketLedger:
 
 def _key(good: str) -> str:
     return (good or "").strip().lower()
+
+
+def _add_to_the_remembered_hold(good_key: str, qty: int) -> None:
+    """A purchase CHANGES the hold by the amount its result card names, so the remembered hold
+    moves with it instead of going stale (2026-12-18: 453 Diamond bought at Cape Town, and a
+    restarted run planned to buy them again). Nothing remembered stays nothing."""
+    try:
+        from memory.observed_facts import recall, remember
+        seen = recall("hold")
+        if seen is None:
+            return
+        hold = dict(seen[0])
+        hold[good_key] = int(hold.get(good_key, 0)) + qty
+        remember("hold", hold)
+    except Exception as exc:              # noqa: BLE001 — a lost update leaves a floor
+        logger.debug(f"[ledger] could not update the remembered hold: {exc}")
+
+
+
+def remember_the_hold(owned: Mapping[str, Optional[int]]) -> None:
+    """Keep what a finished purchase or trim counted aboard, for a run that is started again.
+
+    A sale drops the remembered hold, and an EMPTY one is never written back — so live 2026-12-19
+    the 265 Blue and White Pottery bought next was not recorded either, and a run restarted at
+    Karibib planned to go back to Hangzhou for it. A good one page did not show keeps its count."""
+    try:
+        from memory.observed_facts import recall, remember
+        hold = dict((recall("hold") or ({}, 0))[0])
+        for good, qty in owned.items():
+            if qty:
+                hold[_key(good)] = max(int(hold.get(_key(good), 0)), int(qty))
+        if hold:
+            remember("hold", hold)
+    except Exception as exc:              # noqa: BLE001 — an unrecorded hold is read again
+        logger.debug(f"[ledger] could not remember the hold: {exc}")

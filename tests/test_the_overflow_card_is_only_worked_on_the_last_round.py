@@ -204,6 +204,9 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
     SPARE = [(829, 447), (680, 424), (340, 212), (484, 336)]
     ROW = [("Water", 275), ("Food", 274), ("Flour", 829), ("Honey", 680), ("Butter", 340),
            ("Ginger", 484), ("Holiday Cookie", 2491)]
+    OUTPUT = "Holiday Cookie"
+    # The supply sits at its reserve, so these cases are about the materials alone.
+    RESERVE = 300
 
     def _run(self, pending=125, spare=None, row=None, recipe=None):
         from actions.overflow_dialog import CargoTile, OverflowState
@@ -241,7 +244,8 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
              mock.patch("actions.overflow_dialog.read_discard", side_effect=discard), \
              mock.patch("actions.overflow_dialog.is_discard_dialog", return_value=False):
             res = clear_overflow(
-                output_good="Holiday Cookie", reserves={"water": 100, "food": 100},
+                output_good=self.OUTPUT,
+                reserves={"water": self.RESERVE, "food": self.RESERVE},
                 needs_per_round=self.RECIPE if recipe is None else recipe, last_round=False,
                 spare=self.SPARE if spare is None else spare,
                 capture_fn=lambda: None, tap_fn=lambda *a: None, omni_fn=lambda _i: [],
@@ -256,12 +260,14 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         self.assertEqual(res["discarded"], [("Flour", 447)])
         self.assertEqual(res["sacrificed"], 0)
 
+    # 47 pending, as at San: below what makes supply worth a probe, so only material spare
+    # could open a tile (`ALargeOverflowTakesSupplyAboveTheReserve` is the other side).
     def test_no_spare_is_received_without_a_probe(self):
-        res, probed, _typed = self._run(spare=[(829, 0), (680, 0)])
-        self.assertEqual((probed, res["discarded"], res["sacrificed"]), ([], [], 125))
+        res, probed, _typed = self._run(pending=47, spare=[(829, 0), (680, 0)])
+        self.assertEqual((probed, res["discarded"], res["sacrificed"]), ([], [], 47))
 
     def test_a_handful_is_not_worth_the_probe(self):
-        self.assertEqual(self._run(spare=[(829, 6)])[1], [])
+        self.assertEqual(self._run(pending=47, spare=[(829, 6)])[1], [])
 
     def test_water_with_the_same_quantity_is_not_dumped(self):
         row = [("Water", 829)] + [r for r in self.ROW if r[0] not in ("Water", "Flour")]
@@ -269,6 +275,47 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
 
     def test_an_unknown_recipe_dumps_nothing(self):
         self.assertEqual(self._run(recipe={})[1], [])
+
+
+class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
+    """Mura, 2026-12-20, round four of seven: 426 Maya Blue pending, Water 1,850 against
+    319 Food, and the materials exactly what three more rounds need. The card was received
+    and the 426 let go — three rounds running — while the last round dumped Water fine."""
+
+    RECIPE = {"Corn": 126, "Indigo": 126, "Rum": 63}
+    SPARE = [(378, 0), (189, 0), (378, 0)]
+    ROW = [("Water", 1850), ("Food", 319), ("Corn", 378), ("Rum", 189), ("Indigo", 378),
+           ("Maya Blue", 2259)]
+    OUTPUT = "Maya Blue"
+    RESERVE = 192
+
+
+    def _run(self, pending=426, spare=None, row=None, recipe=None):
+        return super()._run(pending=pending, spare=spare, row=row, recipe=recipe)
+
+    def test_round_four_dumps_water_and_keeps_the_maya_blue(self):
+        res, probed, typed = self._run()
+        self.assertEqual(probed, ["Water", "Food", "Maya Blue"],
+                         "the materials are known by their quantity and are not opened")
+        self.assertEqual(typed, [426])
+        self.assertEqual(res["discarded"], [("Water", 426)])
+        self.assertEqual(res["sacrificed"], 0)
+
+    def test_supply_at_the_reserve_gives_nothing(self):
+        row = [("Water", 150), ("Food", 150)] + self.ROW[2:]
+        res, _probed, _typed = self._run(row=row)
+        self.assertEqual((res["discarded"], res["sacrificed"]), ([], 426))
+
+    def test_a_small_overflow_is_still_just_received(self):
+        res, probed, _typed = self._run(pending=47)
+        self.assertEqual((probed, res["sacrificed"]), ([], 47))
+
+    # The parent's own cases are about material spare; they are not repeated here.
+    test_round_four_dumps_the_spare_flour_and_keeps_two_rounds = None
+    test_no_spare_is_received_without_a_probe = None
+    test_a_handful_is_not_worth_the_probe = None
+    test_water_with_the_same_quantity_is_not_dumped = None
+    test_an_unknown_recipe_dumps_nothing = None
 
 
 class LeftoversThatStillMakeARoundAreKept(unittest.TestCase):

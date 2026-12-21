@@ -52,3 +52,16 @@ def test_brightness_is_relative_not_a_calibrated_threshold():
     from actions import sail_actions
     src = inspect.getsource(sail_actions._brightest_tab)
     assert "median" in src and "_TAB_BRIGHT_RATIO" in src
+
+
+def test_a_tabs_name_typed_in_the_search_box_is_not_the_tab():
+    """Live 2026-12-19: `port`, typed to find Portobelo, was tapped nine times as the Port tab."""
+    import pytest
+    path = FRAME.with_name("world_map_port_typed_in_the_search_box.png")
+    if not path.exists():
+        pytest.skip("captured frame not present")
+    frame = Image.open(path).convert("RGB")
+    strip = _world_map_tab_strip(frame)
+    assert [n for n, *_ in strip] == ["port", "explore", "route", "trade"]
+    assert all(cy < 80 for _n, _cx, cy, _y2 in strip)
+    assert active_world_map_tab(frame) == "port"

@@ -13,8 +13,14 @@ THE FEWEST STOPS (user): the 20 under "Remaining Supply Count" is how many resup
 in a DAY, so each leg goes as far as the supplies allow.
 
 THE SLOT. A route is saved into the list's one `Empty Slot`. The "+" rows under it buy a slot for
-1,400 RED GEMS and are never touched. With no empty slot, a route THIS BOT saved is deleted to free
-it (they are listed in `bot_routes.json`); a route the user saved never is.
+1,400 RED GEMS and are never touched. With no empty slot, a route listed in `bot_routes.json` is
+deleted to free it — one this bot saved, or one the user gave it — those nobody keeps first; a route
+the user did not give it never is. A route saved FOR a destination (`keep_route`) is sailed again
+by the next voyage there (user, 2026-12-18: a repeated task reuses its routes).
+
+A LEG'S STOPS OUTLIVE ITS ROUTE (user, 2026-12-19). Four slots cannot hold every route, so the stops of
+each one saved are kept by leg. Planned again, they are placed first, without trying the ports that did
+not do; each is still checked as any other, and one that no longer does falls back to the search.
 """
 from __future__ import annotations
 
@@ -51,6 +57,17 @@ _MAX_TRIES = 8                 # ports tried for one leg
 _MAX_STOPS = 20
 _MAX_UNDOS = 3
 _MAX_ENTRIES = 3               # taps on `Empty Slot`, or on Save
+# A PORT'S BADGE COVERS ITS CASTLE (user, 2026-12-18). A tap that misses every castle puts a waypoint
+# on the sea, with the same badge and the same days chip: live that day "San Juan" went in on the
+# water between Santo Domingo and San Juan and the fleet stopped there. Under the badge of each of
+# 13 port stops, 17-36% of the spot was castle-white before the tap; under the sea point, 0%.
+_CASTLE_UNDER = 0.08
+# px: a number placed by its name one level in is drawn 20 lower one level out, where the labels keep
+# their size, so its castle is this far over it. The 8 ports added by name were tapped 10-14 over it.
+_CASTLE_OVER_NAMED = 12
+# Zoomed in a level, about the middle, a point moves 2.84 times as far out: this near the middle,
+# a port and the name under it stay on the screen. Fractions of the frame.
+_ZOOM_SAFE = (0.36, 0.37, 0.64, 0.63)
 
 
 @dataclass(frozen=True)
@@ -76,18 +93,75 @@ class PlanRoute:
                 "the map, then Save and OK")
 
 
-def bot_routes() -> List[str]:
+def _bot_routes_file() -> dict:
     try:
-        return list(json.loads(_BOT_ROUTES.read_text()).get("routes", []))
+        return json.loads(_BOT_ROUTES.read_text())
     except (OSError, ValueError):
-        return []
+        return {}
 
 
-def _write_bot_routes(names: List[str]) -> None:
+def bot_routes() -> List[str]:
+    return list(_bot_routes_file().get("routes", []))
+
+
+def kept_routes() -> dict:
+    """{"origin -> destination": route name} — routes saved to be sailed again, for a task that
+    repeats. BY LEG, not by destination (user, 2026-12-18): a route is planned from a port, and
+    the one from Cape Town to Hangzhou is no way to Hangzhou from Lisbon."""
+    return dict(_bot_routes_file().get("kept", {}))
+
+
+def _leg(origin: str, to: str) -> str:
+    return f"{origin} -> {to}"
+
+
+def kept_route(origin: str, to: str) -> Optional[str]:
+    from brain.sail_runner import _same_place
+    for leg, name in kept_routes().items():
+        start, _, end = leg.partition(" -> ")
+        if end and _same_place(start, origin) and _same_place(end, to):
+            return name
+    return None
+
+
+def keep_route(origin: str, to: str, name: str) -> None:
+    kept = {d: n for d, n in kept_routes().items() if n != name}
+    kept[_leg(origin, to)] = name
+    _write_bot_routes(bot_routes() + [name], kept)
+
+
+def known_stops(origin: str, to: str) -> List[str]:
+    """The stops of the last route saved for this leg, whether the game still holds it or not."""
+    from brain.sail_runner import _same_place
+    for leg, stops in _bot_routes_file().get("stops", {}).items():
+        start, _, end = leg.partition(" -> ")
+        if end and _same_place(start, origin) and _same_place(end, to):
+            return [*stops[:-1], to]          # the destination as it is spelled this time
+    return []
+
+
+def _write_bot_routes(names: List[str], kept: Optional[dict] = None,
+                      stops: Optional[dict] = None) -> None:
+    kept = kept_routes() if kept is None else kept
+    stops = {**_bot_routes_file().get("stops", {}), **(stops or {})}
+    names = sorted(set(names))
     _BOT_ROUTES.write_text(json.dumps({
-        "why": "Routes this bot saved in the game's route list. Only these may be deleted to free "
-               "the slot for a new one; the user's own routes never are.",
-        "routes": sorted(set(names))}, indent=2) + "\n")
+        "why": "Routes this bot may delete from the game's route list to free a slot: the ones it "
+               "saved, and any the user gave it. A route the user did not give it never is. "
+               "`kept` are the routes saved for a destination, to be sailed again; they are "
+               "deleted last. `stops` are the stops of each leg's last route, kept after the route "
+               "is deleted so that it is planned again without a search.",
+        "routes": names,
+        "kept": {d: n for d, n in kept.items() if n in names},
+        "stops": stops}, indent=2) + "\n")
+
+
+def _may_delete(rows) -> list:
+    """The rows this bot may delete, the ones nobody is keeping first."""
+    ours = {n.lower() for n in bot_routes()}
+    kept = {n.lower() for n in kept_routes().values()}
+    mine = [(n, e) for n, e in rows if n.lower() in ours]
+    return [r for r in mine if r[0].lower() not in kept] + [r for r in mine if r[0].lower() in kept]
 
 
 def _near(a, b, d) -> bool:
@@ -128,6 +202,12 @@ class RoutePlanning:
         self.saved = False             # the save card was answered
         self.waited = 0                # looks since Save was pressed
         self.before: List[str] = []    # the saved routes when the planner was opened
+        self.closer: Optional[str] = None      # zoomed in, to find this port by its name
+        self.named: Optional[Tuple[str, Tuple[float, float]]] = None   # and where its plate is
+        self.tap_frame = None                  # the map before a stop's first tap
+        self.out_frame = None                  # the map where routes are planned, before zooming in
+        self.close_up = False                  # the stop being tried was tapped by its name, one in
+        self.zoom_back = False                 # tapped one level in: out again before judging it
 
     # ── the cards ────────────────────────────────────────────────────────────
     def on_card(self, goal, frame, els) -> Optional[ActivityResult]:
@@ -160,31 +240,40 @@ class RoutePlanning:
         return None
 
     # ── the list of saved routes ─────────────────────────────────────────────
-    def on_list(self, goal, els) -> ActivityResult:
+    def on_list(self, goal, els, frame=None) -> ActivityResult:
         from actions import ui
         from vision.region_detectors import route_planner as rp
-        rows = rp.route_rows(els)
+        rows = rp.route_rows_read_closely(frame, els)
         names = [n for n, _ in rows]
         if self.direct:
             return ActivityResult(FINISHED, {"route": None, "stops": [goal.to]},
                                   detail=f"{goal.to} is one leg away: no route is needed")
-        if self.saved and not (self.name and any(n.lower() == self.name.lower() for n in names)):
-            # The card's name went unread (live 2026-12-17): the route saved is the row that was
-            # not there when the planner was opened.
-            new = [n for n in names if n not in self.before and not n.lower().startswith("empty")]
+        # SAVE PRESSED IS ENOUGH: the card may be answered by someone else. Live 2026-12-18 it came
+        # up over a screen read as unknown, the dispatcher's rule said OK, and the list came back
+        # with the route saved and nobody here knowing.
+        if self.saved or self.saves:
+            # THE ROW THAT WAS NOT THERE BEFORE IS THE ROUTE SAVED, whatever the card said: its
+            # typing cursor is read with the name. Live 2026-12-19 "Sailing Route 2" came back as
+            # 4, the name of another kept route, and its record was written over.
+            # A piece of a name known before ("Route", over a busy map) is that row read badly.
+            new = [n for n in names if "empty slot" not in n.lower()
+                   and not any(n.lower() in b.lower() for b in self.before)]
             if len(new) == 1:
                 self.name = new[0]
         if self.name and any(n.lower() == self.name.lower() for n in names):
-            _write_bot_routes(bot_routes() + [self.name])
+            _write_bot_routes(bot_routes() + [self.name],
+                              stops={_leg(goal.origin, goal.to): list(self.stops)})
             logger.info(f"[route] saved {self.name!r}: {' -> '.join(self.stops)} "
                         f"({', '.join(f'{d}d' for d in self.days)})")
             return ActivityResult(FINISHED, {"route": self.name, "stops": list(self.stops),
                                              "days": list(self.days)},
                                   detail=f"route {self.name!r} to {goal.to} saved")
-        if self.deleting and rp.empty_slot(els) is not None and self.deleting not in names:
-            _write_bot_routes([n for n in bot_routes() if n != self.deleting])
+        empty = next((e for n, e in rows if "empty slot" in n.lower()), None)
+        if self.deleting and empty is not None and self.deleting not in names:
+            _write_bot_routes([n for n in bot_routes() if n.lower() != self.deleting.lower()],
+                              {d: n for d, n in kept_routes().items()
+                               if n.lower() != self.deleting.lower()})
             self.deleting = None
-        empty = rp.empty_slot(els)
         if empty is not None:
             self.entries += 1
             if self.entries > _MAX_ENTRIES:
@@ -192,13 +281,25 @@ class RoutePlanning:
             self.before = names
             ui.tap_element(empty, why="route: plan a new route in the empty slot")
             return self._did(goal, "opened the route planner")
-        ours = [(n, e) for n, e in rows if n in bot_routes()]
+        # NOTHING IS DELETED ONCE SAVE IS PRESSED. Live 2026-12-19 the new row could not be told from
+        # one read badly, and a kept route was deleted to make room for a route already saved.
+        if self.saved or self.saves:
+            return ActivityResult(UNREAD, {"routes": names},
+                                  detail="the route just saved cannot be told on the list")
+        # A row between two others that cannot be read may be the empty slot. Rows are 61 px apart.
+        if any(b.cy - a.cy > 90 for (_, a), (_, b) in zip(rows, rows[1:])):
+            return ActivityResult(UNREAD, {"routes": names},
+                                  detail="a row of the list cannot be read: deleting nothing")
+        # NEVER A ROUTE THAT APPEARED SINCE THE PLANNER OPENED: that is the one just saved, and the
+        # game names it "Sailing Route 1" again, a name the bot's list may still hold from before
+        # (live 2026-12-18 it deleted the Ceylon -> Hangzhou route it had saved a minute earlier).
+        ours = [(n, r) for n, r in _may_delete(rows) if not self.before or n in self.before]
         if ours and not self.deleting:
-            name, row = ours[-1]
+            name, row = ours[0]
             self.deleting = name
             # The bin is the last thing on its row; nothing names it.
-            ui.tap_at(row.x2 - 38, row.cy, why=f"route: delete {name!r}, saved by this bot, to "
-                                               "free its slot")
+            ui.tap_at(row.x2 - 38, row.cy, why=f"route: delete {name!r}, which this bot may "
+                                               "delete, to free its slot")
             return self._did(goal, f"asked to delete {name!r}")
         if rows:
             return ActivityResult(BLOCKED, {"routes": names},
@@ -247,6 +348,12 @@ class RoutePlanning:
             # My Location puts the fleet's port, the number under its castle, in the middle.
             self.anchor = ((frame.width / 2, frame.height / 2), origin)
 
+        if self.zoom_back:
+            self.zoom_back = False
+            ui.zoom_map_out(frame=frame, why=f"route: back out, to judge {self.trying[0]}")
+            return self._did(goal, f"back out to judge {self.trying[0]}")
+        if self.closer is not None:
+            return self._read_the_name(goal, frame, els)
         if self.undoing:
             return self._check_the_undo(goal, frame, els)
         if self.trying is not None:
@@ -288,23 +395,76 @@ class RoutePlanning:
         from brain.route_stops import next_stops
         refused = self.refused.setdefault(here, [])
         options = next_stops(here, goal.to, goal.leg_days, refused, self.reach.get(here))
+        known, n = known_stops(goal.origin, goal.to), len(self.stops)
+        if known[:n] == self.stops and known[n:] and known[n] not in refused:
+            options = [known[n]]
         if not options or len(refused) >= _MAX_TRIES:
             return ActivityResult(BLOCKED, {"stops": list(self.stops), "refused": refused},
                                   detail=f"no port within {goal.leg_days:g} days of {here} brings "
                                          f"{goal.to} nearer")
         name = options[0]
-        plate = self._predict(name, frame)
-        box = _ANYWHERE if self.at_edge else _SAFE
-        x1, y1 = frame.width * box[0], frame.height * box[1]
-        x2, y2 = frame.width * box[2], frame.height * box[3]
-        if not (x1 <= plate[0] <= x2 and y1 <= plate[1] <= y2):
+        named = self.named[1] if self.named and self.named[0] == name else None
+        plate = named or self._predict(name, frame)
+        # Where the map will not move, the port is tapped where the chart puts it: zoomed in about
+        # the middle, it would leave the screen. The badge check below still guards the tap.
+        box = _ANYWHERE if self.at_edge else _SAFE if named else _ZOOM_SAFE
+        if not _inside(plate, frame, box):
             return self._drag_towards(goal, name, plate, frame, els)
+        by_name = named is None and _inside(plate, frame, _ZOOM_SAFE)
         self.drags, self.at_edge = 0, False
-        plate = self._snap(plate, frame)
-        castle = (round(plate[0]), round(plate[1]) - _lower())
+        if by_name:
+            # Ports can stand closer together than the chart is right: find it by its NAME, which
+            # only the next level in draws (user, 2026-12-18).
+            self.closer, self.out_frame = name, frame
+            ui.zoom_map_in(frame=frame, why=f"route: read the names round {name}")
+            return self._did(goal, f"zoomed in to find {name} by its name")
+        self.named = None
+        # A NAME IS EXACT; the nearest number is not. Live 2026-12-18 the touching numbers of Santo
+        # Domingo and San Juan were read as one, and its middle put the tap on the water between.
+        if named:
+            castle = (round(named[0]), round(named[1]) - _CASTLE_OVER_NAMED)
+        else:
+            plate = self._snap(plate, frame)
+            castle = (round(plate[0]), round(plate[1]) - _lower())
         self.trying, self.misses, self.unread = (name, castle), 0, 0
+        self.tap_frame, self.close_up = frame, False
         ui.tap_at(*castle, why=f"route: add {name} as stop {len(self.stops) + 1}")
         return self._did(goal, f"tapped {name}'s castle")
+
+    def _read_the_name(self, goal, frame, els) -> ActivityResult:
+        """One level in: where is the port's number, by its name? Then back out, where the route is
+        planned, with that place to tap. A name not in view passes the port over."""
+        from actions import ui
+        from brain.activities.world_map import _ONE_LEVEL_OUT
+        from vision.region_detectors import route_planner as rp
+        name, self.closer = self.closer, None
+        at = rp.plate_of(name, frame, els)
+        label = rp.name_label(name, frame, els) if at else None
+        if at is not None and label is not None and rp.crowded(at, els):
+            # CROWDED PORTS ARE TAPPED BY NAME, ONE LEVEL IN (user, 2026-12-20). From where the route
+            # is planned Kochi's castle and Kozhikode's are 42 px apart; one level in there are no
+            # castles, but each name is a target of its own. The stop is judged from where routes
+            # are planned, against where its castle stands there, so the map goes back out first.
+            mx, my = frame.width / 2, frame.height / 2
+            out = (mx + (at[0] - mx) * _ONE_LEVEL_OUT, my + (at[1] - my) * _ONE_LEVEL_OUT)
+            again = self.trying is not None and self.trying[0] == name
+            self.trying = (name, (round(out[0]), round(out[1]) - _CASTLE_OVER_NAMED))
+            if not again:
+                self.misses, self.unread = 0, 0
+            self.tap_frame, self.close_up, self.zoom_back, self.named = self.out_frame, True, True, None
+            ui.tap_at(round(label.cx), round(label.cy),
+                      why=f"route: add {name} as stop {len(self.stops) + 1}, by its name, the ports "
+                          "round it being crowded")
+            return self._did(goal, f"tapped {name}'s name, one level in")
+        ui.zoom_map_out(frame=frame, why=f"route: back out, {name} found" if at else
+                        f"route: back out, {name} not named in view")
+        if at is None:
+            return self._pass_over(goal, name, "its name is not on the map one level in")
+        mx, my = frame.width / 2, frame.height / 2
+        self.named = (name, (mx + (at[0] - mx) * _ONE_LEVEL_OUT, my + (at[1] - my) * _ONE_LEVEL_OUT))
+        logger.info(f"[route] {name} is named at {at} one level in: its number at "
+                    f"{tuple(round(v) for v in self.named[1])}")
+        return self._did(goal, f"found {name} by its name")
 
     # ── each tap, checked ────────────────────────────────────────────────────
     def _judge(self, goal, frame, els) -> ActivityResult:
@@ -314,6 +474,11 @@ class RoutePlanning:
         disc = rp.last_disc(frame)
         if disc is None or _near(disc, self.last, _SAME_PLACE):
             self.misses += 1
+            if self.misses < _MAX_MISSES and self.close_up:
+                self.closer, self.out_frame = name, frame
+                ui.zoom_map_in(frame=frame, why=f"route: in again to tap {name}'s name, the last "
+                                                "tap added nothing")
+                return self._did(goal, f"zoomed in to tap {name}'s name again")
             if self.misses < _MAX_MISSES:
                 ui.tap_at(*castle, why=f"route: add {name}, the last tap added nothing")
                 return self._did(goal, f"tapped {name}'s castle again")
@@ -321,6 +486,9 @@ class RoutePlanning:
         if not _near(disc, castle, _ON_ITS_CASTLE):
             return self._take_back(goal, name, f"the stop went in at {disc}, not on its castle "
                                                f"at {castle}", els, disc)
+        if self.tap_frame is not None and rp.castle_under(self.tap_frame, disc) < _CASTLE_UNDER:
+            return self._take_back(goal, name, f"the stop at {disc} is on the sea: its badge "
+                                               "covers no castle", els, disc)
         days, sailable = rp.leg_days(frame, disc), rp.leg_is_sailable(frame, disc)
         if days is None and sailable is not False and self.unread < 1:
             self.unread += 1
@@ -329,6 +497,19 @@ class RoutePlanning:
         if sailable is False:
             return self._take_back(goal, name, "its leg is drawn red: the fleet cannot sail it",
                                    els, disc)
+        if days is None:
+            # UNREAD IS NOT LONG. The chip can be hidden: the stop before's resupply cost is drawn
+            # just above it, and lies over the new chip when the leg is short (Ceylon to Kochi,
+            # live 2026-12-20, a day's sail, passed over). The chart then says how long the leg is.
+            from brain.route_stops import position
+            from brain.sea_distance import sailing_days
+            here = self.stops[-1] if self.stops else goal.origin
+            a, b = position(here), position(name)
+            chart = sailing_days(a, b) if a and b else None
+            if chart is not None and chart <= goal.leg_days:
+                days = max(1, round(chart))
+                logger.info(f"[route] {name}: its days cannot be read; the chart makes the leg "
+                            f"from {here} {chart:.1f} days")
         if days is None or days > goal.leg_days:
             if days:
                 from brain.route_stops import reach_from
@@ -566,6 +747,11 @@ def _marks_nearby(frame):
         return None
 
 
+def _inside(at, frame, box) -> bool:
+    return (frame.width * box[0] <= at[0] <= frame.width * box[2]
+            and frame.height * box[1] <= at[1] <= frame.height * box[3])
+
+
 def _lower() -> int:
     from brain.activities.world_map import _LOWER_FROM_AFAR
     return _LOWER_FROM_AFAR
@@ -583,4 +769,4 @@ def step(planning: RoutePlanning, act, goal, frame, els) -> ActivityResult:
         return ActivityResult(UNREAD, {"tab": "route"}, detail="could not select the Route tab")
     if act._tick_frame is None:                    # the tab changed under us: look again
         return ActivityResult(WORKING, {"did": "selected the Route tab"}, detail=str(goal))
-    return planning.on_list(goal, els)
+    return planning.on_list(goal, els, frame)

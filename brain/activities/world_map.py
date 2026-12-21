@@ -292,6 +292,7 @@ class WorldMapActivity:
         self._goal_key: Optional[tuple] = None
         self._low = _LowPortSearch()
         self._route = RoutePlanning()
+        self._route_leg: Optional[tuple] = None   # (to, origin) the planning above is for
         self._zoom_set = False     # by this run; the map keeps it from then on
         self._map_level = 1.0      # where the last zoom put the map, through closing it and sailing
         self._back_from_afar = False       # the last step zoomed back in, and may not have
@@ -335,14 +336,23 @@ class WorldMapActivity:
             self._top_seen = False
             self._rewind_prev = None
             self._rewinds = 0
-            self._route = RoutePlanning()
 
         # THE ROUTE PLANNER HIDES THE TABS, so it is asked before the tab is: the planner, its
         # cards and the route list are `brain.activities.route_planner`'s.
         if isinstance(goal, PlanRoute):
+            # THE PLANNING BELONGS TO THE LEG, not to the goal in hand. A detour between (a
+            # consult, another goal) used to start it over: live 2026-12-18 the route was saved,
+            # a detour came, and the fresh planner saw the next Empty Slot and planned again.
+            leg = (goal.to, goal.origin)
+            if leg != self._route_leg:
+                self._route, self._route_leg = RoutePlanning(), leg
             from vision.omniparser import parse_fast_cached
             frame = self._frame(state)
-            return plan_route_step(self._route, self, goal, frame, list(parse_fast_cached(frame)))
+            result = plan_route_step(self._route, self, goal, frame,
+                                     list(parse_fast_cached(frame)))
+            if getattr(result, "status", None) in (FINISHED, BLOCKED):
+                self._route_leg = None              # done with: the next plan starts afresh
+            return result
 
         # THE TAB BEFORE THE RAIL. The rail belongs to whichever tab is lit, so touching it
         # first is reading another list's rows. But the tab is only a MEANS: not being able to
@@ -1493,6 +1503,17 @@ class WorldMapActivity:
                                    x_max=_VILLAGE_LIST_MAX_X if in_list else None,
                                    y_max=list_bottom(frame) if in_list else None)
                 return (hit.cx, hit.cy) if hit is not None else None
+            if kind == "route" and any(c.isdigit() for c in where):
+                # ONE DIGIT IS THE WHOLE NAME. Live 2026-12-19 `Sailing Route 3` was a 95% match for
+                # `Sailing Route 4`, and a hold of Maya Blue for Kuching was sent to San Juan.
+                from vision.omniparser import parse_fast_cached
+                from vision.region_detectors.route_planner import route_rows_read_closely
+                frame = self._frame()
+                want = "".join(where.lower().split())
+                for name, el in route_rows_read_closely(frame, parse_fast_cached(frame)):
+                    if "".join(name.lower().split()) == want:
+                        return el.cx, el.cy
+                return None
             from actions.sail_actions import _find_port_on_world_map
             # NARROWED TO THE RAIL WHEN READING A LIST — the same fix the village reader
             # already carries, and for the same reason. The list is on the LEFT; the panel on

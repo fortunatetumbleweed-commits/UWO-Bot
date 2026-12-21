@@ -481,6 +481,28 @@ def read_port_name(
     return raw
 
 
+# One row of the building list, as a share of the screen's height (70px of 1080).
+_LIST_ROW = 0.065
+
+
+def _row_by_its_white_text(frame: Image.Image, el, label: str):
+    """The centre of *label* inside a box too tall to be one row, or None.
+
+    THE LIST IS SEE-THROUGH, and a building's sign behind it can be boxed under the row's name.
+    Live 2026-12-19 at Edinburgh the Shipyard's sign (464x133) came back as 'Market': its centre
+    is the line between the Market and Shipyard rows, and four of five taps there did nothing.
+    The list's own text is WHITE and a sign's is dark, so the white alone is the list.
+    """
+    box = (max(0, el.x1), max(0, el.y1), min(frame.width, el.x2), min(frame.height, el.y2))
+    darkest = np.asarray(frame.convert("RGB").crop(box)).min(axis=2)
+    white = np.where(darkest > 200, 0, 255).astype(np.uint8)
+    for corners, text, _conf in _get_reader().readtext(white, detail=1):
+        if _strip_icon_prefix(text.strip().lower()) == label:
+            return (box[0] + int(sum(p[0] for p in corners) / 4),
+                    box[1] + int(sum(p[1] for p in corners) / 4))
+    return None
+
+
 def read_building_menu(
     frame: Image.Image,
     *,
@@ -513,7 +535,10 @@ def read_building_menu(
                 continue
             if _is_building_list_noise(label):
                 continue       # server name / UID / build version
-            entries.append((label, el.cx, el.cy))
+            at = (el.cx, el.cy)
+            if el.y2 - el.y1 > 1.25 * _LIST_ROW * frame.height:
+                at = _row_by_its_white_text(frame, el, label) or at
+            entries.append((label, *at))
         if entries:
             entries.sort(key=lambda e: e[2])
             return entries

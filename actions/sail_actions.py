@@ -3271,6 +3271,17 @@ def _world_map_tab_strip(frame) -> list:
     tabs = _WORLD_MAP_TABS
     scores = [[_tab_score(e.label, t) for t in tabs] for e in els]
 
+    # ONE ROW, CHOSEN BEFORE THE NAMES ARE GIVEN OUT: the height the most labels reach across. The
+    # search box can hold a tab's name: live 2026-12-19, `port` typed to find Portobelo took the Port
+    # tab's slot, the real row was dropped, and the box was tapped nine times as the tab.
+    named = [e for e, sc in zip(els, scores) if max(sc) >= _TAB_MIN_SCORE]
+    if named:
+        def in_row(e, y):
+            return abs(e.cy - y) <= max(_TAB_ROW_TOL, e.y2 - e.cy)
+        top = max((e.cy for e in named), key=lambda y: (sum(in_row(e, y) for e in named), -y))
+        kept = [k for k, e in enumerate(els) if in_row(e, top)]
+        els, scores = [els[k] for k in kept], [scores[k] for k in kept]
+
     # The best assignment of tabs to elements that keeps BOTH in left-to-right order.
     # best[i][j] = best total using elements[i:] for tabs[j:] — small enough to be exact.
     #

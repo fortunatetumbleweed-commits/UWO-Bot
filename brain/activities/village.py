@@ -476,6 +476,9 @@ class VillageActivity:
                         "is another round, so looking again rather than concluding")
             return ActivityResult(WORKING,
                                   {"rounds_committed": self._committed,
+                                   # A round that overflows the hold is not counted above, but
+                                   # it is played: the day has one fewer (2026-12-18, Tucano).
+                                   "rounds_left": self._rounds_after,
                                    "did": "committed, awaiting the panel"}, detail=str(goal))
         self._last_after = res.get("after")
         self._committed += 1
@@ -689,7 +692,9 @@ class VillageActivity:
                                          last_round=self._is_last_round(pending),
                                          spare=self._spare))
         jettison(pending)
-        return ActivityResult(WORKING, {"rounds_committed": self._committed, "did": f"jettisoned for {pending} pending"},
+        return ActivityResult(WORKING, {"rounds_committed": self._committed,
+                                        "rounds_left": self._rounds_after,
+                                        "did": f"jettisoned for {pending} pending"},
                               detail=str(goal))
 
     # ── reporting ────────────────────────────────────────────────────────────

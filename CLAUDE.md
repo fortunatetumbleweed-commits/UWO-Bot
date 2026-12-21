@@ -1145,7 +1145,18 @@ One-line snapshot.  Full detail in `docs/milestones_status.md`.
 | 7 | Combat & Sea Exploration | ✅ PARTIALLY DONE — mini-map detector (F1 0.74) + shoreline classifier (F1 0.65) trained and wired into `BotObservation.minimap` / `.shoreline` on sea ticks.  `MinimapNavigationView` (classical image-processing implementation of the NavigationView Protocol) shipped: 8-sector land readings + ship heading + bow-clearance.  `HugShoreGoal` is the first sea-control consumer — calibrated press-and-hold steering (~120°/sec), closed-loop mini-map polling at sub-1s cadence, bow `land_fraction` channel direction.  **MILESTONE 2026-06-02 — first end-to-end autonomous destination reach**: Cairo (30.2, 30.4) → (5.71, 32.12) in 506 ticks, phase=COMPLETE.  Bug2-style commitment via §13.21 destination-anchored tangent + §13.25 clearance term + forward-arc-only avoider (§13.26 removed) + §13.27 stuck-detector/UTurnRecovery as safety net (didn't fire).  See `memory/project_first_autonomous_destination_reached.md`.  **Earlier milestone 2026-05-28: autonomously hugged into Nile river origin** (`memory/project_nile_river_reached.md`).  See `docs/navigation_models_status.md`, `brain/goals/hug_shore.py`, `brain/goals/uturn_recovery.py`.  Outstanding: combat-mode steering, voyage smoothness tuning. |
 | 8 | Autonomous Company Growth | Not started |
 
-**Currently in flight:** **MILESTONE 2026-09-04 — the barter mission runs END TO END on
+**Currently in flight:** **MILESTONE 2026-12-20 — the first barter run completed with NO
+intervention, long voyages planned in the game's route planner.**  `mura_maya_blue` from Malaga:
+clear → planned route to Kochi (Benguela, Toamasina) → Indigo → planned route to San Juan → Rum →
+Corn at Portobelo, the overbuys trimmed back → Cayenne → 7 rounds at Mura → a 29-day planned route
+(Karibib, Toamasina, Brunei) → sold 3,630 Maya Blue at Kuching for **345M profit**.  318 steps,
+3.5 hours.  What it took, each a stop in an earlier run: a leg's days taken from the chart when
+the OCR misses (`Sd`, `8c`), a stop whose chip the previous stop's tag covers, a crowded port
+tapped by its NAME one level in, and an arrival believed only after three looks.  The one loss:
+rounds 4-6 let 426 Maya Blue go each with 1,500 spare Water aboard — now a large overflow takes
+supply above the reserve before the last round (`actions/overflow_dialog._supply_candidates`).
+
+**Before that:** **MILESTONE 2026-09-04 — the barter mission runs END TO END on
 the dispatcher path, first time with no relaunch.**  `hutu_groundnut` from London: plan →
 `gather:Faro` → `gather:Madeira` → supply → `sail_to_village` → 3 barter rounds at Hutu
 (amity to 100,000, 3×1,036 units) → **route home** → sold at London at 40,600 profit/unit,

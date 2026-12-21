@@ -15,6 +15,7 @@ _SVEAR = _DIR + "svear_barter_cannot_exchange.png"
 _UNDER_A_CARD = _DIR + "sell_card_butter_596.png"           # a dialog dims the widgets to ~110
 _SPLIT = _DIR + "benghazi_trim_whole_stacks_in_cart.png"   # Purchase boxed tight, Sell full-row
 _HUTU = _DIR + "hutu_trade_count_four_slots.png"           # a place sign inside Barter's span
+_LIT = _DIR + "las_palmas_purchase_lit_row_boxed_with_glow.png"  # Purchase boxed 104 tall, Sell 114 below
 _WIDGETS = ("trade points", "trade info", "language effect")
 
 
@@ -41,6 +42,11 @@ class TheMarketsMenu(unittest.TestCase):
         (_x, buy_y), (_x2, sell_y) = _purchase_menu_item(frame), _sell_menu_item(frame)
         self.assertAlmostEqual(buy_y, 162, delta=15)
         self.assertAlmostEqual(sell_y, 278, delta=15)
+
+    def test_the_sell_tab_is_found_beside_a_lit_purchase_row(self):
+        frame = _load(_LIT)
+        from actions.buy_materials import _sell_menu_item
+        self.assertAlmostEqual(_sell_menu_item(frame)[1], 275, delta=15)
 
     def test_the_widgets_lose_even_when_the_words_say_menu(self):
         # The word list that lost the run: Trade Points and Trade Info as menu commands.

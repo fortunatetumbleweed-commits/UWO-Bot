@@ -88,6 +88,19 @@ class BoxingVarianceMustNotHideTheMenu(unittest.TestCase):
                 _el("Trade Info", 31, 505, 180)]
         self.assertIn("Sell", detect_left_menu(rows, W, H).labels())
 
+    def test_a_lit_row_boxed_with_its_glow_still_has_its_neighbour(self):
+        """Live 2026-12-18, Las Palmas: Purchase lit and boxed 104 tall, Sell tight 114 below.
+        Two menu commands join; a place sign the same distance below a row does not."""
+        from vision.region_detectors.left_menu import _largest_left_column
+        purchase = _el("Purchase", 0, 161, 449, etype="button", h=104)
+        sell = _el("Sell", 149, 275, 66, h=36)
+        self.assertEqual([e.label for e in _largest_left_column([purchase, sell], W, nested=True)],
+                         ["Purchase", "Sell"])
+        barter = _el("Barter", 0, 616, 378, etype="button", h=133)
+        sign = _el("Hutu", 110, 771, 297, h=63)
+        self.assertEqual([e.label for e in _largest_left_column([barter, sign], W, nested=True)],
+                         ["Barter"])
+
 
 if __name__ == "__main__":
     unittest.main()

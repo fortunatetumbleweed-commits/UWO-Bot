@@ -296,6 +296,12 @@ def _match_world_map(elements, frame_w, frame_h):
     if bottom_center_labels & _GO_TO_CITY_LABEL:
         signals.append("go_to_city")
 
+    # The route planner hides the tabs, and its title may be parsed as "World" and "Map"; the map's
+    # own button stays (live 2026-12-18 such a planner was read as the sea).
+    if "my location" in _label_lower_set(_text_elements_in_region(
+            elements, _BOTTOM_LEFT_REGION, frame_w, frame_h)):
+        signals.append("my_location")
+
     if not signals:
         return None
 

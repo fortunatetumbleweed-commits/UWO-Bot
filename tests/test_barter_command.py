@@ -163,6 +163,25 @@ class DriverTests(unittest.TestCase):
                                          cargo_capacity=4108, cargo_used=0)
             self.assertEqual(res["plan"].total_needs["Avocado"], want, grade)
 
+    def test_the_gather_plan_counts_the_hold_last_seen(self):
+        """Live 2026-12-18 at Las Palmas: 807 Copper Plate read aboard, rounds planned from it,
+        and the gather legs still routed back to Dover for Copper Plate."""
+        prog = {"village": "Apache Village", "good": "Camas", "phase": "planning",
+                "rounds_remaining": 7, "age_s": 60,
+                "recipe": {"good": "Camas", "obtain": 953, "amity": "Friendly",
+                           "materials": {"Avocado": 130, "Cassava": 150}}}
+        with mock.patch("brain.mission_progress.current", return_value=prog), \
+             mock.patch("brain.barter_command.establish_position",
+                        return_value={"ok": True, "port": "London"}), \
+             mock.patch("brain.barter_command._recipe_is_partial", return_value=False), \
+             mock.patch("brain.barter_command._last_known_hold",
+                        return_value={"avocado": 900}), \
+             mock.patch("brain.barter_command._run_mission_for",
+                        return_value={"ok": True}) as mission, \
+             mock.patch("brain.run_goal.run_task", side_effect=AssertionError("re-read")):
+            run_barter_command("barter Camas at Apache Village", cargo_capacity=4108, cargo_used=0)
+        self.assertEqual(mission.call_args.kwargs["already_held"], {"avocado": 900})
+
     def test_cushion_can_be_overridden_from_the_command_line(self):
         res = self._run("barter Camas at Apache Village", _check(amity_grade="Neutral"),
                         cushion=0.0)
@@ -464,3 +483,25 @@ class StartPositionTests(unittest.TestCase):
         res = self._run(["Diu"], from_port="Nowhere")
         self.assertFalse(res["ok"])
         self.assertIn("not in the catalogue", res["reason"])
+
+
+class AResumedSaleLegIsTheMissions(unittest.TestCase):
+    """2026-12-18: resumed after the barter, the sale leg went to an executor that sails
+    straight — Gulf to Edinburgh on 12 days of supply — past the route kept for the leg."""
+
+    def test_with_supply_days_the_mission_runner_sails_it(self):
+        from unittest.mock import patch
+        from brain import barter_command as bc
+        from brain.mission_runner import MissionRunner
+        cmd = bc.parse_barter_command(
+            "barter Balas Ruby at Qashqai Village and sail to Edinburgh, "
+            "carrying 12 days of supply")
+        ran = []
+        with patch.object(bc, "_depart_village_to_sea", lambda: True), \
+                patch("brain.run_goal.run_task", lambda r, **kw: ran.append(r) or r), \
+                patch.object(bc.mission_progress, "finish", lambda: None):
+            bc._resume_tail(cmd, {"recipe": {"materials": {"Diamond": 408}, "good": "Balas Ruby"}})
+        self.assertIsInstance(ran[0], MissionRunner)
+        self.assertEqual([t.kind for t in ran[0].subtasks], ["sail_to_sell"])
+        self.assertEqual(ran[0].supply_days, 12)
+        self.assertIn("Diamond", ran[0].keep)

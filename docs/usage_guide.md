@@ -56,9 +56,19 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
 - `then take the route <name>` — after bartering, sail a route **already saved in the game's
   Route tab** under that name (e.g. `Sans to London`) and sell at its end.
 - Neither — the mission ends at the village.
+- `, carrying <N> days of supply` (after the rest, optional) — any leg the chart puts beyond N
+  days is sailed by a route in the game's route planner, which resupplies at every stop. The first
+  run plans each such route and keeps it, under the name the game gave it, for that leg (from
+  where to where); later runs sailing the same leg sail the kept route. A
+  route ends at a port, so the village is reached through its nearest port. A village cannot
+  resupply, so the fleet supplies at the village's nearest port first when the way to the village
+  and on to that port is beyond N days, or when that port is on the way anyway (it adds a day or
+  less), and sails to the village from there. Routes use the Route
+  tab's slots (see section 3): the bot deletes only routes it saved or that you listed in
+  `memory/knowledge/world_map/bot_routes.json`.
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
-`san_groundnut`, `svear_birch`, `svear_holiday_cookie`.
+`qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`.
 
 ### Run it
 
@@ -162,6 +172,8 @@ How it plans, one step at a time:
    the destination itself first. The bot taps the port and reads the game's days for that leg. A
    leg drawn **red** (ice or seaworthiness the fleet lacks) or longer than the limit is undone and
    the next port is tried.
+   For a leg planned before, the stops of its last route are placed first, with no search
+   (`stops` in `bot_routes.json`; they are kept when the route itself is deleted).
 4. At the destination: Save. Then Go to City → Harbor → depart, and the game sails it.
 
 | Option | What it does |

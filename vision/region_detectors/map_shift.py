@@ -14,7 +14,9 @@ import numpy as np
 # The part of a 2400x1080 map that never holds one of the map's own controls. A patch of those
 # would be found where it was, and vote for "nothing moved". They are looked for EVERYWHERE, though:
 # over open sea the one coast both frames show may be the strip under the left-hand buttons.
-_LEFT, _TOP, _RIGHT, _BOTTOM = 0.16, 0.12, 0.86, 0.80
+# The top is below the news banner (y 95-167): live 2026-12-18 it voted "nothing moved" over a map
+# that had zoomed, and a second zoom was sent.
+_LEFT, _TOP, _RIGHT, _BOTTOM = 0.16, 0.16, 0.86, 0.80
 _PATCH = (100, 60)            # half size
 _FOUND = 0.80                 # correlation; a patch that is out of view scores under this, or lies
 _AGREE = 10                   # px

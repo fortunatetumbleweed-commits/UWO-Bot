@@ -58,7 +58,7 @@ ITS GOAL, which decides everything: {goal}
 {reached_by}
 Every screen was opened for that goal, and anything else the bot does or checks is only a means to
 it. A means that fails does not matter when the goal can be reached without it.
-Choose the one thing that gets the bot closer to its goal.
+{needs}Choose the one thing that gets the bot closer to its goal.
 
 Its last steps, oldest first:
 {steps}
@@ -145,6 +145,7 @@ class StuckWatch:
         self._corrected: Any = None               # the activity whose reading was put right
         self._tried: list = []
         self._no_answer: set = set()              # steps nobody had an answer for
+        self._needs = ""                          # what the activity says it needs first, and why
 
     # ── after a step ─────────────────────────────────────────────────────────
     def note(self, record: dict, here: tuple, d: Any) -> Optional[str]:
@@ -166,6 +167,10 @@ class StuckWatch:
             return None
         activity, where, frame = d.acted_on
         reading = getattr(activity, "reading", None)
+        # WHAT IT NEEDS FIRST, in the activity's own words (user, 2026-12-18). The goal alone let
+        # Claude call a required step a means it could skip: at Las Palmas the market needed the
+        # Sell tab to count the cargo, and Claude, told only "buy Sugar", said leave it alone.
+        self._needs = (result.observed or {}).get("needs") or self._needs
         did = result.observed.get("did") or (f"asked for {record['intent']}" if record.get("intent")
                                              else result.detail or result.status)
         if frame is not None:
@@ -285,7 +290,10 @@ class StuckWatch:
             scenes="\n".join(s.described(i, *seen)
                              for i, (s, seen) in enumerate(zip(scenes, found), 1)),
             tried=("Already tried, and it did NOT help: " + "; ".join(self._tried) + "\n"
-                   if self._tried else ""))
+                   if self._tried else ""),
+            needs=(f"WHAT IT NEEDS FIRST, said by the part of the bot that works this screen. This is "
+                   f"NOT a means to skip: the goal cannot go on without it. Help it get this:\n"
+                   f"  {self._needs}\n" if self._needs else ""))
         logger.info(f"[stuck] asking Claude: {did!r} {times} times for {d.goal}, no further")
         answer = self._ask_fn([s.frame for s in scenes], prompt)
         if answer is None:

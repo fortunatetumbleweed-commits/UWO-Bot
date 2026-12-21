@@ -230,3 +230,49 @@ class ANegativePurchaseIsImpossible(unittest.TestCase):
         led = MarketLedger()
         led.bought("Raisin", 0)
         self.assertTrue(led.amount_unknown("Raisin"))
+
+
+class APurchaseMovesTheRememberedHold(unittest.TestCase):
+    """2026-12-18: 453 Diamond bought at Cape Town, the remembered hold never heard of it, and
+    a restarted run planned to buy them again."""
+
+    def setUp(self):
+        from unittest.mock import patch
+        from memory import observed_facts
+        observed_facts._reset_for_tests()
+        save = patch.object(observed_facts, "_save", lambda: None)
+        save.start()
+        self.addCleanup(save.stop)
+
+    def test_a_purchase_is_added(self):
+        from brain.market_ledger import MarketLedger
+        from memory.observed_facts import recall, remember
+        remember("hold", {"copper plate": 807})
+        MarketLedger().bought("Diamond", 151)
+        self.assertEqual(recall("hold")[0], {"copper plate": 807, "diamond": 151})
+
+    def test_nothing_remembered_stays_nothing(self):
+        from brain.market_ledger import MarketLedger
+        from memory.observed_facts import recall
+        MarketLedger().bought("Diamond", 151)
+        self.assertIsNone(recall("hold"))
+
+    def test_a_finished_purchase_is_recorded_after_an_empty_hold(self):
+        """2026-12-19: 265 Pottery bought into an empty hold, and a restart planned to buy it again."""
+        from brain.activities.market import Hold, MarketActivity
+        from brain.market_ledger import MarketLedger
+        from memory.observed_facts import recall
+        market = MarketActivity()
+        market._state.ledger = MarketLedger()
+        market._state.ledger.seed({"Blue and White Pottery": 265})
+        market._goal_orders = {"Blue and White Pottery": 166, "Diamond": 366}
+        market._as_result({"do": "finished"}, Hold(orders=market._goal_orders), "Hangzhou",
+                          what="buy")
+        self.assertEqual(recall("hold")[0], {"blue and white pottery": 265})
+
+    def test_a_good_not_counted_keeps_its_number(self):
+        from brain.market_ledger import remember_the_hold
+        from memory.observed_facts import recall, remember
+        remember("hold", {"diamond": 453})
+        remember_the_hold({"Diamond": 0, "Sugar": 166, "Copper Plate": None})
+        self.assertEqual(recall("hold")[0], {"diamond": 453, "sugar": 166})

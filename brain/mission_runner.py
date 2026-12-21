@@ -27,6 +27,8 @@ from typing import Any, Callable, Mapping, Optional
 
 from loguru import logger
 
+from brain.activities.sea import ArriveAshore
+
 from brain.activities.market import FreeHold, Hold, SellHold, TrimHold
 from brain.activities.village import Barter
 from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED, WORKING
@@ -142,6 +144,31 @@ class _VoyageStep:
 
 
 @dataclass
+class _RouteStep:
+    """Getting somewhere too far for one load of supplies: by a route the game resupplies on.
+
+    `RouteRunner` sails the route kept for the destination, or plans one in the game and keeps
+    it, so a task that repeats plans each long leg once (user, 2026-12-18)."""
+
+    destination: str
+    leg_days: float = 12
+
+    status: str = RUNNING
+    reason: str = ""
+    _runner: Any = None
+
+    def next_goal(self, result, state):
+        from brain import route_runner as rr
+        if self._runner is None:
+            self._runner = rr.RouteRunner(to=self.destination, leg_days=self.leg_days, keep=True)
+        goal = self._runner.next_goal(result, state)
+        if goal is None:
+            self.status = DONE if self._runner.status == rr.DONE else FAILED
+            self.reason = self._runner.reason
+        return goal
+
+
+@dataclass
 class _OneGoalLeg:
     """A leg that is a single work order — the market ones, and the barter.
 
@@ -205,6 +232,9 @@ def _same_port(a, b) -> bool:
     return _fold(a) == _fold(b)
 
 
+_ON_THE_WAY = 1.0      # days: a port this little out of the way to a village is called at
+
+
 @dataclass
 class MissionRunner:
     """The graph, walked one work order at a time."""
@@ -217,6 +247,9 @@ class MissionRunner:
     min_supply_days: Optional[float] = None
     # Days by sea between two positions. Without it the next gather is simply the nearest.
     days_fn: Optional[Callable] = None
+    # The days of supply the fleet carries (user, 2026-12-18). A leg the chart puts beyond them
+    # is sailed by a route the game resupplies on; None sails every leg straight.
+    supply_days: Optional[float] = None
 
     status: str = RUNNING
     reason: str = ""
@@ -225,6 +258,10 @@ class MissionRunner:
     _leg: Any = None               # the SubTask being worked
     _runner: Any = None            # the step being worked
     _steps: list = field(default_factory=list)   # the steps left in this leg
+    _from: Optional[str] = None    # the port the leg started from, if one was underfoot
+    _last_port: Optional[str] = None   # the last port read, kept until the fleet is elsewhere
+    _last_world: Optional[str] = None  # "port", "village" or "sea": what that was
+    _look_first: bool = False          # the leg waits on a look at the overworld's port name
     # What the last gather actually READ off the sell grid, per material. An OBSERVATION,
     # kept because it is what tells us how many rounds the materials can fund — and a
     # material missing from it is UNREAD, never zero.
@@ -267,6 +304,7 @@ class MissionRunner:
         until something actually wants doing. Written as a ladder, that case returned None on
         the first call and the mission read as finished before it started.
         """
+        self._note_where(state)
         # A BUY THAT MET THE WHOLE LIST FINISHES EVERY GATHER LEG. The leg carries the
         # outstanding union, so `met` means nothing is left to fetch anywhere — and the legs
         # still pending name PORTS, not materials nobody has.
@@ -319,12 +357,18 @@ class MissionRunner:
                 # `status running` with no work order is the shape of this bug: a FAILED
                 # mission is meant to stop, a RUNNING one is meant to be asked again. So ask
                 # the same question the DONE path below already asks.
+                if self._look_first:                     # the look is help, not the leg
+                    self._steps_after_the_look()
+                    result = None
+                    continue
                 self._finish_leg()
                 if self.status != RUNNING:
                     return None
                 result = None
                 continue
-            if self._steps:                              # more of THIS leg to do
+            if self._look_first:
+                self._steps_after_the_look()
+            elif self._steps:                            # more of THIS leg to do
                 self._runner = self._steps.pop(0)
             else:
                 self._finish_leg()
@@ -668,7 +712,8 @@ class MissionRunner:
                 other.deps = tuple(other.deps or ()) + (ident,)
 
     def _another_source(self, material: str, tried: set) -> Optional[str]:
-        """A PORT that sells `material`, untried and not known scarce there.
+        """A PORT that sells `material`, untried; one known scarce there only when no other is left
+        and its recorded shelf is worth working.
 
         PORTS ONLY. A village is a real source — some materials are sold at both, some at
         only one — but reaching one is a barter on a different world-map tab, not a market
@@ -685,9 +730,12 @@ class MissionRunner:
         """
         try:
             from memory.barter_kb import load_recipe
-            from memory.market_kb import season_of
+            from memory.market_kb import season_of, shelf_of
             from memory.places import resolve_source_port
             recipe = load_recipe(self.good)
+            row = (getattr(self, "_last_materials", None) or {}).get(material) or {}
+            outstanding = int(row.get("want") or 0) - int(row.get("have") or 0)
+            scarce = []
             for inp in (getattr(recipe, "inputs", None) or []):
                 if str(inp.material).lower() != str(material).lower():
                     continue
@@ -704,7 +752,18 @@ class MissionRunner:
                     if season_of(port, material) == "low":
                         logger.info(f"[mission_runner] skipping {port} for {material} — "
                                     "recorded scarce there this season")
+                        scarce.append((shelf_of(port, material) or 0, port))
                         continue
+                    return port
+            # SCARCE BEATS NONE, by the market's own test: a shelf covering a seventh of the need
+            # is refreshed, not left. Live 2026-12-18 Kozhikode (205 a shelf) had filled the Tucano
+            # run; recorded scarce, it was skipped for Mura, which would have sailed with one round.
+            from brain.activities.market_buy import _WORTH_WORKING_FRACTION
+            if scarce:
+                shelf, port = max(scarce)
+                if outstanding > 0 and shelf * _WORTH_WORKING_FRACTION >= outstanding:
+                    logger.info(f"[mission_runner] no better source of {material} — {port} is "
+                                f"scarce, but holds {shelf} a shelf against {outstanding}")
                     return port
         except Exception as exc:              # noqa: BLE001 — no alternative is not a crash
             logger.debug(f"[mission_runner] could not look for another source: {exc}")
@@ -920,6 +979,16 @@ class MissionRunner:
             return False
 
         self._leg = leg
+        self._from = getattr(state, "port", None) or self._last_port
+        if self._needs_a_look(leg):
+            # WHERE THE LEG STARTS IS ON THE SCREEN (user, 2026-12-18): the port overworld
+            # names the port. Go and read it before measuring the leg, never guess.
+            self._look_first, self._steps = True, []
+            self._runner = _OneGoalLeg(ArriveAshore("finding out which port this leg starts "
+                                                    "from"), support=True)
+            logger.info(f"[mission_runner] {leg.id}: no port read here — looking at the "
+                        "overworld's port name before measuring the leg")
+            return True
         steps = self._runner_for(leg)
         self._steps = list(steps) if steps else []
         self._runner = self._steps.pop(0) if self._steps else None
@@ -989,6 +1058,109 @@ class MissionRunner:
 
     # ── a leg, as work orders ────────────────────────────────────────────────
 
+    _MEASURED = ("gather", "sail_to_village", "sail_to_sell")
+
+    def _needs_a_look(self, leg) -> bool:
+        return (self.supply_days is not None and self.days_fn is not None
+                and leg.kind in self._MEASURED and not self._from
+                and self._last_world != "village")
+
+    def _steps_after_the_look(self) -> None:
+        """The look is over: measure the leg from what it read, and start it."""
+        self._look_first = False
+        self._from = self._last_port
+        steps = list(self._runner_for(self._leg) or [])
+        self._runner = steps.pop(0) if steps else None
+        self._steps = steps
+        if self._runner is None:
+            self.status = FAILED
+            self.reason = f"no work order for a {self._leg.kind!r} leg ({self._leg.id})"
+
+    def _note_where(self, state) -> None:
+        """The last place the fleet was READ to be. A leg starts in a market or on the map as
+        often as on the overworld, and neither names the port."""
+        port, where = getattr(state, "port", None), getattr(state, "state", None)
+        if port:
+            self._last_port, self._last_world = port, "port"
+        elif where == "village" or (where == "sea" and self._last_world != "village"):
+            # Put to sea from a village, the fleet is still in its waters until a port is read.
+            self._last_port, self._last_world = None, where
+
+    def _start_of_leg(self) -> Optional[tuple]:
+        """Where the leg starts: the port it was read at, or the village it was read at.
+
+        NEVER THE VILLAGE BY DEFAULT (2026-12-18). With no port read where the leg began, this
+        used to answer the village — so the leg FROM Hangzhou TO Qashqai measured 0 days and
+        sailed straight, 14 days on 13 of supply, and the leg from Las Palmas measured from the
+        Gulf and was wrongly routed. Unknown is None, and the caller says so."""
+        from brain.sea_distance import village_position
+        if self._from:
+            return self.coords.get(self._from)
+        if self._last_world == "village":
+            return village_position(self.village)
+        return None
+
+    def _too_far(self, destination: str) -> bool:
+        """Beyond the supplies by the chart (an upper bound), so sailed by a route."""
+        if self.supply_days is None or self.days_fn is None:
+            return False
+        from brain.sea_distance import village_position
+        start = self._start_of_leg()
+        there = self.coords.get(destination) or village_position(destination)
+        if start is None or there is None:
+            logger.warning(f"[mission_runner] cannot measure the way to {destination}: no "
+                           "port or village read where this leg starts — sailing straight")
+            return False
+        days = self.days_fn(start, there)
+        return days is not None and days > self.supply_days
+
+    def _no_way_back(self, village: str) -> bool:
+        """Should the fleet supply at the village's nearest port first? A village has no harbour
+        (user, 2026-12-18): the leg there and the leg from there to its nearest port are sailed on
+        what was loaded at the last port. Yes when the two together are beyond the supplies, and
+        yes when that port is on the way anyway."""
+        if self.supply_days is None or self.days_fn is None:
+            return False
+        from brain.sea_distance import village_position
+        start, at = self._start_of_leg(), village_position(village)
+        port = self._port_by(village)
+        if start is None or at is None or port is None or port == self._from:
+            return False
+        there, back = self.days_fn(start, at), self.days_fn(at, self.coords[port])
+        to_port = self.days_fn(start, self.coords[port])
+        if there is None or back is None:
+            return False
+        if there + back > self.supply_days:
+            logger.info(f"[mission_runner] {village} is {there:.1f} days out and {back:.1f} more "
+                        f"to {port}, beyond {self.supply_days:g} days of supply — supplying at "
+                        f"{port} first")
+            return True
+        # ON THE WAY, IT COSTS NOTHING (user, 2026-12-18): Portobelo to Tucano is 9.8 days, and by
+        # Cayenne 5.6 + 4.2. The fleet then enters the village's waters on full supply.
+        if to_port is not None and to_port + back <= there + max(_ON_THE_WAY, 0.15 * there):
+            logger.info(f"[mission_runner] {port} is on the way to {village} — supplying there")
+            return True
+        return False
+
+    def _voyage_to(self, port: str):
+        if self._too_far(port):
+            logger.info(f"[mission_runner] {port} is beyond {self.supply_days:g} days of supply "
+                        "— sailing a route")
+            return _RouteStep(port, self.supply_days)
+        return _VoyageStep(port)
+
+    def _port_by(self, village: str) -> Optional[str]:
+        """The port nearest the village by sea."""
+        from brain.sea_distance import sailing_days, village_position
+        at = village_position(village)
+        if at is None:
+            return None
+        near = sorted(self.coords, key=lambda p: (self.coords[p][0] - at[0]) ** 2
+                      + (self.coords[p][1] - at[1]) ** 2)[:8]
+        by_sea = [(sailing_days(at, self.coords[p]), p) for p in near]
+        by_sea = [(d, p) for d, p in by_sea if d is not None]
+        return min(by_sea)[1] if by_sea else (near[0] if near else None)
+
     def _runner_for(self, leg):
         """The steps this leg is made of, or None if nothing here knows the kind.
 
@@ -1011,19 +1183,34 @@ class MissionRunner:
             # A misread port sent the fleet to Tripoli first, and when it reached Barcelona —
             # a known Iron source, with Iron on the shelf — it bought only the Matchlock Gun
             # it had been assigned and left the Iron behind.
-            return [_VoyageStep(p["port"]),
+            return [self._voyage_to(p["port"]),
                     _OneGoalLeg(Hold(orders=self._everything_still_wanted()))]
         if leg.kind == "sail_to_village":
-            return [_VoyageStep(p["village"], kind="village",
-                                min_supply_days=self.min_supply_days),
-                    _OneGoalLeg(Barter(good=self.good, village=p["village"]))]
+            to_village = _VoyageStep(p["village"], kind="village",
+                                     min_supply_days=self.min_supply_days)
+            if self._too_far(p["village"]):
+                # A route ends at a port, so the long way goes to the village's own port and
+                # the last hop is sailed straight.
+                to_village = [_RouteStep(self._port_by(p["village"]), self.supply_days),
+                              to_village]
+            elif self._no_way_back(p["village"]):
+                to_village = [_VoyageStep(self._port_by(p["village"])), to_village]
+            else:
+                to_village = [to_village]
+            return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"]))]
         if leg.kind == "barter":
             return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "sail_to_sell":
-            return [_VoyageStep(p["sell_port"]),
+            if self._too_far(p["sell_port"]) and not self._from:
+                # From the village: a route is planned from a port, and the village has no
+                # harbour to supply at, so its own port comes first.
+                return [_VoyageStep(self._port_by(self.village)),
+                        _RouteStep(p["sell_port"], self.supply_days),
+                        _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
+            return [self._voyage_to(p["sell_port"]),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "sell":
             return [_OneGoalLeg(SellHold(exclude=tuple(self.keep)))]

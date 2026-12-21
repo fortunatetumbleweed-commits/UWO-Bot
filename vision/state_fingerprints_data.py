@@ -515,6 +515,14 @@ register_fingerprint(Fingerprint(
             labels=frozenset({"world map"}),
             min_matches=1,
         ),
+        # ...but the title can be parsed as "World" and "Map", two labels (live 2026-12-18, over
+        # cloud). The map's own button is never at sea.
+        LabelSetSignal(
+            name="not_world_map_my_location",
+            region=BOTTOM_LEFT_UTIL,
+            labels=frozenset({"my location"}),
+            min_matches=1,
+        ),
     ),
     min_positive_to_match=1,
 ))

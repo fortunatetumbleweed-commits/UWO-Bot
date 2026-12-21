@@ -26,6 +26,7 @@ from loguru import logger
 from brain import owned_state
 from brain.dispatcher import (ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED,
                               WORKING)
+from brain.market_ledger import remember_the_hold
 
 
 # ── The goals ────────────────────────────────────────────────────────────────
@@ -90,6 +91,16 @@ class SellHold:
 # Never sold to make room: the fleet does not sail without them. Same pair the barter
 # protect list uses (`actions.sell_goods.barter_materials_exclude`).
 _SUPPLIES = ["Water", "Food"]
+
+# WHAT THE MARKET NEEDS WHEN THE SELL TAB WILL NOT OPEN, said to whoever is asked for help
+# (user, 2026-12-18). Live at Las Palmas the stuck consult was told only the goal and "the Sell
+# tab would not open", judged the tab unneeded for buying Sugar, and answered tap Sugar, then
+# Home, then leave it alone. The tab is the one place the cargo is listed.
+_NEEDS_THE_HOLD = ("to see what is already in the cargo before buying, so it buys only what is "
+                   "still short. The cargo is listed only on the market's Sell tab: the next step "
+                   "is to tap 'Sell' in the left menu. Opening that tab sells nothing.")
+_NEEDS_TO_SELL = ("the market's Sell tab, where goods are sold: the next step is to tap 'Sell' "
+                  "in the left menu. Opening that tab sells nothing.")
 
 
 class MarketActivity:
@@ -327,7 +338,8 @@ class MarketActivity:
             if not ensure_sell_tab(self._capture_fn(), self._tap_fn()):
                 logger.warning("[market] the Sell tab did not open — reporting rather than "
                                "claiming a switch that did not happen")
-                return ActivityResult(UNRECOGNISED, self._observed(port),
+                return ActivityResult(UNRECOGNISED, {**self._observed(port),
+                                                     "needs": _NEEDS_TO_SELL},
                                       detail="the Sell tab would not open")
             self._state.did("switched to the sell tab")
             return ActivityResult(WORKING, {**self._observed(port),
@@ -351,7 +363,8 @@ class MarketActivity:
             if not ensure_sell_tab(self._capture_fn(), self._tap_fn()):
                 logger.info("[market] the hold is unread and the Sell tab did not open — "
                             "handing back rather than buying against a count we do not have")
-                return ActivityResult(UNRECOGNISED, self._observed(port),
+                return ActivityResult(UNRECOGNISED, {**self._observed(port),
+                                                     "needs": _NEEDS_THE_HOLD},
                                       detail="the Sell tab would not open")
             self._state.did("went to read the hold")
             return ActivityResult(WORKING, {**self._observed(port),
@@ -379,6 +392,12 @@ class MarketActivity:
             if owned:
                 led.seed(owned)
                 logger.info(f"[market] the hold already carries {owned}")
+                # STAMPED FOR THE NEXT PLAN (2026-12-18). Only `_read_owned_via_sell` remembered
+                # the hold, and this activity never calls it: a run restarted at Cape Town found
+                # nothing remembered and planned the whole trip again, Copper Plate and all. One
+                # page is a floor, never too much — a plan from it buys more, not less.
+                from memory.observed_facts import remember
+                remember("hold", owned)
         except Exception as exc:              # noqa: BLE001 — a poorer seed, not a failure
             logger.debug(f"[market] could not read the hold here: {exc}")
         return led
@@ -432,6 +451,8 @@ class MarketActivity:
             for key in ("season", "good", "cargo_full"):
                 if out.get(key) is not None:
                     observed[key] = out[key]
+            remember_the_hold({good: held.get("have")
+                               for good, held in (observed.get("materials") or {}).items()})
             return ActivityResult(FINISHED, observed, detail=f"{what} at {port}")
         return ActivityResult(WORKING, {**self._observed(port), "did": did},
                               detail=f"{what} at {port}")
@@ -439,6 +460,10 @@ class MarketActivity:
     def _observed(self, port: str) -> dict:
         """What every result carries: what this visit has done, in the task's vocabulary."""
         out = {"sold": list(self._state.sold), "port": port}
+        # What is put in the basket is how far a sale has got: one tile a step, and `sold` waits for
+        # the result card, so three goods staged one after another read as one step three times.
+        if self._state.sold_pending:
+            out["staged"] = list(self._state.sold_pending)
         # WHAT WE JUST DID, in the activity's own words. `did` below is the OUTCOME verb
         # ("refreshed"); this is the ACTION ("tapped the restock"), which is what tells a
         # reader why the dialog now on screen is there. See `Dispatcher._publish_goal`.
@@ -472,7 +497,8 @@ class MarketActivity:
         if not ensure_sell_tab(self._capture_fn(), self._tap_fn()):
             logger.warning("[market] the Sell tab did not open — reporting rather than "
                            "claiming a switch that did not happen (see `_on_sell_page`)")
-            return ActivityResult(UNRECOGNISED, self._observed(port),
+            return ActivityResult(UNRECOGNISED, {**self._observed(port),
+                                                 "needs": _NEEDS_TO_SELL},
                                   detail="the Sell tab would not open")
         self._state.did("opened the sell tab")
         return ActivityResult(WORKING, {"port": port, "did": "opened the sell tab"},
@@ -536,7 +562,9 @@ class MarketActivity:
             return ActivityResult(UNRECOGNISED, {"port": port},
                                   detail="our dialog, with no positive button")
         self._state.did("answered a dialog")
-        return ActivityResult(WORKING, {"port": port, "did": "answered a dialog"},
+        # WITH HOW FAR THE WORK HAS GOT: three shelves bought were three identical steps without it,
+        # and the stuck check asked Claude about a purchase that was going well (2026-12-18).
+        return ActivityResult(WORKING, {**self._observed(port), "did": "answered a dialog"},
                               detail=f"sell at {port}")
 
     def _on_restock_prompt(self, goal: Any, port: str) -> ActivityResult:
@@ -867,6 +895,7 @@ class MarketActivity:
                 logger.warning(f"[market] trim skipped at {port}: {skip}")
             trimmed = dict(self._state.trim_staged)
             logger.info(f"[market] trimmed at {port}: {trimmed or 'nothing'}")
+            remember_the_hold(out.get("owned") or {})
             return ActivityResult(FINISHED,
                                   {"trimmed": trimmed, "port": port,
                                    "owned": dict(out.get("owned") or {}),

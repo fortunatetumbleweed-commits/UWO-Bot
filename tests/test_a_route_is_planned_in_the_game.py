@@ -15,7 +15,7 @@ from brain import game_rules
 from brain import sea_distance as sd
 from brain.activities.route_planner import PlanRoute, RoutePlanning, step
 from brain.activities.world_map import ChooseDestination, PlanRoute as MapPlanRoute, WorldMapActivity
-from brain.dispatcher import BLOCKED, FINISHED, WORKING, ActivityResult
+from brain.dispatcher import BLOCKED, FINISHED, UNREAD, WORKING, ActivityResult
 from brain.route_stops import next_stops
 
 
@@ -127,6 +127,9 @@ class _Screen:
     def last_disc(self, frame, ignore=()):
         return self.stops[-1][1] if self.stops else None
 
+    def plate_of(self, name, frame, els):
+        return _named_one_level_in(name, frame, els)
+
     def leg_days(self, frame, at, ocr=None):
         return self.legs[self.stops[-1][0]][0]
 
@@ -134,12 +137,24 @@ class _Screen:
         return self.legs[self.stops[-1][0]][1]
 
 
-def _plan(screen, goal, steps=30, after_the_card=0):
+def _named_one_level_in(name, frame, els):
+    """Where the map one level in draws `name`'s number: 1/0.352 further out, and nearer its castle."""
+    px, py = _CHART[name]
+    return (1200 + (px - 1000) * _K / 0.352, 540 + ((py - 1000) * _K - 20) / 0.352)
+
+
+def _plan(screen, goal, steps=60, after_the_card=0, castle=0.3):
     planning, act = RoutePlanning(), _Map()
     frame = Image.new("RGB", (2400, 1080), (60, 80, 60))
     rp = "vision.region_detectors.route_planner"
+    rpa = "brain.activities.route_planner"
     with patch("actions.ui.tap_at", screen.tap_at), \
             patch("actions.ui.tap_element", screen.tap_element), \
+            patch("actions.ui.zoom_map_in", lambda **kw: screen.taps.append(("zoom", "in", kw.get("why")))), \
+            patch("actions.ui.zoom_map_out", lambda **kw: screen.taps.append(("zoom", "out", kw.get("why")))), \
+            patch(f"{rp}.plate_of", screen.plate_of), \
+            patch(f"{rp}.castle_under", lambda frame, at: castle), \
+            patch(f"{rpa}._ZOOM_SAFE", (0.13, 0.17, 0.78, 0.80)), \
             patch(f"{rp}.last_disc", screen.last_disc), \
             patch(f"{rp}.leg_days", screen.leg_days), \
             patch(f"{rp}.leg_is_sailable", screen.leg_is_sailable), \
@@ -195,6 +210,90 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertEqual(sum(t[:2] == ("press", "Undo") for t in screen.taps), 1)
         self.assertEqual(planning.stops, ["C", "D"])
 
+    def test_each_port_is_found_by_its_name_before_it_is_tapped(self):
+        """Live 2026-12-18 the chart put San Juan as near Santo Domingo, and the tap went between."""
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        with patch.object(RoutePlanning, "_predict",
+                          lambda self, name, frame: (1200 + (_CHART[name][0] - 1000) * _K + 35,
+                                                     540 + (_CHART[name][1] - 1000) * _K)):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        kinds = [t[:2] for t in screen.taps]
+        self.assertLess(kinds.index(("zoom", "in")), next(i for i, t in enumerate(screen.taps)
+                                                          if t[0] == "tap"))
+
+    def test_days_that_cannot_be_read_are_taken_from_the_chart_when_short(self):
+        """Live 2026-12-20: Ceylon's resupply cost lay over Kochi's chip, a day away; the unread
+        leg was taken for a long one and the route could not be planned."""
+        screen = _Screen({"B": (None, True), "D": (10, True)})
+        screen.offers = {"A": ["B"], "B": ["D"]}
+        with patch("brain.sea_distance.sailing_days", lambda a, b: 1.4):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops[:1], ["B"])
+        self.assertEqual(planning.days[:1], [1])
+
+    def test_days_that_cannot_be_read_on_a_long_leg_are_taken_back(self):
+        screen = _Screen({"B": (None, True), "C": (9, True), "D": (10, True)})
+        with patch("brain.sea_distance.sailing_days", lambda a, b: 20.0):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertNotIn("B", planning.stops)
+
+    def test_a_5_read_as_an_s_is_a_5(self):
+        frame = Image.new("RGB", (2400, 1080), (30, 30, 30))
+        from vision.region_detectors import route_planner as rp
+        self.assertEqual(rp.leg_days(frame, (1170, 501), ocr=lambda img, min_conf=0.3: [("Sd",)]), 5)
+        self.assertEqual(rp.leg_days(frame, (1192, 499), ocr=lambda img, min_conf=0.3: [("8c",)]), 8)
+
+    def test_a_chip_covered_past_its_flag_still_marks_the_stop(self):
+        """The resupply tag of the stop before lies over the new chip from the flag on."""
+        import numpy as np
+        from vision.region_detectors import route_planner as rp
+        rgb = np.full((1080, 2400, 3), 150, dtype=np.int16)
+        rgb[495:507, 1190:1214] = 20                 # the flag's dark chip, beside the disc
+        self.assertFalse(rp._chip_is_dark(rgb, 1170, 501), "dark with no flag is an icon's rim")
+        rgb[497:505, 1200:1210] = 255                # the white flag on it
+        self.assertTrue(rp._chip_is_dark(rgb, 1170, 501))
+        rgb[495:507, 1190:1220] = 150
+        self.assertFalse(rp._chip_is_dark(rgb, 1170, 501))
+
+    def test_a_crowded_port_is_tapped_by_its_name_one_level_in(self):
+        """User, 2026-12-20: where ports crowd, zoom in and tap the name. Then out again, and the
+        stop is judged against where its castle stands from where the route is planned."""
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        real = screen.tap_at
+
+        def tap_at(x, y, **kw):
+            if "by its name" in kw.get("why", ""):
+                screen.taps.append(("tap", (x, y), kw.get("why")))
+                name = "C" if (x, y) == (777, 333) else "D"
+                px, py = _named_one_level_in(name, None, None)
+                out = (1200 + (px - 1200) * 0.352, 540 + (py - 540) * 0.352)
+                screen.stops.append((name, (round(out[0]), round(out[1]) - 12)))
+                return
+            real(x, y, **kw)
+
+        screen.tap_at = tap_at
+        rp = "vision.region_detectors.route_planner"
+        with patch(f"{rp}.crowded", lambda at, els: True), \
+                patch(f"{rp}.name_label", lambda name, frame, els:
+                      types.SimpleNamespace(cx=777 if name == "C" else 888, cy=333)):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        kinds = [(t[0], t[1]) if t[0] == "zoom" else t[0] for t in screen.taps]
+        first = kinds.index("tap")
+        self.assertEqual(kinds[first - 1], ("zoom", "in"))
+        self.assertEqual(kinds[first + 1], ("zoom", "out"))
+        self.assertTrue(all("by its name" in t[2] for t in screen.taps if t[0] == "tap"))
+
+    def test_a_stop_on_the_sea_is_taken_back(self):
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        planning, result, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12), castle=0.0)
+        self.assertEqual(planning.stops, [])
+        self.assertIn(("press", "Undo"), [t[:2] for t in screen.taps])
+
     def test_a_map_that_did_not_move_is_believed(self):
         """Live 2026-12-17 the map stopped at the edge of the world short of Valparaíso; taking the
         asked move over the read (0, 0) put the reckoning 430 px out and the taps hit land."""
@@ -235,6 +334,43 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertEqual(result.status, BLOCKED)
 
 
+class AKnownRouteIsPlannedFromItsStops(unittest.TestCase):
+    """User, 2026-12-19: save the stops, so a route that was deleted is rebuilt faster."""
+
+    def _with_known(self, stops, screen):
+        with patch("brain.activities.route_planner._bot_routes_file",
+                   lambda: {"stops": {"A -> D": stops}}):
+            return _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))[0]
+
+    def test_its_stops_are_placed_without_trying_another_port(self):
+        screen = _Screen({"B": (14, True), "C": (9, True), "D": (10, True)})
+        planning = self._with_known(["C", "D"], screen)
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertNotIn("add B", " ".join(str(t[2]) for t in screen.taps if len(t) > 2))
+
+    def test_a_stop_that_no_longer_does_falls_back_to_the_search(self):
+        screen = _Screen({"B": (14, True), "C": (9, True), "D": (10, True)})
+        planning = self._with_known(["B", "D"], screen)
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertEqual(planning.refused["A"], ["B"])
+
+    def test_the_stops_are_saved_by_leg_and_outlive_the_route(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from brain.activities import route_planner as rpl
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(rpl, "_BOT_ROUTES", Path(d) / "routes.json"):
+            planning = RoutePlanning()
+            planning.name, planning.stops, planning.days = "Sailing Route 1", ["C", "D"], [9, 10]
+            row = [_el("Sailing Route 1", 410, 140, w=526)]
+            self.assertEqual(planning.on_list(PlanRoute(to="D", origin="A"), row).status, FINISHED)
+            rpl._write_bot_routes([], {})                       # the route is deleted
+            self.assertEqual(json.loads(rpl._BOT_ROUTES.read_text())["routes"], [])
+            self.assertEqual(rpl.known_stops("A", "D"), ["C", "D"])
+            self.assertEqual(rpl.known_stops("B", "D"), [], "a route is planned from its port")
+
+
 class TheSlot(unittest.TestCase):
     def _list(self, names):
         return [_el(n, 410, 140 + 62 * i, w=526) for i, n in enumerate(names)]
@@ -262,6 +398,66 @@ class TheSlot(unittest.TestCase):
         self.assertEqual(result.observed["route"], "Sailing Route 1")
         self.assertIn("Sailing Route 1", wrote.call_args[0][0])
 
+    def test_the_new_row_outranks_a_card_misread_as_another_route(self):
+        """Live 2026-12-19: "Sailing Route 2" and its typing cursor read as 4, a route already kept."""
+        planning = RoutePlanning()
+        planning.saved, planning.name = True, "Sailing Route 4"
+        planning.before = ["Empty Slot", "Sailing Route 1", "Sailing Route 3", "Sailing Route 4"]
+        with patch("brain.activities.route_planner._write_bot_routes"):
+            result = planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Sailing Route 2", "Sailing Route 1", "Sailing Route 3", "Sailing Route 4"]))
+        self.assertEqual(result.observed["route"], "Sailing Route 2")
+
+    def test_a_piece_of_a_known_name_is_not_the_new_row(self):
+        """Live 2026-12-19, over the Persian Gulf: "Sailing Route 1" read "Route", 4 not at all."""
+        planning = RoutePlanning()
+        planning.saved, planning.name = True, "Sailing Route 4"
+        planning.before = ["Empty Slot", "Sailing Route 1", "Sailing Route 3", "Sailing Route 4"]
+        with patch("brain.activities.route_planner._write_bot_routes"):
+            result = planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Sailing Route 2", "Route", "Sailing Route 3"]))
+        self.assertEqual(result.observed["route"], "Sailing Route 2")
+
+    def test_nothing_is_deleted_once_save_was_pressed(self):
+        planning = RoutePlanning()
+        planning.saves, planning.name = 1, None
+        planning.before = ["Empty Slot", "Sailing Route 1", "Sailing Route 3"]
+        taps = []
+        with patch("brain.activities.route_planner.bot_routes",
+                   lambda: ["Sailing Route 1", "Sailing Route 3"]), \
+                patch("actions.ui.tap_at", lambda x, y, **kw: taps.append(kw["why"])):
+            result = planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Sailing Route 1", "Sailing Route 3"]))
+        self.assertEqual(taps, [])
+        self.assertEqual(result.status, UNREAD)
+
+    def test_a_card_answered_by_someone_else_still_saves(self):
+        """Live 2026-12-18: the save card came up over a screen read as unknown and the dispatcher
+        answered it. Save had been pressed; the new row is the route, and it is not deleted."""
+        planning = RoutePlanning()
+        planning.saves, planning.name = 1, None
+        planning.before = ["Empty Slot", "san to london", "ea suetz", "jakatalondon"]
+        taps = []
+        with patch("brain.activities.route_planner._write_bot_routes"), \
+                patch("brain.activities.route_planner.bot_routes", lambda: ["Sailing Route 1"]), \
+                patch("actions.ui.tap_at", lambda x, y, **kw: taps.append(kw["why"])):
+            result = planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Sailing Route 1", "san to london", "ea suetz", "jakatalondon"]))
+        self.assertEqual(result.status, FINISHED)
+        self.assertEqual(result.observed["route"], "Sailing Route 1")
+        self.assertEqual(taps, [])
+
+    def test_a_route_that_appeared_since_the_planner_opened_is_never_deleted(self):
+        planning = RoutePlanning()
+        planning.before = ["Empty Slot", "san to london"]
+        taps = []
+        with patch("brain.activities.route_planner.bot_routes",
+                   lambda: ["Sailing Route 1", "san to london"]), \
+                patch("actions.ui.tap_at", lambda x, y, **kw: taps.append(kw["why"])):
+            planning.on_list(PlanRoute(to="D"), self._list(["Sailing Route 1", "san to london"]))
+        self.assertEqual(len(taps), 1)
+        self.assertIn("san to london", taps[0])
+
     def test_only_a_route_this_bot_saved_is_deleted(self):
         taps = []
         with patch("brain.activities.route_planner.bot_routes", lambda: ["Sailing Route 1"]), \
@@ -280,6 +476,111 @@ class TheMapServesIt(unittest.TestCase):
     def test_the_goal_is_the_map_activitys(self):
         self.assertIs(PlanRoute, MapPlanRoute)
         self.assertIn(PlanRoute, WorldMapActivity.GOALS)
+
+
+class ADetourDoesNotStartThePlanningOver(unittest.TestCase):
+    """Live 2026-12-18: the route was saved, a consult sent the map another goal, and on the
+    way back a fresh planner saw the next Empty Slot and planned the leg again."""
+
+    def test_the_planning_for_a_leg_outlives_another_goal(self):
+        act, seen = WorldMapActivity(), []
+        goal = PlanRoute(to="Edinburgh", origin="Doha")
+        with patch("brain.activities.world_map.plan_route_step",
+                   lambda planning, *a: seen.append(planning) or
+                   ActivityResult(WORKING, {}, detail="")), \
+                patch.object(act, "_frame", lambda state: None), \
+                patch("vision.omniparser.parse_fast_cached", lambda f: []):
+            act.work(goal, types.SimpleNamespace(state="world_map"))
+            act._goal_key = ("ChooseDestination", "Edinburgh", "port", None, None, None)
+            act.work(goal, types.SimpleNamespace(state="world_map"))
+            act.work(PlanRoute(to="Hangzhou", origin="Cape Town"),
+                     types.SimpleNamespace(state="world_map"))
+        self.assertIs(seen[0], seen[1], "the same leg keeps its planning")
+        self.assertIsNot(seen[1], seen[2], "another leg starts its own")
+
+
+class AFleetStoppedOnARouteMakesForThePort(unittest.TestCase):
+    def test_the_course_is_set_for_the_port_not_the_route(self):
+        """Live 2026-12-18 the route to San Juan ran out on the sea just short of it."""
+        from brain.activities.world_map import ChooseDestination
+        from brain.dispatcher import BLOCKED
+        from brain.route_runner import RouteRunner
+        from brain.sail_runner import SailRunner
+        runner = RouteRunner(to="San Juan", route="Sailing Route 3")
+        runner._voyage = SailRunner("Sailing Route 3", kind="route")
+        runner._voyage._course_set = True
+        sea = types.SimpleNamespace(state="sea", port=None)
+        runner.next_goal(None, sea)
+        goal = runner.next_goal(ActivityResult(BLOCKED, {"moving": False}), sea)
+        self.assertEqual(goal, ChooseDestination(where="San Juan", kind="port"))
+
+
+class AnArrivalWithNoNameReadIsLookedAt(unittest.TestCase):
+    """Live 2026-12-18: in at Kochi on the arrival card, no name read, and the mission ended
+    with "ashore at None, not Kochi"."""
+
+    def _arrived(self, port):
+        from brain.route_runner import RouteRunner
+        from brain.sail_runner import ARRIVED
+        runner = RouteRunner(to="Kochi")
+        runner._voyage = types.SimpleNamespace(status=ARRIVED, port=port, reason="",
+                                               next_goal=lambda r, s: None)
+        return runner
+
+    def test_it_reads_the_name_then_judges(self):
+        from brain.activities.sea import ArriveAshore
+        from brain.route_runner import DONE
+        runner = self._arrived(None)
+        goal = runner.next_goal(None, types.SimpleNamespace(state="transient", port=None))
+        self.assertIsInstance(goal, ArriveAshore)
+        self.assertIsNone(runner.next_goal(ActivityResult(FINISHED, {}),
+                                           types.SimpleNamespace(state="port_overworld",
+                                                                 port="Kochi")))
+        self.assertEqual(runner.status, DONE)
+
+    def test_a_card_and_a_level_up_notice_are_looked_past(self):
+        """Live 2026-12-20, Hangzhou: the arrival card twice, then "Adventure LV Increase"."""
+        from brain.activities.sea import ArriveAshore
+        from brain.dispatcher import UNRECOGNISED
+        from brain.route_runner import DONE
+        runner = self._arrived(None)
+        card = types.SimpleNamespace(state="port_overworld", port=None)
+        notice = types.SimpleNamespace(state="transient", port=None)
+        runner.next_goal(None, card)
+        self.assertIsInstance(runner.next_goal(ActivityResult(FINISHED, {}), notice), ArriveAshore)
+        runner.next_goal(ActivityResult(UNRECOGNISED, {}),
+                         types.SimpleNamespace(state="port_overworld", port="Kochi"))
+        self.assertEqual(runner.status, DONE)
+
+    def test_a_name_that_never_shows_ends_it(self):
+        from brain.route_runner import FAILED
+        runner = self._arrived(None)
+        card = types.SimpleNamespace(state="port_overworld", port=None)
+        goals = [runner.next_goal(None, card)]
+        while goals[-1] is not None and len(goals) < 20:
+            goals.append(runner.next_goal(ActivityResult(FINISHED, {}), card))
+        self.assertEqual(runner.status, FAILED)
+        self.assertEqual(len(goals) - 1, 3)
+
+    def test_another_screen_starts_the_count_again(self):
+        """User, 2026-12-20: the looks are at the SAME screen, and a notice is another one."""
+        from brain.route_runner import FAILED, UNDER_WAY
+        runner = self._arrived(None)
+        card = types.SimpleNamespace(state="port_overworld", port=None)
+        notice = types.SimpleNamespace(state="transient", port=None)
+        for screen in (card, card, notice, card, card):      # two looks, a notice, two more
+            self.assertIsNotNone(runner.next_goal(ActivityResult(FINISHED, {}), screen))
+        self.assertEqual(runner.status, UNDER_WAY)
+        self.assertIsNone(runner.next_goal(ActivityResult(FINISHED, {}), card))
+        self.assertEqual(runner.status, FAILED)
+
+    def test_a_name_read_that_is_another_port_still_fails(self):
+        from brain.route_runner import FAILED
+        runner = self._arrived(None)
+        runner.next_goal(None, types.SimpleNamespace(state="transient", port=None))
+        runner.next_goal(ActivityResult(FINISHED, {}),
+                         types.SimpleNamespace(state="port_overworld", port="Ceylon"))
+        self.assertEqual(runner.status, FAILED)
 
 
 class TheRunnerPlansThenSails(unittest.TestCase):

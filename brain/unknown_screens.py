@@ -50,7 +50,10 @@ TAP, TAP_OUTSIDE, WAIT, LEAVE_ALONE = "tap_control", "tap_outside", "wait", "lea
 # What a control may never say if it is to be tapped from here, and the few words a gold button
 # may carry. Gold is this game's colour for "commit".
 _NEVER = re.compile(r"\b(purchase|buy|sell|pay|spend|recharge|invest|confirm|yes|receive|claim|"
-                    r"use|discard|depart|sail|recruit|hire|exit game|quit|delete|gems?)\b")
+                    r"use|discard|depart|sail|recruit|hire|exit game|quit|delete|gems?|"
+                    # Puts the whole hold up for sale, the goods the plan keeps with it. Answered
+                    # live 2026-12-18 to a sale that was going well, and kept as a lesson.
+                    r"load all)\b")
 _HARMLESS = ("ok", "okay", "close", "cancel", "no", "skip", "later", "next", "continue", "x", "×")
 
 _PROMPT = """\

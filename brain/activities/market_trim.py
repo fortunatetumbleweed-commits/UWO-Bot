@@ -251,5 +251,6 @@ def on_keypad(state, goal, *, frame, capture_fn, tap_fn, omni_fn, type_qty_fn=No
     # level and comes round again. The count below is for the report, not for that decision.
     state.trim_staged[state.trim_good] = state.trim_excess
     state.did("tapped Load", (state.trim_good, state.trim_excess))
+    loaded = f"loaded {state.trim_excess} {state.trim_good} into the basket"
     state.trim_good = state.trim_owned = state.trim_excess = None
-    return {"do": "staged", "why": "loaded into the basket"}
+    return {"do": "staged", "why": loaded}

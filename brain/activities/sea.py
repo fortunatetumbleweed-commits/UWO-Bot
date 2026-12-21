@@ -226,7 +226,7 @@ class SeaActivity:
             self._supplies.append(float(days))
 
         speed = self._read_speed(state)
-        moving = self._is_moving(speed)
+        moving = self._is_moving(speed, read_eta=eta is not None)
         self._moving = moving
         observed = {"supply_days": days, "eta_days": eta, "destination": dest,
                     "latlon": self._read_latlon(state),
@@ -247,7 +247,7 @@ class SeaActivity:
         return ActivityResult(WORKING, observed, detail="at sea")
 
     # ── helpers ─────────────────────────────────────────────────────────────
-    def _is_moving(self, speed):
+    def _is_moving(self, speed, read_eta: bool = True):
         """True / False / None — None while there is not enough to say.
 
         Speed first, because it answers immediately. The ETA is the fallback for a HUD whose
@@ -264,6 +264,11 @@ class SeaActivity:
                 return False
             return None                      # one zero is a ship still gathering way
 
+        if not read_eta:
+            # THIS LOOK SAW NOTHING, so it says nothing. Live 2026-12-20 the fleet was entering
+            # Kochi, speed 0.0 on a gauge the reader could not find, no ETA: the three ETAs from
+            # 22 minutes before still said "moving", and the next look was put off 20 minutes.
+            return None
         if len(self._etas) < self._READINGS_BEFORE_JUDGING:
             return None                      # not enough evidence yet — keep sailing
         if self._etas[-1] > self._etas[0]:

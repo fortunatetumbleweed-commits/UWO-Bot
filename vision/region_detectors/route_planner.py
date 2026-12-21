@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
@@ -80,9 +81,25 @@ def _gold(rgb) -> np.ndarray:
 
 
 def _chip_is_dark(rgb, cx, cy) -> bool:
-    """Is the leg's chip beside it? Mostly dark, round the white of its text and the green ship."""
+    """Is the leg's chip beside it? Mostly dark, round the white of its text and the green ship.
+
+    THE CHIP IS SEE-THROUGH. Live 2026-12-18 at Kochi it lay over two light investment plates and
+    read 37% dark against a bar of 40%, so the stop the tap had added was judged missing, twice,
+    until the route could not be planned. Open sea is about 77 bright and never counts, so 30%
+    still asks for the chip and not for the water."""
     row = rgb[max(0, cy - 4):cy + 5, cx + 20:cx + 110]
-    return row.size > 0 and float((row.mean(axis=2) < 60).mean()) > 0.4
+    if row.size == 0:
+        return False
+    dark = row.mean(axis=2) < 60
+    # THE STOP BEFORE CAN COVER IT. Its resupply cost, a light tag, is drawn just above it, and
+    # when the new stop is a day away the tag lies over the new chip from the flag on (Ceylon to
+    # Kochi, live 2026-12-20: 0.14 dark overall, the flag's own 30 px 0.43). So the flag, right
+    # beside the disc, answers for the chip: dark round a WHITE flag. Dark alone is not enough,
+    # one level in the gold scales of a market have a dark-rimmed icon beside them (0.31-0.37
+    # dark, 0.00 white; a chip's flag is 0.26-0.30 white).
+    flag = row[:, :30]
+    return float(dark.mean()) > 0.3 or (float(dark[:, :30].mean()) > 0.3
+                                       and float((flag.min(axis=2) > 200).mean()) > 0.1)
 
 
 def last_disc(frame, ignore: Sequence[Tuple[int, int, int, int]] = ()) -> Optional[Tuple[int, int]]:
@@ -109,6 +126,75 @@ def last_disc(frame, ignore: Sequence[Tuple[int, int, int, int]] = ()) -> Option
     return max(found)[1] if found else None
 
 
+def castle_under(frame, at: Tuple[int, int]) -> float:
+    """How much of the spot a stop's badge covers was castle-white, in the map BEFORE the tap.
+
+    A port's badge is drawn over its castle; a waypoint on the sea covers only water (user,
+    2026-12-18). Measured on 13 port stops, 0.17-0.36; the sea point between Santo Domingo and San
+    Juan, 0.00."""
+    rgb = np.asarray(frame.convert("RGB")).astype(np.int16)
+    x, y = int(at[0]), int(at[1])
+    spot = rgb[max(0, y - 15):y + 16, max(0, x - 15):x + 16]
+    return float((spot.min(axis=2) > 200).mean()) if spot.size else 0.0
+
+
+# One level in, a port's number stands under its name, a flag's width to the left of the name's
+# middle (San Juan, 2026-12-18: name at (1230, 492), number at (1200, 543)).
+_PLATE_UNDER_NAME = (-30, 51)
+
+
+def name_label(name: str, frame, els):
+    """One level in, the element that is `name`'s name, nearest the middle; None when not in view."""
+    from difflib import SequenceMatcher
+    want = name.lower().strip()
+
+    def names_it(e) -> bool:
+        label = (getattr(e, "label", "") or "").lower().strip()
+        if len(label) < 3:
+            return False
+        if label == want or SequenceMatcher(None, label, want).ratio() >= 0.85:
+            return True
+        # The parse can cut a long name short ('Santo' for Santo Domingo, 2026-12-18).
+        return len(label) >= 5 and len(label) >= 0.35 * len(want) and want.startswith(label)
+
+    found = [e for e in els if names_it(e)]
+    if not found:
+        return None
+    return min(found, key=lambda e: abs(e.cx - frame.width / 2) + abs(e.cy - frame.height / 2))
+
+
+def _is_number(e) -> bool:
+    return bool(re.fullmatch(r"[\d,.]{3,}", (getattr(e, "label", "") or "").strip()))
+
+
+def plate_of(name: str, frame, els) -> Optional[Tuple[float, float]]:
+    """One level in from where routes are planned, where is `name`'s number? Found by the NAME the
+    map draws over it, which the level the route is planned at leaves out. None when the name is
+    not in view."""
+    label = name_label(name, frame, els)
+    if label is None:
+        return None
+    guess = (label.cx + _PLATE_UNDER_NAME[0], label.cy + _PLATE_UNDER_NAME[1])
+    numbers = [e for e in els
+               if _is_number(e) and abs(e.cx - guess[0]) < 60 and abs(e.cy - guess[1]) < 25]
+    if numbers:
+        best = min(numbers, key=lambda e: abs(e.cx - guess[0]) + abs(e.cy - guess[1]))
+        return float(best.cx), float(best.cy)
+    return float(guess[0]), float(guess[1])
+
+
+# One level in, another port's number this near the one wanted: from where routes are planned, a
+# third as far, the two castles are too close to tell apart by a tap (Kochi and Kozhikode, 120 px
+# apart one level in, 42 px from where the route is planned).
+_CROWDED = 180
+
+
+def crowded(at: Tuple[float, float], els) -> bool:
+    """One level in: does another port's number stand within `_CROWDED` of the one at `at`?"""
+    return any(_is_number(e) and 20 < ((e.cx - at[0]) ** 2 + (e.cy - at[1]) ** 2) ** 0.5 < _CROWDED
+               for e in els)
+
+
 def leg_days(frame, at: Tuple[int, int], ocr=None) -> Optional[int]:
     """The "Nd" on the chip beside the disc at `at`. Read at full size, with the flag cut off and
     the white text made black on white: the whole chip reads '9d' as 'hgd'."""
@@ -129,10 +215,12 @@ def leg_days(frame, at: Tuple[int, int], ocr=None) -> Optional[int]:
     if ocr is None:
         from actions.sail_actions import _ocr_frame as ocr
     for text, *_ in ocr(pad, min_conf=0.3):
-        # '11d' comes back 'lld' (live 2026-12-17): before the d, only digits are drawn.
-        m = re.match(r"\W*([0-9lIi|Oo]{1,2})\s*[dD]", str(text))
+        # '11d' comes back 'lld' (live 2026-12-17) and '5d' 'Sd' (live 2026-12-20, Kochi and
+        # Kozhikode both taken back as unread): before the d, only digits are drawn. The d itself
+        # can come back 'c' ('8c' at Natal, the same day).
+        m = re.match(r"\W*([0-9lIi|OoSs]{1,2})\s*[dDc]", str(text))
         if m:
-            return int(m.group(1).translate(str.maketrans("lIi|Oo", "111100")))
+            return int(m.group(1).translate(str.maketrans("lIi|OoSs", "11110055")))
     return None
 
 
@@ -189,15 +277,98 @@ def save_dialog(els, frame=None) -> Optional[Tuple[str, Optional[Tuple[int, int]
     if not any("can enter up to" in _label(e).lower() for e in els):
         return None
     hint = next(e for e in els if "can enter up to" in _label(e).lower())
-    name = next((e for e in els if hint.cy + 20 < e.cy < hint.cy + 140 and e.y2 - e.y1 < 90
-                 and abs(e.cx - hint.cx) < 300 and _label(e)
-                 and _label(e).lower() not in ("icon", "ok", "okay", "cancel")), None)
+    name = save_name_field(els)
     ok = next(((e.cx, e.cy) for e in els
                if _label(e).lower() in ("ok", "okay") and e.cy > hint.cy), None)
     if ok is None and frame is not None:
         ok = gold_button(frame, (hint.cx - 350, hint.cy + 120, hint.cx + 350,
                                  min(frame.height, hint.cy + 420)))
     return (_label(name) if name else "", ok)
+
+
+def route_rows_read_closely(frame, els) -> list:
+    """`route_rows`, with the rows the whole-frame parse lost read from a full-resolution crop of
+    each place a row can be: above the first, in a gap, below the last until one says nothing.
+
+    The list is see-through, so a label on the map behind is boxed together with a row or splits
+    it. Live 2026-12-18 an Empty Slot came back as "451", and at Cayenne three of four rows were
+    lost: the one seen was deleted, a kept route, with an unkept one standing above it."""
+    rows = route_rows(els)
+    if frame is None or not rows:
+        return rows
+    first = rows[0][1]
+    # The rows boxed with no name, the "+" ones among them, and the bins down the right edge, one a
+    # row, give the pitch where named rows do not.
+    marks = sorted([e.cy for e in els if 40 < e.y2 - e.y1 < 80 and 100 < e.cy < 900
+                    and (590 < e.x1 and e.x2 < 690 or e.x1 < 200 and 500 < e.x2 < 720)])
+    steps = sorted(b - a for a, b in zip(marks, marks[1:]) if 50 < b - a < 75)
+    pitch = steps[len(steps) // 2] if steps else (first.y2 - first.y1) + 4
+    known = [e.cy for _, e in rows]
+    places = [cy for k in range(1, 10) if (cy := known[0] - k * pitch) > 100]
+    for a, b in zip(known, known[1:]):
+        places += [a + k * pitch for k in range(1, round((b - a) / pitch))]
+    from actions.sail_actions import _ocr_frame
+    half = min(31, (first.y2 - first.y1) // 2)
+
+    def read(cy) -> str:
+        box = (first.x1, max(0, cy - half), first.x2, cy + half)
+        words = sorted(_ocr_frame(frame.crop(box), min_conf=0.3), key=lambda w: w[2])
+        level = [str(text).strip() for text, _, _, y in words if abs(y - half) < 12]
+        said = " ".join(level)
+        if "empty slot" in said.lower():
+            return "Empty Slot"
+        game_named = re.search(r"Sailing\b.*?\bRoute (\d+)", said)
+        if game_named:
+            return f"Sailing Route {game_named.group(1)}"
+        # The name is on the left, up to its count of stops; labels behind follow that.
+        end = next((i for i, w in enumerate(level) if w.isdigit()), None)
+        return " ".join(level[:end]).strip(" ().,'\"") if end else ""
+
+    # THE BIN SAYS WHICH ROWS ARE ROUTES: every saved one has it, an empty slot and a "+" never do.
+    # Live 2026-12-19 at Doha the Empty Slot was read as "70", a port's number behind it, so every
+    # slot looked taken and a kept route was deleted.
+    read_well = []
+    for name, e in rows:
+        if not re.fullmatch(r"Sailing Route \d+|Empty Slot", name):
+            close = read(e.cy)
+            if close == "Empty Slot" or re.fullmatch(r"Sailing Route \d+", close):
+                name = close
+            elif not _has_a_bin(frame, e):
+                continue
+        read_well.append((name, e))
+    below = known[-1] + pitch
+    while (name := read(below)) and below < 900:
+        places.append(below)
+        below += pitch
+    for cy in places:
+        name = read(cy)
+        if name:
+            read_well.append((name, SimpleNamespace(
+                label=name, x1=first.x1, y1=max(0, cy - half), x2=first.x2, y2=cy + half,
+                cx=(first.x1 + first.x2) // 2, cy=cy, element_type="text")))
+    return sorted(read_well, key=lambda r: r[1].cy)
+
+
+def _has_a_bin(frame, row) -> bool:
+    """Is the bin drawn at the row's right end? Measured: 31-37% of the spot is bright, else 0%."""
+    spot = np.asarray(frame.convert("L").crop((row.x2 - 56, row.cy - 20, row.x2 - 18, row.cy + 20)))
+    return float((spot > 170).mean()) > 0.15
+
+
+def save_name_field(els) -> Optional[object]:
+    """The save card's name field, read by the text in it: the line between the hint and the OK.
+
+    By the hint's TOP, never its centre: live 2026-12-18 the hint came back as one button over
+    most of the card (y 328-723), its centre level with the name, and the field was not found."""
+    hint = next((e for e in els if "can enter up to" in _label(e).lower()), None)
+    if hint is None:
+        return None
+    ok = next((e for e in els if _label(e).lower() in ("ok", "okay") and e.cy > hint.y1), None)
+    below = ok.cy - 40 if ok is not None else hint.y1 + 300
+    return next((e for e in els if hint.y1 + 50 < e.cy < below and e.y2 - e.y1 < 90
+                 and abs(e.cx - hint.cx) < 300 and _label(e)
+                 and "can enter up to" not in _label(e).lower()
+                 and _label(e).lower() not in ("icon", "ok", "okay", "cancel")), None)
 
 
 def is_expand_dialog(els) -> bool:
@@ -215,7 +386,3 @@ def route_rows(els) -> list:
     rows = [e for e in els if e.x1 < 200 and 500 < e.x2 < 720 and 50 < e.y2 - e.y1 < 80
             and 90 < e.cy < 900 and _label(e) and _label(e).lower() != "icon"]
     return [(_label(e), e) for e in sorted(rows, key=lambda e: e.cy)]
-
-
-def empty_slot(els) -> Optional[object]:
-    return next((e for name, e in route_rows(els) if name.lower().startswith("empty slot")), None)

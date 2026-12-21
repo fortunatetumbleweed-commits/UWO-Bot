@@ -741,7 +741,9 @@ def _menu_item(frame, label: str):
         return None
     for item in (getattr(menu, "items", None) or []):
         d = item if isinstance(item, dict) else getattr(item, "__dict__", {})
-        if (d.get("label") or "").strip().lower() == label:
+        # THE BULLET IS NOT PART OF THE NAME. An item once tapped is drawn larger, against its star:
+        # live 2026-12-19 at Karibib it read '~Purchase', and the tap was never tried again.
+        if re.sub(r"^\W+|\W+$", "", d.get("label") or "").lower() == label:
             return int(d["cx"]), int(d["cy"])
     return None
 

@@ -187,5 +187,28 @@ class TheRerouteActsOnWhatThePortSaid(unittest.TestCase):
         self.assertEqual(r.subtasks, [], "Faro was never asked for Raisin")
 
 
+class AScarcePortIsBetterThanNone(unittest.TestCase):
+    """Live 2026-12-18: Kochi ran short of Indigo and Kozhikode, 205 a shelf, was skipped as scarce."""
+
+    def _source(self, want, have=152, shelf=205):
+        from brain.mission_runner import MissionRunner
+        r = MissionRunner.__new__(MissionRunner)
+        r.good = "Maya Blue"
+        r._last_materials = {"Indigo": {"have": have, "want": want, "state": "short"}}
+        recipe = mock.Mock(inputs=[mock.Mock(material="Indigo", source_ports=["Kochi", "Kozhikode"])])
+        with mock.patch("memory.barter_kb.load_recipe", lambda g: recipe), \
+                mock.patch("memory.places.resolve_source_port", lambda p: p), \
+                mock.patch("memory.market_kb.season_of", lambda *a: "low"), \
+                mock.patch("memory.market_kb.shelf_of", lambda *a: shelf):
+            return r._another_source("Indigo", {"kochi"})
+
+    def test_a_shelf_worth_working_is_gone_to(self):
+        self.assertEqual(self._source(want=1022), "Kozhikode")
+
+    def test_a_shelf_too_small_is_not(self):
+        self.assertIsNone(self._source(want=5000))
+        self.assertIsNone(self._source(want=1022, shelf=None))
+
+
 if __name__ == "__main__":
     unittest.main()
