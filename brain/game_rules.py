@@ -75,10 +75,10 @@ DIALOG_RULES: Tuple[DialogRule, ...] = (
         name="attempt_negotiation",
         phrases=("negotiat",),
         answer="no",
-        because=("a haggle GAMBLES the transaction the bot has already committed to, and "
-                 "every flow this game has ever run declines it (`_react_after_purchase`: "
-                 "'negotiation popup — No'). It is also the only card here whose right "
-                 "answer is not the positive one, so the default would say YES to it"),
+        because=("nobody here knows what price it opened at, and a failed attempt loses what has "
+                 "been won so far; the market's own handler does the haggling. It is "
+                 "also the only card here whose right answer is not the positive one, so the default "
+                 "would say YES to it"),
     ),
 )
 

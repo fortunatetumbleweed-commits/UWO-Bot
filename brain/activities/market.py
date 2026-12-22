@@ -561,6 +561,7 @@ class MarketActivity:
                         "than reporting one we did not answer")
             return ActivityResult(UNRECOGNISED, {"port": port},
                                   detail="our dialog, with no positive button")
+        self._state.haggle_open = True               # a haggle that follows is over this one
         self._state.did("answered a dialog")
         # WITH HOW FAR THE WORK HAS GOT: three shelves bought were three identical steps without it,
         # and the stuck check asked Claude about a purchase that was going well (2026-12-18).
@@ -621,33 +622,49 @@ class MarketActivity:
                                         "did": "acknowledged the overload notice"},
                               detail=f"buy at {port}")
 
+    # Haggling taps on one transaction. The dispatcher gives a dialog three looks: two of these
+    # and the No.
+    _MAX_HAGGLES = 2
+
     def _on_negotiation(self, goal: Any, port: str) -> ActivityResult:
-        """The haggle prompt — DECLINED, which is not the positive option.
+        """The haggle prompt (user, 2026-12-21): buying or trimming, USE ALL REMAINING CHANCES.
+        Selling the barter goods (`SellHold`), ONE CHANCE WHILE THERE IS NOTHING TO LOSE, then No.
 
-        THE ONLY MARKET CARD WHOSE RIGHT ANSWER IS "NO". Every other one is completed by its
-        positive button; this one offers to gamble the transaction on a haggle, and the flow
-        this replaces has always skipped it:
+        A failed attempt loses what the haggling has won so far, never the price it opened at
+        (`docs/market_buy_flow.md`). So the first attempt is free, and one more after a win is
+        not. That matters on a sale of hundreds of millions, and not on a shelf of materials.
 
-            if "negotiat" in txt:                          # haggle popup -> skip
-                pos = find_text_button(tokens, "no", min_ratio=0.85)
-                logger.info("[buy] negotiation popup — No")
-
-        Routing it to the positive handler, as this table did until now, would have said YES
-        on every purchase — a behaviour change smuggled in by a refactor that is supposed to
-        preserve behaviour. It also explains the stall at Barcelona: `game_rules` was offered
-        a card whose only option it could read was 'No', found nothing positive, and quite
-        correctly refused to answer someone else's dialog.
+        "Nothing to lose" is READ: both prices on the card are still the ones it opened at. One that
+        has moved, one that cannot be read, or a card this visit did not raise is answered No,
+        which keeps what there is.
         """
         from actions.sail_actions import _ocr_frame
         from actions.route_execution import find_text_button
         tokens = _ocr_frame(self._frame(), min_conf=0.3)
+        price, st = _ctx.negotiation_prices(tokens), self._state
+        if st.haggle_open and price is not None and st.haggle_from is None:
+            st.haggle_from = price
+        # `remaining chances` and not the whole label: OCR splits it in two (2 of 9 cards).
+        button = "use 1 chance" if isinstance(goal, SellHold) else "remaining chances"
+        nothing_to_lose = st.haggle_open and price is not None and price == st.haggle_from
+        if st.haggles < self._MAX_HAGGLES and (nothing_to_lose or not isinstance(goal, SellHold)):
+            chance = find_text_button(tokens, button, min_ratio=0.85)
+            if chance is not None:
+                st.haggles += 1
+                logger.info(f"[market] negotiation prompt — {button!r} ({st.haggles}), price and "
+                            f"offer {price}")
+                self._tap_fn()(*chance)
+                st.did("haggled")
+                return ActivityResult(WORKING, {**self._observed(port), "did": "haggled",
+                                                "haggles": st.haggles}, detail=f"trade at {port}")
         where = find_text_button(tokens, "no", min_ratio=0.85)
         if where is None:
             # Not answerable this tick. Hand back rather than press something else — the
             # dispatcher looks again, and a wrong button here accepts a haggle.
             return ActivityResult(UNRECOGNISED, self._observed(port),
                                   detail="a negotiation prompt with no readable 'No'")
-        logger.info(f"[market] negotiation prompt — No")
+        logger.info(f"[market] negotiation prompt — No (opened at {st.haggle_from}, now {price}, "
+                    f"{st.haggles} tried)")
         self._tap_fn()(*where)
         self._state.did("declined the negotiation")
         return ActivityResult(WORKING, {**self._observed(port),
@@ -685,6 +702,7 @@ class MarketActivity:
         # / Tax 42,911 / Total Amount 248,677`, and never a quantity. Confirm says how many,
         # result says it happened; neither does both.
         in_flight, self._state.purchase_in_flight = self._state.purchase_in_flight, None
+        self._state.haggle_open, self._state.haggle_from, self._state.haggles = False, None, 0
         if in_flight is not None and self._state.ledger is not None:
             good, qty = in_flight
             self._state.ledger.bought(good, qty)

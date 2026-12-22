@@ -126,6 +126,12 @@ class MarketState:
     # is about to sell us, per good, and it does not care what the tile behind it reads.
     purchase_in_flight: Optional[Tuple] = None
 
+    # THE HAGGLE over the transaction just confirmed: whether we confirmed one here, the (price,
+    # offer) its first card opened at, and the chances used on it. Cleared by the result card.
+    haggle_open: bool = False
+    haggle_from: Optional[Tuple] = None
+    haggles: int = 0
+
     # THE GOOD the result card credited, from what the confirm card named. A name and not a
     # flag, because a cart can hold several goods and the card is read for one: the shelf must
     # still answer for the others, and must not answer again for this one. Read and

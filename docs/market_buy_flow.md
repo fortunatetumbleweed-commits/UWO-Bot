@@ -29,7 +29,7 @@ through the confirm / warning / negotiation dialogs below.
 |---|---|---|
 | **Confirm Purchase** | table of loaded goods (Cost/Tax/Discount/Price) + Total, `Cancel / OK` | tap **OK** |
 | **Load-ratio warning** *(only if the cart overflows the trade-goods slot)* | *"The Cargo Hold's Trade Goods slot will be exceeded by N slots. Purchase the Trade Goods?"* + *"Do not ask until next startup"* checkbox, `Cancel / OK` | **OK** if supplies are still enough for the voyage (short trip); else **Cancel** + load less. Ticking **Apply Load Ratio** on the grid up front avoids it entirely (loading then auto-respects the ratio). |
-| **Attempt Negotiation** | a mate offers X% off; **Negotiation Success Rate**; **Remaining attempts**; `No / Use 1 chance / Use all remaining chances` | **Use 1 chance** while the discount is still small AND success rate high; **No** to LOCK IN a good discount (~20%+). ⚠️ **A failed attempt wipes ALL accumulated discount** (resets to full price) — the more you've built up, the more you risk. NOT a lottery. |
+| **Attempt Negotiation** | a mate offers X% off; **Negotiation Success Rate**; **Remaining attempts**; `No / Use 1 chance / Use all remaining chances` | Buying or trimming: **Use all remaining chances**. Selling the barter goods: **Use 1 chance** while the price is still the one the card opened at (at most 2 tries), then **No** (user, 2026-12-21). ⚠️ **A failed attempt wipes ALL accumulated discount** (resets to full price), so on a sale the first try risks nothing and one more after a win does. NOT a lottery. |
 | purchase finalizes | ducats spent, goods in cargo | done |
 
 ## Two branch points to disambiguate

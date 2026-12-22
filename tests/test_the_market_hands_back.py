@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 import brain.market_context as ctx
-from brain.activities.market import MarketActivity, SellHold
+from brain.activities.market import FreeHold, Hold, MarketActivity, SellHold, TrimHold
 from brain.dispatcher import BLOCKED, FINISHED, UNRECOGNISED, WORKING
 
 GOAL = SellHold(exclude=("Water", "Food"))
@@ -132,7 +132,7 @@ class OurOwnCardsAreAnsweredOnceEach(unittest.TestCase):
 
 
 class ANegotiationIsDeclined(unittest.TestCase):
-    """THE ONLY MARKET CARD WHOSE RIGHT ANSWER IS "NO".
+    """THE ONLY MARKET CARD WHOSE POSITIVE BUTTON IS NEVER THE ANSWER (one chance aside, below).
 
     Every other one is completed by its positive button. This one offers to gamble the
     transaction on a haggle, and the flow being replaced has always skipped it:
@@ -158,6 +158,66 @@ class ANegotiationIsDeclined(unittest.TestCase):
             res = act.work(GOAL, _state())
         self.assertEqual(res.status, UNRECOGNISED)
         self.assertEqual(taps, [])
+
+
+def _card(price, offer="914,326,588"):
+    """The Attempt Negotiation card at Kokkola, 2026-12-21, as OCR gives it."""
+    return [("Success Rate85.2%", 1, 2244, 120), ("Remaining negotiation attempts", 1, 1199, 300),
+            (price, 1, 1088, 400), (offer, 1, 1348, 398), ("(27.7%", 1, 1288, 441),
+            ("Negotiation Success Rate", 1, 1202, 540), ("85.2%", 1, 1189, 591),
+            ("No", 1, 1801, 636), ("Use 1 chance", 1, 1802, 766),
+            ("Use all remaining chances", 1, 1802, 894)]
+
+
+class AHaggleIsTriedOnlyWithNothingToLose(unittest.TestCase):
+    """A failed attempt loses what was won, never the opening price (the user, 2026-12-21)."""
+    NO, ONE = (1801, 636), (1802, 766)
+
+    def _answers(self, *prices, confirmed=True, goal=GOAL, split=False):
+        on, taps = [ctx.CONFIRM_DIALOG], []
+        act = MarketActivity(context_fn=lambda f: on[0], capture_fn=lambda: object(),
+                             tap_fn=lambda x, y: taps.append((x, y)), omni_fn=lambda f: [])
+        if confirmed:
+            with mock.patch("brain.commit_actions.tap_one_positive", return_value=True):
+                act.work(GOAL, _state())
+        on[0] = ctx.NEGOTIATION
+        for price in prices:
+            card = _card(*price) if isinstance(price, tuple) else _card(price)
+            if split:
+                card = card[:-1] + [("Use all", 1, 1614, 894), ("remaining chances", 1, 1871, 894)]
+            with mock.patch("actions.sail_actions._ocr_frame", return_value=card):
+                act.work(goal, _state())
+        return taps
+
+    def test_a_win_is_kept(self):
+        self.assertEqual(self._answers("751,028,796", "914,326,588"), [self.ONE, self.NO])
+
+    def test_a_win_shown_only_in_the_offer_is_kept_too(self):
+        self.assertEqual(self._answers("751,028,796", ("751,028,796", "1,020,000,000")),
+                         [self.ONE, self.NO])
+
+    def test_a_failure_is_tried_once_more_and_no_further(self):
+        self.assertEqual(self._answers(*["751,028,796"] * 3), [self.ONE, self.ONE, self.NO])
+
+    def test_buying_and_trimming_use_all_the_chances(self):
+        for goal in (Hold({"Goat Cheese": 500}), TrimHold({"Goat Cheese": 500}), FreeHold()):
+            with self.subTest(goal=str(goal)):
+                self.assertEqual(self._answers("71,340", goal=goal), [(1802, 894)])
+                self.assertEqual(self._answers("71,340", goal=goal, split=True), [(1871, 894)])
+                self.assertEqual(self._answers("7l,34O", confirmed=False, goal=goal), [(1802, 894)])
+
+    def test_a_card_that_stays_up_is_answered_No_in_the_end(self):
+        self.assertEqual(self._answers(*["71,340"] * 3, goal=Hold({"Goat Cheese": 500})),
+                         [(1802, 894), (1802, 894), self.NO])
+
+    def test_a_dot_is_a_comma(self):
+        self.assertEqual(self._answers("751,028.796", "751.028,796"), [self.ONE, self.ONE])
+
+    def test_a_price_that_cannot_be_read_is_answered_No(self):
+        self.assertEqual(self._answers("75l,O28"), [self.NO])
+
+    def test_a_card_this_visit_did_not_raise_is_answered_No(self):
+        self.assertEqual(self._answers("751,028,796", confirmed=False), [self.NO])
 
 
 class OnlyTheResultCardWritesTheLedger(unittest.TestCase):

@@ -110,6 +110,22 @@ _RESULT_MONEY = ("total amount", "profit/loss", "profit / loss")
 
 _NEGOTIATION_MARKS = ("negotiation", "negotiate", "nego. chance")
 
+
+def negotiation_prices(tokens) -> Optional[tuple]:
+    """(price now, price offered) on an Attempt Negotiation card, from its OCR `(text, conf, x, y)`:
+    the two between "Remaining negotiation attempts" and "Negotiation Success Rate". None
+    unless both prices are read."""
+    def row(word):
+        return next((t for t in tokens if word in str(t[0]).lower()), None)
+    top, bottom = row("remaining negotiation"), row("negotiation success")   # the page behind has a Success Rate too
+    if top is None or bottom is None:
+        return None
+    # the counts are integers, so a dot is a comma
+    prices = sorted((t[2], int(re.sub(r"\D", "", str(t[0])))) for t in tokens
+                    if top[3] < t[3] < bottom[3] and abs(t[2] - top[2]) < 250
+                    and re.fullmatch(r"\d{1,3}([.,]\d{3})*", str(t[0]).strip()))
+    return (prices[0][1], prices[1][1]) if len(prices) == 2 else None
+
 # The card a tile tap opens: the good's description, its price history, and a stepper.
 _INFO_ROWS = ("description", "max price", "min price")
 
