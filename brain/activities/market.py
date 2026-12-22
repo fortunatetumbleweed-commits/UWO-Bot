@@ -311,6 +311,20 @@ class MarketActivity:
         self._goal_orders = dict(getattr(goal, "orders", {}) or {})
         where = self._classify()
 
+        # A HAGGLE IS ANSWERED IN WORDS BEFORE THE RESULT CARD: the merchant speaks over the grid
+        # for some ten seconds, no dialog is up, and the page reads as an ordinary market. Working
+        # that page missed the result card, so 172 Sugar were bought and never counted, and the
+        # mission went to buy them again (Madeira, 2026-12-22). So look again until the card comes.
+        if self._state.haggles and where in (ctx.PURCHASE_PAGE, ctx.SELL_PAGE):
+            if not self._state.repeated("haggle_answer", self._MAX_HAGGLE_WAITS):
+                looks = self._state.attempts["haggle_answer"]
+                logger.info(f"[market] the haggle is not answered yet — looking again ({looks})")
+                return ActivityResult(WORKING, {**self._observed(port), "looks": looks,
+                                                "did": "waited for the haggle's answer"},
+                                      detail=f"trade at {port}")
+            logger.warning("[market] no result card came after the haggle — going on without it")
+            self._haggle_is_over()
+
         handler = self._HANDLERS.get(where)
         if handler is None:
             # MISS, or a context this goal has no business acting on. Hand back: the
@@ -625,6 +639,11 @@ class MarketActivity:
     # Haggling taps on one transaction. The dispatcher gives a dialog three looks: two of these
     # and the No.
     _MAX_HAGGLES = 2
+    _MAX_HAGGLE_WAITS = 3          # looks at the market page, ~10s each, before giving up on it
+
+    def _haggle_is_over(self) -> None:
+        self._state.haggle_open, self._state.haggle_from, self._state.haggles = False, None, 0
+        self._state.landed("haggle_answer")
 
     def _on_negotiation(self, goal: Any, port: str) -> ActivityResult:
         """The haggle prompt (user, 2026-12-21): buying or trimming, USE ALL REMAINING CHANCES.
@@ -702,7 +721,7 @@ class MarketActivity:
         # / Tax 42,911 / Total Amount 248,677`, and never a quantity. Confirm says how many,
         # result says it happened; neither does both.
         in_flight, self._state.purchase_in_flight = self._state.purchase_in_flight, None
-        self._state.haggle_open, self._state.haggle_from, self._state.haggles = False, None, 0
+        self._haggle_is_over()
         if in_flight is not None and self._state.ledger is not None:
             good, qty = in_flight
             self._state.ledger.bought(good, qty)

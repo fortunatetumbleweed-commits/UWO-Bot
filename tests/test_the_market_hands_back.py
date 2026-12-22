@@ -210,6 +210,41 @@ class AHaggleIsTriedOnlyWithNothingToLose(unittest.TestCase):
         self.assertEqual(self._answers(*["71,340"] * 3, goal=Hold({"Goat Cheese": 500})),
                          [(1802, 894), (1802, 894), self.NO])
 
+    def _after_a_haggle(self):
+        on, buy = [ctx.CONFIRM_DIALOG], Hold({"Sugar": 168})
+        act = MarketActivity(context_fn=lambda f: on[0], capture_fn=lambda: object(),
+                             tap_fn=lambda x, y: None, omni_fn=lambda f: [])
+        with mock.patch("brain.commit_actions.tap_one_positive", return_value=True), \
+             mock.patch("brain.market_context.confirm_card_purchase", return_value=("Sugar", 172)):
+            act.work(buy, _state())
+        on[0] = ctx.NEGOTIATION
+        with mock.patch("actions.sail_actions._ocr_frame", return_value=_card("141,556")):
+            act.work(buy, _state())
+        on[0] = ctx.PURCHASE_PAGE            # the merchant is speaking over the grid
+        return act, buy, on
+
+    def test_the_result_card_is_waited_for_and_the_purchase_kept(self):
+        """Madeira, 2026-12-22: 172 Sugar bought, never counted, and fetched again."""
+        act, buy, on = self._after_a_haggle()
+        with mock.patch("actions.buy_materials.ensure_sell_tab") as away:
+            res = act.work(buy, _state())
+        self.assertEqual(res.observed["did"], "waited for the haggle's answer")
+        away.assert_not_called()
+        self.assertEqual(act._state.purchase_in_flight, ("Sugar", 172))
+        on[0] = ctx.RESULT_DIALOG
+        with mock.patch("brain.commit_actions.tap_one_positive", return_value=True), \
+             mock.patch("actions.sell_goods._sell_page", return_value=[]):
+            act.work(buy, _state())
+        self.assertEqual((act._state.haggles, act._state.purchase_in_flight), (0, None))
+
+    def test_the_wait_ends(self):
+        act, buy, _ = self._after_a_haggle()
+        with mock.patch.dict(MarketActivity._HANDLERS, {
+                ctx.PURCHASE_PAGE: lambda self, goal, port: "went on"}):
+            got = [act.work(buy, _state()) for _ in range(4)]
+        self.assertEqual(got[3], "went on")
+        self.assertNotIn("went on", got[:3])
+
     def test_a_dot_is_a_comma(self):
         self.assertEqual(self._answers("751,028.796", "751.028,796"), [self.ONE, self.ONE])
 

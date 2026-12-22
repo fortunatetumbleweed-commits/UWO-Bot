@@ -76,6 +76,7 @@ class SailRunner:
     # Setting one flag for both read "departed and ashore" as arrival on the tick between the
     # harbour's confirmation and the ship actually leaving, so the leg finished at its origin.
     _seen_sea: bool = field(default=False)
+    _set_out_from: Optional[str] = None      # the first shore state this leg saw
     _departure_ok: bool = field(default=False)
     _course_set: bool = field(default=False)
     _departs: int = field(default=0)
@@ -100,6 +101,15 @@ class SailRunner:
             # sea when the leg began, so this is read from the world rather than remembered
             # from a Depart that may never have been asked for (Guiding Principle #2).
             self._seen_sea = True
+        elif where in _ASHORE:
+            # A SHORT HOP CAN BE OVER BEFORE THE SEA IS SEEN. A village has no harbour, so a leg
+            # that set out from a port and stands in one has sailed. Live 2026-12-22, Doha to
+            # Qashqai: the bot looked for the harbour while the fleet crossed, then asked the
+            # village to depart and ended the mission where it wanted to be.
+            if self._set_out_from is None:
+                self._set_out_from = where
+            elif self._course_set and where == "village" != self._set_out_from:
+                self._seen_sea = True
 
         # ALREADY THERE? THEN DO NOT SAIL. `drive_sail_to` checked this and it is not
         # optional: the scheduler can pick the port the fleet is standing in, and a leg that

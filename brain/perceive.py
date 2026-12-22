@@ -818,7 +818,11 @@ def _detect_interruptors(frame, ocr_tokens: list):
         # of leaving the dialog stuck on screen.  See the 2026-05-15
         # Amsterdam run: the Exit Game dialog was consulted, cached,
         # and ignored — visits #2…#6 all cache-hit with no action.
-        if not found:
+        # THE HAGGLE IS NEVER THE CONSULT'S. The market haggles, and `brain.game_rules` answers the
+        # card when nobody owns it. Live 2026-12-22 at Hangzhou the consult read the wrong good off
+        # the page behind, called the card unrelated to the goal, and pressed No.
+        haggling = any("attempt negotiation" in str(t[0]).lower() for t in tokens_in_bbox)
+        if not found and not haggling:
             try:
                 from vision.obstruction_consult import consult_obstruction
                 from brain.goal_context import current_goal

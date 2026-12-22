@@ -133,6 +133,11 @@ class TheNegotiationIsDeclinedEvenWithNoOwner(unittest.TestCase):
         self.assertEqual(
             answer_dialog(["No", "Use one chance", "Use All"], ["Attempt Negotiation"]), "No")
 
+    def test_the_result_of_a_won_haggle_is_not_the_haggle(self):
+        from brain.game_rules import answer_dialog
+        self.assertEqual(answer_dialog(["Ok"], ["Result", "Negotiation Successful!",
+                                                "Total Amount"], positive="Ok"), "Ok")
+
     def test_the_default_still_applies_to_every_other_card(self):
         from brain.game_rules import answer_dialog
         self.assertEqual(answer_dialog(["Cancel", "OK"],

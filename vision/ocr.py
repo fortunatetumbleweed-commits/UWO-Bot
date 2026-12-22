@@ -474,6 +474,13 @@ def read_port_name(
         logger.debug(f"[read_port_name] {raw!r} contains an English function word — prose, "
                      "not a port name; returning None")
         return None
+    # A SEA LABEL, MISSPELT. The zone guards look for its words ("waters"), so it is handed on spelt
+    # right. Live 2026-12-22 `Lauless Wajters` passed them, and the mission ended "ashore at Lauless
+    # Wajters, not Hangzhou" two days out of Cape Town.
+    from vision.text_correction import correct_waters_name
+    waters, _ = correct_waters_name(raw)
+    if waters is not None:
+        return waters
     logger.warning(
         f"[read_port_name] raw OCR {raw!r} did not match any known port "
         f"(best similarity {ratio:.2f}); returning raw read"

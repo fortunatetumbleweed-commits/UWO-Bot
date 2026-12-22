@@ -73,7 +73,9 @@ DIALOG_RULES: Tuple[DialogRule, ...] = (
     ),
     DialogRule(
         name="attempt_negotiation",
-        phrases=("negotiat",),
+        # not "negotiat": a won haggle lays "Negotiation Successful!" over the RESULT card, whose
+        # answer is OK (Cape Town, 2026-12-22)
+        phrases=("attempt negotiation",),
         answer="no",
         because=("nobody here knows what price it opened at, and a failed attempt loses what has "
                  "been won so far; the market's own handler does the haggling. It is "

@@ -115,5 +115,26 @@ class AshoreIsNotArrivedUntilWeHaveBeenAtSea(unittest.TestCase):
         self.assertEqual(r.port, "Tripoli", "the caller is the one that judges the name")
 
 
+class AHopOverBeforeTheSeaIsSeen(unittest.TestCase):
+    """Live 2026-12-22: Doha to Qashqai Village took less than one look at the screen."""
+
+    def _leg(self, *places):
+        import types
+        from brain.dispatcher import ActivityResult, FINISHED
+        from brain.sail_runner import SailRunner
+        leg = SailRunner(destination="Qashqai Village", kind="village")
+        at = [types.SimpleNamespace(state=p, location=p, port=None) for p in places]
+        leg.next_goal(None, at[0])                                  # asks for the course
+        for here in at[1:]:
+            leg.next_goal(ActivityResult(FINISHED, {}) if here is at[1] else None, here)
+        return leg.status
+
+    def test_from_a_port_into_a_village_is_arrival(self):
+        self.assertEqual(self._leg("port_overworld", "port_overworld", "village"), "arrived")
+
+    def test_a_leg_that_starts_in_a_village_has_not_sailed(self):
+        self.assertNotEqual(self._leg("village", "village", "village"), "arrived")
+
+
 if __name__ == "__main__":
     unittest.main()

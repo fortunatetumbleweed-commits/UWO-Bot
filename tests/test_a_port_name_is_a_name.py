@@ -86,6 +86,10 @@ class ProseIsNotAPort(unittest.TestCase):
     def test_the_npc_line_before_it(self):
         self.assertIsNone(self._read("Espana and Portugal"))
 
+    def test_a_misspelt_sea_label_is_spelt_right(self):
+        """'Lauless Wajters' passed the zone guards as a port, and ended a mission at sea."""
+        self.assertEqual(self._read("Lauless Wajters"), "Lawless Waters")
+
     def test_a_plausibly_novel_port_still_passes_through(self):
         """The pass-through exists for ports not yet catalogued; these rules must not kill
         it. 'Vellmark Cove' resembles nothing in the catalogue (best 0.45), so it survives
