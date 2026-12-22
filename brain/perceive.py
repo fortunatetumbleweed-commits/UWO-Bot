@@ -3424,6 +3424,16 @@ def _classify_nav_state_inner(frame) -> dict:
                             "reclassification"
                         )
                         defer_to_cascade = True
+                    # The same for the world map's own title. Live 2026-12-21 the game drew the
+                    # Baltic black, the CNN called it port_overworld@0.86-0.98, and the bot kept
+                    # asking to open the map it was standing on.
+                    elif {"world", "map"} & set(raw_port.lower().split()):
+                        logger.info(
+                            f"[classify] family-classifier said port_overworld@"
+                            f"{family_verdict.confidence:.2f} but the title reads {raw_port!r} "
+                            "— deferring to cascade"
+                        )
+                        defer_to_cascade = True
 
                 if not defer_to_cascade:
                     port, ratio = (correct_port_name(raw_port)

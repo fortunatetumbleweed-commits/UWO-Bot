@@ -197,6 +197,20 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertEqual(sum("add B" in (t[2] or "") for t in screen.taps), 2)
         self.assertEqual(planning.stops, ["C", "D"])
 
+    def test_a_covered_badge_is_vouched_for_by_the_resupply_count(self):
+        """Live 2026-12-21: Calais's cost tag covered Antwerp's badge, a day away."""
+        screen = _Screen({"C": (9, True), "D": (91, True)})       # 91: the chip misread
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        shown = screen.last_disc
+        screen.last_disc = lambda frame, ignore=(): None if len(screen.stops) > 1 else shown(frame)
+        with patch("vision.region_detectors.route_planner.resupplies",
+                   lambda els: len(screen.stops) - 1 if screen.stops else None), \
+                patch("brain.sea_distance.sailing_days", lambda a, b: 1.2):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertEqual(planning.days, [9, 1])
+        self.assertEqual(sum("add D" in (t[2] or "") for t in screen.taps), 1)
+
     def test_an_undo_is_pressed_once_when_the_good_stop_is_out_of_view(self):
         """Live 2026-12-17: Buenos Aires's disc was out of view once the map had moved to Port Royal,
         its absence read as a failed Undo, and two more Undos took back the two good stops."""
@@ -256,6 +270,37 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertTrue(rp._chip_is_dark(rgb, 1170, 501))
         rgb[495:507, 1190:1220] = 150
         self.assertFalse(rp._chip_is_dark(rgb, 1170, 501))
+
+    def test_hidden_days_are_read_one_level_in(self):
+        """The user, 2026-12-21: zoom in to separate what covers what, before asking the chart."""
+        screen = _Screen({"C": (9, True), "D": (3, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        shown = screen.last_disc
+
+        def is_in():
+            return [t[1] for t in screen.taps if t[0] == "zoom"][-1:] == ["in"]
+
+        def last_disc(frame, ignore=()):
+            if len(screen.stops) < 2 or not is_in():
+                return None if len(screen.stops) > 1 else shown(frame)
+            x, y = screen.stops[-1][1]
+            return (1200 + (x - 1200) / 0.352, 540 + (y - 540) / 0.352)
+
+        screen.last_disc = last_disc
+        with patch("vision.region_detectors.route_planner.resupplies",
+                   lambda els: len(screen.stops) - 1 if screen.stops else None), \
+                patch("brain.sea_distance.sailing_days", lambda a, b: 1.2):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual((planning.stops, planning.days), (["C", "D"], [9, 3]))
+
+    def test_ports_whose_names_cover_their_numbers_are_crowded(self):
+        """Live 2026-12-21: Antwerp among Dover and London, no number in sight."""
+        from types import SimpleNamespace as E
+
+        from vision.region_detectors import route_planner as rp
+        antwerp = E(label="Antwerp", cx=1248, cy=414)
+        self.assertTrue(rp.crowded((1218, 465), [antwerp, E(label="Dova", cx=1135, cy=394)]))
+        self.assertFalse(rp.crowded((1218, 465), [antwerp, E(label="Dublin", cx=780, cy=130)]))
 
     def test_a_crowded_port_is_tapped_by_its_name_one_level_in(self):
         """User, 2026-12-20: where ports crowd, zoom in and tap the name. Then out again, and the

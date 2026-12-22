@@ -126,6 +126,30 @@ def last_disc(frame, ignore: Sequence[Tuple[int, int, int, int]] = ()) -> Option
     return max(found)[1] if found else None
 
 
+def disc_from_its_edge(frame) -> Optional[Tuple[int, int]]:
+    """Where the last stop's disc is when a tag covers most of it: from the gold still showing on
+    its right, beside its chip. One level in, Calais's cost tag left a sliver of Antwerp's badge
+    and the whole of its `1d` (live 2026-12-21). None when no gold shows beside a chip."""
+    from scipy import ndimage
+    rgb = np.asarray(frame.convert("RGB")).astype(np.int16)
+    h = rgb.shape[0]
+    mask = _gold(rgb)
+    mask[: int(h * 0.09)] = False
+    mask[int(h * 0.88):] = False
+    lab, _ = ndimage.label(ndimage.binary_dilation(mask, iterations=8))    # the pieces of one disc
+    r = _DISC_SIZE[1] // 2 - 4                    # a disc is 32 px across
+    found = []
+    for i, s in enumerate(ndimage.find_objects(lab)):
+        ys, xs = np.nonzero(mask[s] & (lab[s] == i + 1))
+        if len(xs) < _LEG_PX:
+            continue
+        cx = int(s[1].start + xs.max()) + 1 - r
+        cy = int(s[0].start + (ys.min() + ys.max()) // 2)
+        if xs.max() - xs.min() < _DISC_SIZE[1] and _chip_is_dark(rgb, cx, cy):
+            found.append((len(xs), (cx, cy)))
+    return max(found)[1] if found else None
+
+
 def castle_under(frame, at: Tuple[int, int]) -> float:
     """How much of the spot a stop's badge covers was castle-white, in the map BEFORE the tap.
 
@@ -190,8 +214,17 @@ _CROWDED = 180
 
 
 def crowded(at: Tuple[float, float], els) -> bool:
-    """One level in: does another port's number stand within `_CROWDED` of the one at `at`?"""
-    return any(_is_number(e) and 20 < ((e.cx - at[0]) ** 2 + (e.cy - at[1]) ** 2) ** 0.5 < _CROWDED
+    """One level in: does another port stand within `_CROWDED` of the one whose number is at `at`?
+
+    By its number, or by its NAME: live 2026-12-21 the names of Dover, Calais and Antwerp covered
+    each other's numbers, Antwerp was judged to stand alone, and the tap on its castle missed."""
+    def away(x, y) -> float:
+        return ((x - at[0]) ** 2 + (y - at[1]) ** 2) ** 0.5
+
+    return any((_is_number(e) and 20 < away(e.cx, e.cy) < _CROWDED)
+               # its own name puts a number up to 65 px from `at` (see `plate_of`)
+               or (re.fullmatch(r"[^\W\d_]{2,}[^\d]*", _label(e))
+                   and 66 < away(e.cx + _PLATE_UNDER_NAME[0], e.cy + _PLATE_UNDER_NAME[1]) < _CROWDED)
                for e in els)
 
 

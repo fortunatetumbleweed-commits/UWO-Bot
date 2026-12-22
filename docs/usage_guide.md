@@ -68,7 +68,7 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   `memory/knowledge/world_map/bot_routes.json`.
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
-`qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`.
+`qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`.
 
 ### Run it
 
@@ -100,6 +100,12 @@ hold too full to carry a round, a port that refuses our nation. A mission ends s
 ways: the materials run out, or the village's rounds for the day run out.
 
 Design: [barter_command_flow.md](barter_command_flow.md).
+
+---
+
+**Finding a place on the world map.** Every command that sails swipes and zooms the map to the port
+or village and taps its name. If that fails from My Location too, it types the name into the list.
+See [map_steering.md](map_steering.md).
 
 ---
 

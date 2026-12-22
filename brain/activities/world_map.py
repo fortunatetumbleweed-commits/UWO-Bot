@@ -6,7 +6,8 @@ exiting a building, refusing a village, tapping, and verifying — and four of t
 elsewhere now: the bootstrap establishes position, the clearing activities peel interruptions,
 and the dispatcher perceives after every action. What is left is the map's own work.
 
-FINDING A PLACE, in order of cost (memory: look-first-then-type-never-scroll):
+FINDING A PLACE: the map is steered to it (`map_steering`). When that does not find it, the list,
+in order of cost (memory: look-first-then-type-never-scroll):
 
     1. LOOK — is it already in the OmniParser results, on the map or in the open rail?
     2. TYPE a prefix into the search box. Typing is FASTER than scrolling.
@@ -197,6 +198,7 @@ def _keyable_query(name: str, limit: int | None = None) -> str:
     return best.strip()[:limit]
 
 
+from brain.activities.map_steering import MapSteering  # noqa: E402
 from brain.activities.route_planner import PlanRoute, RoutePlanning  # noqa: E402
 from brain.activities.route_planner import step as plan_route_step  # noqa: E402
 
@@ -291,6 +293,7 @@ class WorldMapActivity:
         self._base: dict = {}
         self._goal_key: Optional[tuple] = None
         self._low = _LowPortSearch()
+        self._steering = MapSteering()
         self._route = RoutePlanning()
         self._route_leg: Optional[tuple] = None   # (to, origin) the planning above is for
         self._zoom_set = False     # by this run; the map keeps it from then on
@@ -321,6 +324,7 @@ class WorldMapActivity:
                getattr(goal, "settled", None), getattr(goal, "origin", None))
         if key != self._goal_key:
             self._low = _LowPortSearch()
+            self._steering = MapSteering()
             self._back_to_the_normal_zoom()
             self._goal_key, self._typed, self._scrolls = key, 0, 0
             self._type_attempts, self._pending_query = 0, None
@@ -357,7 +361,8 @@ class WorldMapActivity:
         # THE TAB BEFORE THE RAIL. The rail belongs to whichever tab is lit, so touching it
         # first is reading another list's rows. But the tab is only a MEANS: not being able to
         # read it stops nothing that this goal does not need it for (`_shows_what_is_needed`).
-        wanted_tab = self._TAB_FOR.get(goal.kind, "port")
+        # A village is steered to on the Port tab first (`map_steering`).
+        wanted_tab = self._steering.tab or self._TAB_FOR.get(goal.kind, "port")
         if not self._ensure_tab(wanted_tab, goal):
             return ActivityResult(UNREAD, {"tab": wanted_tab},
                                   detail=f"could not select the {wanted_tab!r} tab — refusing "
@@ -487,7 +492,14 @@ class WorldMapActivity:
 
         A look that does not pay off is not evidence to look harder. After one unrewarded tap
         the rail is used instead, which is searchable and cannot be mistaken for scenery.
+
+        SINCE 2026-12-21 THE MAP IS STEERED TO THE PLACE FIRST (user), and the list is what is
+        left when that does not find it: see `brain.activities.map_steering`.
         """
+        if isinstance(goal, (ChooseDestination, RemoteCheck)) and goal.kind in ("port", "village"):
+            steered = self._steering.step(self, goal, self._frame())
+            if steered is not None:
+                return steered
         found = self._find_on_screen(goal.where, goal.kind) if self._free_taps < _MAX_FREE_TAPS \
             else None
         if found:

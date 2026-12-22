@@ -40,6 +40,7 @@ _BOT_ROUTES = Path(__file__).resolve().parents[2] / "memory" / "knowledge" / "wo
 _SAFE = (0.13, 0.17, 0.78, 0.80)
 _SAME_PLACE = 15               # px: a disc no further than this from the last one has not moved
 _ON_ITS_CASTLE = 45            # px: a new disc this near the castle tapped is that port's
+_NEAR_ONE_IN = 60              # px: the same, one level in, where a castle's place is less exact
 _SNAP = 40                     # px: a plate this near where the chart puts a port is that port's
 _MAX_MISSES = 2                # taps on a castle that add nothing, before it is passed over
 _MAX_DRAGS = 6                 # to bring one port into view
@@ -208,6 +209,8 @@ class RoutePlanning:
         self.out_frame = None                  # the map where routes are planned, before zooming in
         self.close_up = False                  # the stop being tried was tapped by its name, one in
         self.zoom_back = False                 # tapped one level in: out again before judging it
+        self.look_close = 0                    # 1: zoomed in to read a hidden chip; 2: has looked
+        self.close_days: Optional[int] = None  # the days read there
 
     # ── the cards ────────────────────────────────────────────────────────────
     def on_card(self, goal, frame, els) -> Optional[ActivityResult]:
@@ -350,6 +353,7 @@ class RoutePlanning:
 
         if self.zoom_back:
             self.zoom_back = False
+            self._read_close(frame)
             ui.zoom_map_out(frame=frame, why=f"route: back out, to judge {self.trying[0]}")
             return self._did(goal, f"back out to judge {self.trying[0]}")
         if self.closer is not None:
@@ -428,6 +432,7 @@ class RoutePlanning:
             castle = (round(plate[0]), round(plate[1]) - _lower())
         self.trying, self.misses, self.unread = (name, castle), 0, 0
         self.tap_frame, self.close_up = frame, False
+        self.look_close, self.close_days = 0, None
         ui.tap_at(*castle, why=f"route: add {name} as stop {len(self.stops) + 1}")
         return self._did(goal, f"tapped {name}'s castle")
 
@@ -451,6 +456,7 @@ class RoutePlanning:
             self.trying = (name, (round(out[0]), round(out[1]) - _CASTLE_OVER_NAMED))
             if not again:
                 self.misses, self.unread = 0, 0
+            self.look_close, self.close_days = 0, None
             self.tap_frame, self.close_up, self.zoom_back, self.named = self.out_frame, True, True, None
             ui.tap_at(round(label.cx), round(label.cy),
                       why=f"route: add {name} as stop {len(self.stops) + 1}, by its name, the ports "
@@ -472,6 +478,13 @@ class RoutePlanning:
         from vision.region_detectors import route_planner as rp
         name, castle = self.trying
         disc = rp.last_disc(frame)
+        covered = disc is None and bool(self.stops) and rp.resupplies(els) == len(self.stops)
+        if covered:
+            # THE COUNT SAYS IT WENT IN. Every stop but the last is a resupply, so one more than
+            # before is one more stop. Live 2026-12-21 Calais's cost tag covered the top of
+            # Antwerp's badge, a day away, and the route was given up with both stops in it.
+            logger.info(f"[route] {name}: its badge is covered, but the resupply count went up")
+            disc = castle
         if disc is None or _near(disc, self.last, _SAME_PLACE):
             self.misses += 1
             if self.misses < _MAX_MISSES and self.close_up:
@@ -486,17 +499,27 @@ class RoutePlanning:
         if not _near(disc, castle, _ON_ITS_CASTLE):
             return self._take_back(goal, name, f"the stop went in at {disc}, not on its castle "
                                                f"at {castle}", els, disc)
-        if self.tap_frame is not None and rp.castle_under(self.tap_frame, disc) < _CASTLE_UNDER:
+        by_name = covered and self.close_up            # a name tapped is its port, never the sea
+        if self.tap_frame is not None and not by_name \
+                and rp.castle_under(self.tap_frame, disc) < _CASTLE_UNDER:
             return self._take_back(goal, name, f"the stop at {disc} is on the sea: its badge "
                                                "covers no castle", els, disc)
-        days, sailable = rp.leg_days(frame, disc), rp.leg_is_sailable(frame, disc)
-        if days is None and sailable is not False and self.unread < 1:
+        # Under a covered badge the chip is not where it is looked for: Antwerp's 1 read as 91.
+        days = self.close_days or (None if covered else rp.leg_days(frame, disc))
+        sailable = rp.leg_is_sailable(frame, disc)
+        if days is None and sailable is not False and not covered and self.unread < 1:
             self.unread += 1
             return ActivityResult(WORKING, {"did": f"looking again at the days to {name}",
                                             "stops": len(self.stops)}, detail=str(goal))
         if sailable is False:
             return self._take_back(goal, name, "its leg is drawn red: the fleet cannot sail it",
                                    els, disc)
+        if days is None and not self.look_close and _inside(castle, frame, _ZOOM_SAFE):
+            # ZOOM IN TO SEPARATE THEM (user, 2026-12-21): the badges and tags keep their size and
+            # the ports move apart, so what one stop covers of the next comes clear.
+            self.look_close, self.zoom_back = 1, True
+            ui.zoom_map_in(frame=frame, why=f"route: read the days to {name}, covered from here")
+            return self._did(goal, f"zoomed in to read the days to {name}")
         if days is None:
             # UNREAD IS NOT LONG. The chip can be hidden: the stop before's resupply cost is drawn
             # just above it, and lies over the new chip when the leg is short (Ceylon to Kochi,
@@ -527,6 +550,21 @@ class RoutePlanning:
         self.anchor = ((disc[0], disc[1] + _lower()), port_position(name))
         logger.info(f"[route] stop {len(self.stops)}: {name}, {days} days")
         return self._did(goal, f"took {name} as stop {len(self.stops)}, {days} days")
+
+    def _read_close(self, frame) -> None:
+        """One level in, the days to the stop just added, from its chip."""
+        from vision.region_detectors import route_planner as rp
+        self.look_close, self.close_days = 2, None
+        disc = rp.last_disc(frame) or rp.disc_from_its_edge(frame)
+        if disc is None or self.trying is None:
+            return
+        mx, my = frame.width / 2, frame.height / 2
+        from brain.activities.world_map import _ONE_LEVEL_OUT
+        cx, cy = self.trying[1]
+        here = (mx + (cx - mx) / _ONE_LEVEL_OUT, my + (cy - my) / _ONE_LEVEL_OUT)
+        if _near(disc, here, _NEAR_ONE_IN):              # not the stop before, when the tap missed
+            self.close_days = rp.leg_days(frame, disc)
+            logger.info(f"[route] {self.trying[0]}: one level in its chip reads {self.close_days} days")
 
     def _take_back(self, goal, name, why, els, at=None) -> ActivityResult:
         from actions import ui

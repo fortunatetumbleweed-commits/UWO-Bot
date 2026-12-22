@@ -831,6 +831,11 @@ Detail:
   `brain/sea_distance.py` over a chart of the game's map, after Beirut was picked 42 days away on 13
   days of supplies; a port the supplies cannot reach is not offered.  The map keeps its zoom, so the
   run sets it (`ui.zoom_map_to_normal`, by mouse wheel — a pinch is refused).
+- **★ The map is steered to a place (BUILT, 2026-12-21; used for a whole mission that day)** → `docs/map_steering.md`.
+  A port or village is found by swiping: the port names in view say where the map is, the swipe is
+  sized by the error, and the next step measures again; far places are reached zoomed out.  Villages
+  are steered to on the Port tab.  Lost, it starts again from My Location; the typed list is the
+  fallback.
 - **★ Smart sailing — long voyages planned in the game (BUILT, 2026-12-17)** →
   `docs/smart_sailing.md`.  `python run_route.py <port>` plans a route in the game's own route
   planner (World Map → Route → `Empty Slot`) and sails it; the game resupplies AT SEA as the fleet

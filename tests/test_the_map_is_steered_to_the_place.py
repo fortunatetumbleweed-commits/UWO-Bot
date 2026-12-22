@@ -1,0 +1,216 @@
+"""The world map is swiped to a place by measuring where it is, swiping by the error, and measuring
+again (user, 2026-12-21). Played here against a map that behaves as the game's was measured to."""
+import random
+import types
+from unittest import mock
+
+import pytest
+
+from actions import ui
+from brain import sea_distance as sd
+from brain.activities.map_steering import MapSteering, _fits, locate
+from brain.activities.world_map import (_ONE_LEVEL_IN, _ONE_LEVEL_OUT, ChooseDestination,
+                                        WorldMapActivity)
+from vision.world_map_parser import VisiblePort, load_port_catalogue, load_village_catalogue
+
+W, H = 2400, 1080
+FRAME = types.SimpleNamespace(width=W, height=H, size=(W, H))
+
+
+class Game:
+    """The map: names 2 px a unit, the finger's gain unknown to the bot, swipes and zooms dropped."""
+
+    def __init__(self, fleet, seed=0, gain=None, drop=0.05, names=0.8, unnamed=(), dead=False):
+        self.rng = random.Random(seed)
+        self.fleet = sd.port_position(fleet)
+        self.centre, self.level, self.tab = self.fleet, 1.0, "port"
+        self.gain = gain or (self.rng.uniform(1.9, 2.2), self.rng.uniform(1.9, 2.2))
+        self.drop, self.names, self.unnamed, self.dead = drop, names, unnamed, dead
+        self.moved, self.opened, self.log = (0, 0), None, []
+        self.width = sd.world_width()
+        self.off = {n: (self.rng.gauss(0, 15), self.rng.gauss(0, 9)) for n in sd.all_ports()}
+
+    def drawn(self, catalogue, label=(0, 0)):
+        out, k = [], 2.0 * self.level
+        for key, p in catalogue.items():
+            dx = (p["x"] - self.centre[0] + self.width / 2) % self.width - self.width / 2
+            o = self.off.get(p["name"], (0, 0))
+            x, y = W / 2 + dx * k + o[0] + label[0], H / 2 + (p["y"] - self.centre[1]) * k + o[1] + label[1]
+            if 60 < x < W - 60 and 90 < y < 940:
+                out.append(VisiblePort(key, p["name"], p["x"], p["y"], round(x), round(y), key))
+        return out
+
+    def parse(self, frame, ports=None, aliases=None):
+        if self.level == _ONE_LEVEL_OUT:
+            return []
+        if ports is not None:
+            return self.drawn(ports, (-105, 20)) if self.tab == "explore" else []
+        if self.tab == "explore":
+            return []
+        return [p for p in self.drawn(load_port_catalogue())
+                if p.name not in self.unnamed and (self.level > 1 or self.rng.random() < self.names)]
+
+    def drag(self, dx, dy, **_):
+        self.log.append("swipe")
+        assert abs(dx) < 1000 and abs(dy) < 500, "a swipe stays on the screen"
+        if self.dead or self.rng.random() < self.drop:
+            self.moved = (0, 0)
+            return
+        k = 2.0 * self.level
+        mx, my = dx * self.gain[0], dy * self.gain[1]
+        y = min(4600, max(300, self.centre[1] - my / k))            # the map ends north and south
+        self.moved = (round(mx), round((self.centre[1] - y) * k))
+        self.centre = ((self.centre[0] - mx / k) % self.width, y)
+
+    def zoom(self, level):
+        def do(**_):
+            self.log.append("zoom")
+            if self.rng.random() >= self.drop:
+                self.level = level() if callable(level) else level
+        return do
+
+    def tap_at(self, x, y, **_):
+        self.log.append("tap")
+        near = self.drawn(load_village_catalogue(), (-105, 20)) if self.tab == "explore" \
+            else self.drawn(load_port_catalogue())
+        hit = [p for p in near if abs(p.pix_cx - x) < 5 and abs(p.pix_cy - y) < 5]
+        self.opened = hit[0].name if hit else None
+
+    def home(self, *_a, **_k):
+        self.log.append("home")
+        self.centre = self.fleet
+
+    def play(self, where, kind="port", steps=60):
+        act, levels = WorldMapActivity(), (_ONE_LEVEL_OUT, 1.0, _ONE_LEVEL_IN)
+        steer, goal = MapSteering(), ChooseDestination(where, kind)
+        self.tab = "explore" if kind == "village" else "port"
+
+        def tab(to, _goal):
+            self.log.append(f"tab:{to}")
+            self.tab = to
+            return True
+        button = types.SimpleNamespace(label="My Location")
+        step_in = lambda: levels[min(2, levels.index(self.level) + 1)]
+        step_out = lambda: levels[max(0, levels.index(self.level) - 1)]
+        with mock.patch.object(ui, "drag", self.drag), mock.patch.object(ui, "tap_at", self.tap_at), \
+                mock.patch.object(ui, "tap_element", self.home), \
+                mock.patch.object(ui, "zoom_map_in", self.zoom(step_in)), \
+                mock.patch.object(ui, "zoom_map_out", self.zoom(step_out)), \
+                mock.patch.object(ui, "zoom_map_to_normal", self.zoom(1.0)), \
+                mock.patch.object(act, "_ensure_tab", tab), \
+                mock.patch.object(act, "_zoom_was_lost", lambda _f: act._map_level != self.level), \
+                mock.patch("vision.world_map_parser.parse_visible_ports", self.parse), \
+                mock.patch("vision.region_detectors.map_shift.map_shift", lambda *_: self.moved), \
+                mock.patch("vision.omniparser.parse_fast_cached", lambda _f: [button]):
+            for n in range(1, steps + 1):
+                if steer.step(act, goal, FRAME) is None:
+                    return None
+                if self.opened:
+                    return n
+        raise AssertionError(f"neither found nor given up: {self.log}")
+
+
+PORTS = sorted(sd.all_ports())
+VILLAGES = sorted({v["name"] for v in load_village_catalogue().values()})
+
+
+@pytest.mark.parametrize("fleet", ["London", "Nagasaki", "Havana"])
+def test_every_port_is_found_from_across_the_world(fleet):
+    took, lost = [], []
+    for i, port in enumerate(PORTS):
+        game = Game(fleet, seed=i)
+        n = game.play(port)
+        assert game.opened in (None, port), "never another port"
+        (took if n else lost).append(n or port)
+    assert len(lost) <= 0.03 * len(PORTS), lost
+    assert sorted(took)[len(took) // 2] <= 8 and max(took) <= 45, sorted(took)[-10:]
+
+
+def test_villages_are_steered_to_by_the_ports_and_tapped_on_their_own_tab():
+    lost = []
+    for i, village in enumerate(VILLAGES):
+        game = Game("Lisboa", seed=i)
+        if not game.play(village, "village"):
+            lost.append(village)
+        assert game.opened in (None, village)
+    assert len(lost) <= 0.05 * len(VILLAGES), lost
+
+
+def test_a_port_beside_the_fleet_is_tapped_without_a_swipe():
+    game = Game("London", names=1.0, drop=0)
+    assert game.play("Dover") == 1 and game.log == ["tap"]
+
+
+def test_a_far_port_is_reached_zoomed_out():
+    game = Game("London", names=1.0, drop=0)
+    game.play("Nagasaki")
+    assert game.log.count("zoom") >= 2 and game.log.count("swipe") <= 6, game.log
+
+
+def test_a_covered_name_is_read_one_level_in():
+    game = Game("London", drop=0, names=1.0)
+    hidden = game.parse
+    game.parse = lambda f, *a: [p for p in hidden(f, *a) if game.level > 1 or p.name != "Dover"]
+    assert game.play("Dover") and game.level == _ONE_LEVEL_IN
+
+
+def test_lost_it_starts_again_from_my_location_and_then_leaves_it_to_the_list():
+    game = Game("London", dead=True)
+    assert game.play("Nagasaki") is None
+    assert game.log.count("home") == 2, game.log
+
+
+def test_a_name_that_is_somewhere_else_does_not_move_the_view():
+    game = Game("London", names=1.0)
+    seen = game.parse(FRAME)
+    seen[0].pix_cx, seen[0].pix_cy = 1900, 800
+    (x, y), votes = locate(seen, (W, H), 1.0)
+    assert votes == len(seen) - 1
+    assert abs(x - game.fleet[0]) < 15 and abs(y - game.fleet[1]) < 15
+
+
+def test_one_name_alone_does_not_say_where_the_view_is():
+    game = Game("London", names=1.0)
+    one = game.parse(FRAME)[:1]
+    assert locate(one, (W, H), 1.0) is None
+    assert locate(one, (W, H), 1.0, reckoned=game.fleet) is not None
+
+
+def test_two_names_well_apart_do_unless_something_contradicts_them():
+    seen = sorted(Game("London", names=1.0).parse(FRAME), key=lambda p: p.pix_cx)
+    pair = [seen[0], seen[-1]]
+    assert locate(pair, (W, H), 1.0) is not None
+    assert locate(pair, (W, H), _ONE_LEVEL_IN) is None, "they agree only at the true level"
+    pair[0].pix_cx += 300
+    assert locate(pair, (W, H), 1.0) is None
+
+
+def test_a_move_the_swipe_cannot_have_made_is_not_believed():
+    """The numbers under the ports are all alike, and matched each other (live 2026-12-21)."""
+    assert not _fits((-336, 370), (-1600, 699))
+    assert _fits((-1604, 606), (-1600, 699))
+    assert _fits((0, 0), (-1600, 699)), "dropped"
+    assert _fits((-1604, 0), (-1600, 699)), "the northern edge"
+
+
+def test_a_false_measurement_is_put_right_by_one_name_in_full():
+    """Zoomed back in over the wrong place, the one port there says so."""
+    act, steer, game = WorldMapActivity(), MapSteering(), Game("London", names=1.0)
+    act._zoom_set, steer.centre = True, sd.village_position("Svear Village")
+    x, y = sd.port_position("Dikson")
+    one = VisiblePort("dikson", "Dikson", x, y, 767, 268, "Dikson")
+    with mock.patch("vision.world_map_parser.parse_visible_ports", lambda *_: [one]):
+        steer._measure(act, FRAME)
+    assert abs(steer.centre[0] - 7122) < 2 and abs(steer.centre[1] - 423) < 2
+
+
+def test_after_a_close_look_it_does_not_travel_zoomed_in():
+    game = Game("London", drop=0, names=1.0)
+    hidden, looks = game.parse, []
+
+    def parse(f, *a):                    # the name shows only from the second start on
+        looks.append(game.log.count("home"))
+        return [p for p in hidden(f, *a) if p.name != "Nagasaki" or looks[-1]]
+    game.parse = parse
+    assert game.play("Nagasaki")
+    assert game.log.count("swipe") <= 10, game.log
