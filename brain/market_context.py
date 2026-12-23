@@ -193,7 +193,12 @@ def _which_card(card: str, dialog, elements=()) -> Optional[str]:
         return RESTOCK_PROMPT
     if _is_result(card, dialog):
         return RESULT_DIALOG
-    if _any(card, _NEGOTIATION_MARKS):
+    if _any(card, _NEGOTIATION_MARKS) or any(
+            "attempt negotiation" in (getattr(e, "label", "") or "").lower()
+            for e in elements or ()):
+        # THE TITLE, WHEREVER IT WAS READ. The portraits stretch the modelled card over the page
+        # and its body can keep only 'Sell | Success | No'. Live 2026-12-22 at Edinburgh that was
+        # a confirm card, and the haggle was declined. The page says "Nego. Chance", never this.
         return NEGOTIATION
     if _has_keypad(elements):
         # INNERMOST WINS. The keypad opens OVER the Trade Goods Info card, so both are on

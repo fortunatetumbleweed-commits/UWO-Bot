@@ -255,6 +255,24 @@ class AHaggleIsTriedOnlyWithNothingToLose(unittest.TestCase):
         self.assertEqual(self._answers("751,028,796", confirmed=False), [self.NO])
 
 
+class AHaggleWhoseTitleTheCardLost(unittest.TestCase):
+    """Live 2026-12-22 at Edinburgh: the modelled card's body was the page's 'Sell | Success', with
+    a lone 'No'. That read as a confirm card, and a free 28% was declined."""
+
+    def _which(self, *labels):
+        dialog = types.SimpleNamespace(
+            body_text=("Sell", "1,231/5,373", "Success"), title_bar=None,
+            actions=(types.SimpleNamespace(label="No", is_positive=False),))
+        elements = [types.SimpleNamespace(label=l, bbox=(0, 0, 10, 10)) for l in labels]
+        return ctx._which_card(ctx._card_text(dialog, ""), dialog, elements)
+
+    def test_the_title_anywhere_on_the_frame_names_it(self):
+        self.assertEqual(self._which("Attempt Negotiation", "Use 1 chance"), ctx.NEGOTIATION)
+
+    def test_the_page_behind_does_not(self):
+        self.assertEqual(self._which("Nego. Chance", "Success Rate"), ctx.CONFIRM_DIALOG)
+
+
 class OnlyTheResultCardWritesTheLedger(unittest.TestCase):
     """FC-2: a purchase was recorded that never happened — no result card, no goods, an
     entry anyway. Writing only from here makes that unreachable."""
