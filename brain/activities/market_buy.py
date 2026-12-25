@@ -99,7 +99,12 @@ def _cart_reading_is_doubtful(commit) -> bool:
     Both halves of that are Guiding Principle #3: an empty shelf has two causes, and so
     does a zero cost. An unreadable cart is a reason to LOOK AGAIN, never a reason to pay.
     """
-    return any(ch.isdigit() for ch in str(getattr(commit, "verb", "") or ""))
+    if any(ch.isdigit() for ch in str(getattr(commit, "verb", "") or "")):
+        return True
+    # Or a price that IS in the cost field and is not a number: `770 94,` for 94,770 (live
+    # 2026-12-24 at Bremen, two refreshes). A readable price never gets here, and an empty
+    # cart shows nothing or 0.
+    return any(ch in "123456789" for ch in str(getattr(commit, "cost", "") or ""))
 
 
 def _tap_the_restock_control(frame, tap_fn, good: str) -> dict:
@@ -462,12 +467,12 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         # Madeira ~110 Raisin; ten refreshes and 45 minutes still left Raisin short, capping
         # the barter at 6 rounds. Report it and let the mission choose, rather than paying
         # eleven gems at a time to find out.
-        # A SEVENTH OF THE NEED IS WORTH STAYING FOR. The season is already recorded — by
+        # A FIFTH OF THE NEED IS WORTH STAYING FOR. The season is already recorded — by
         # `_note_seasons`, on sight — so the next plan can prefer another port either way.
         # What is decided here is only whether to keep working THIS one, and a port that
         # covers a round is worth another gem (user, 2026-09-09).
         if (_season_here(port, empty[0]) == "low"
-                and not _a_port_worth_working(state, empty[0], orders)):
+                and not _a_port_worth_working(state, empty[0], orders, port)):
             # BUY WHAT IS HERE AND LEAVE (user, 2026-09-07: "if the stock is low, instead of
             # refreshing, just buy what is at the market and leave the market and report low
             # stock"). Everything buyable was staged above; only an empty shelf reaches here,
@@ -477,18 +482,18 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
             # one-frame fluke. Live 2026-09-07 at Madeira the ribbon read `low` on every one
             # of six looks across nine minutes — the reading is not the doubtful part. The two
             # gems bought ~110 Raisin apiece and delayed the report that matters.
-            seen = int((getattr(state, "shelf_seen", None) or {}).get(empty[0].lower(), 0))
+            seen = _shelf_here(state, empty[0], port)
             logger.info(f"[{port}] {empty[0]!r} is scarce here and this port held only "
-                        f"{seen} — under a seventh of what is still needed, so buying what "
+                        f"{seen} — under a fifth of what is still needed, so buying what "
                         "was on the shelf and reporting rather than paying for more")
             return {"do": "finished", "season": "low", "good": empty[0],
                     "why": (f"{empty[0]!r} is scarce here this season and the shelf held "
-                            f"{seen} — under a seventh of the need, so this port is not "
+                            f"{seen} — under a fifth of the need, so this port is not "
                             "worth another refresh")}
         if _season_here(port, empty[0]) == "low":
             logger.info(f"[{port}] {empty[0]!r} is scarce here, but the shelf held "
-                        f"{int((getattr(state, 'shelf_seen', None) or {}).get(empty[0].lower(), 0))}"
-                        " — at least a seventh of what is needed, so it is worth refreshing")
+                        f"{_shelf_here(state, empty[0], port)}"
+                        " — at least a fifth of what is needed, so it is worth refreshing")
         # ONE TAP, THEN HAND BACK. This used to call `refresh_market`, which captured a fresh
         # frame, tapped the control, captured again to find the Replenish-Stock OK by OCR,
         # tapped that, captured a third time to verify the tile, and could SLEEP up to 90
@@ -565,34 +570,27 @@ def _note_shelf(state, orders: Mapping, goods: Mapping) -> None:
             seen[key] = qty
 
 
-# A PORT IS WORTH WORKING IF IT COVERS A SEVENTH OF WHAT IS LEFT (user, 2026-09-09: "we only
-# record it as low stock and abandon buying if the stock is less than 1/7 of the need...
-# But we continue to buy if it has more than 1/7 of needed materials").
-#
-# A seventh is one barter round's worth of a seven-round plan, which is the smallest amount
-# that still buys something the mission can use. The numbers this replaces are its own
-# argument: live 2026-09-06 Faro returned ~457 Pig a refresh against a need of 1,081 — well
-# over the 154 threshold and worth staying for — while Madeira returned ~110 Raisin, under
-# it, and ten refreshes there still left the barter capped at six rounds.
+# A PORT IS WORTH WORKING IF ITS SHELF COVERS A FIFTH OF WHAT IS LEFT (user, 2026-12-24: "even it is
+# scarce, it should still buy at least once, only if the amount is less than 1/5 of the needed
+# should the port try another port"; a seventh before that). What is on the shelf is always bought
+# first — this decides only whether to pay for another.
 #
 # THE SHELF ON ARRIVAL IS THE REFRESH YIELD. A port stocks the same amount of a good for the
-# whole season, and a refresh returns that same amount again (user, 2026-09-09: "the stock at
-# one port is always the same for the same season, when you refresh, it is always the same
-# amount"). So the quantity read off the tile is not a hopeful proxy for what a gem would
-# buy — it IS what a gem buys, every time.
+# whole season, and a refresh returns that same amount again (user, 2026-09-09), so "at least a
+# fifth" is "no more than five refreshes". Live 2026-09-06 against a need of 1,081: Faro's ~457 Pig
+# is worth staying for, Madeira's ~110 Raisin is not.
 #
-# Which makes the threshold exact rather than a rule of thumb: covering the need takes
-# `ceil(outstanding / shelf)` refreshes, so "at least a seventh" is precisely "no more than
-# seven gems". Madeira's 110 against 1,081 needed ten; Faro's 457 needed three.
-#
-# The SEASON is recorded either way, so the next plan can prefer another port regardless.
-# What the threshold decides is only whether to keep buying HERE, now.
-_WORTH_WORKING_FRACTION = 7
+# The SEASON is recorded either way. The number itself is the planner's, in `gathering_solver`.
 
 
-def _a_port_worth_working(state, material: str, orders: Mapping) -> bool:
-    """Did this port hold at least a seventh of what is still needed of `material`?"""
-    seen = int((getattr(state, "shelf_seen", None) or {}).get(str(material).lower(), 0))
+def _a_port_worth_working(state, material: str, orders: Mapping, port: str = "") -> bool:
+    """Does this port's shelf hold at least a fifth of what is still needed of `material`?
+
+    A shelf already empty on arrival says nothing of what a refresh brings; the amount recorded for
+    this port does. Without it, a restart after buying the shelf out left the port.
+    """
+    from brain.gathering_solver import shelf_is_worth_working
+    seen = _shelf_here(state, material, port)
     try:
         from actions.buy_materials import material_states
         if state.ledger is None:
@@ -602,9 +600,20 @@ def _a_port_worth_working(state, material: str, orders: Mapping) -> bool:
     except Exception as exc:                      # noqa: BLE001 — a judgement, never a crash
         logger.debug(f"[market] could not weigh the shelf against the need: {exc}")
         return seen > 0
-    if outstanding <= 0:
-        return False                              # nothing left to want here
-    return seen * _WORTH_WORKING_FRACTION >= outstanding
+    return shelf_is_worth_working(seen, outstanding)
+
+
+def _shelf_here(state, material: str, port: str) -> int:
+    """The most seen on this shelf this visit, else what was recorded for the port, else 0."""
+    seen = int((getattr(state, "shelf_seen", None) or {}).get(str(material).lower(), 0))
+    if seen or not port:
+        return seen
+    try:
+        from memory.market_kb import shelf_of
+        return int(shelf_of(port, material) or 0)
+    except Exception as exc:                      # noqa: BLE001 — unknown is not a crash
+        logger.debug(f"[market] no recorded shelf: {exc}")
+        return 0
 
 
 def _note_seasons(port: str, orders: Mapping, goods: Mapping) -> None:
@@ -622,7 +631,7 @@ def _note_seasons(port: str, orders: Mapping, goods: Mapping) -> None:
             if good is None or getattr(good, "sold_out", False):
                 continue          # a sold-out tile has no readable season — see `tile_season`
             # AND HOW MUCH, not only how scarce. The quantity is what lets the PLANNER apply
-            # the same seventh-of-the-need test this visit applies at the shelf; without it
+            # the same fifth-of-the-need test this visit applies at the shelf; without it
             # a port that would cover the need in three refreshes is refused before sailing.
             try:
                 shelf = int(getattr(good, "available_qty", None) or 0) or None

@@ -293,10 +293,12 @@ def detect_commit_buttons(elements, frame: Image.Image,
             v2, c2 = _split_verb_cost(read_text(frame.crop((cut, y1, x2, y2))))
             verb = verb or v2
             cost = cost or c2
-        if not cost:
-            # The re-OCR lost the price (or there is none). Ask the parse before
-            # concluding the cart is empty — see `_cost_from_elements`.
-            cost = _cost_from_elements(elements, x1, y1, x2, y2)
+        if not cost or len(cost.split()) > 1:
+            # The re-OCR lost the price (or there is none), or read it in PIECES. Ask the
+            # parse before concluding the cart is empty — see `_cost_from_elements`.
+            # Pieces: live 2026-12-24 at Bremen `94,770` came back as `770 94,`, which is no
+            # number, so a loaded cart read as empty and two refreshes were bought.
+            cost = _cost_from_elements(elements, x1, y1, x2, y2) or cost
         if _is_tile_banner(verb):
             # A LABEL, NOT A CONTROL — see `_TILE_BANNERS`. Tapping it taps the tile.
             logger.debug(f"[commit] ignoring the {verb!r} banner at "

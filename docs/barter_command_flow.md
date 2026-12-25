@@ -178,7 +178,9 @@ Antalya for mutton will save the overall sailing time"*.
 `brain/gathering_solver._shortest_trip` compares whole trips, from where the fleet is, through a
 port for each material, to the village, in days by sea (`brain/sea_distance.py`). Argan Oil from
 Kokkola: about 34 days at most by way of Narvik, 30 by way of Antalya. Two things count besides
-sailing: each stop is a day, and a port where the material is scarce this season is about four.
+sailing: each stop is a day, and a port where the material is scarce this season and the shelf is known to hold less than a fifth
+of the need, or was never measured, is about four. A scarce port that holds a fifth or more is an
+ordinary stop (user, 2026-12-24).
 
 `MissionRunner` asks the same question again after every leg, for the gathers still left, so a
 detour changes the plan instead of breaking it.

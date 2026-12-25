@@ -83,6 +83,36 @@ class AnUnreadableCartIsNotAnEmptyOne(unittest.TestCase):
         self.assertFalse(_cart_reading_is_doubtful(types.SimpleNamespace(verb="Purchase")))
 
 
+class APriceReadInPiecesIsStillAPrice(unittest.TestCase):
+    """Live 2026-12-24 at Bremen: `94,770` re-OCR'd as `770 94,` with 486 Flour in the cart."""
+
+    def _detect(self, elements, text):
+        from PIL import Image
+        from vision.region_detectors import commit_button as cb
+        pill = types.SimpleNamespace(element_type="button", label="", content="", cx=2077,
+                                     cy=998, x1=1802, y1=960, x2=2352, y2=1036)
+        with mock.patch.object(cb, "read_text", return_value=text), \
+             mock.patch.object(cb, "yellow_fraction", return_value=0.37), \
+             mock.patch.object(cb, "_drop_anything_inside_a_goods_tile",
+                               side_effect=lambda out, *_: out):
+            return cb.detect_commit_buttons([pill] + elements,
+                                            Image.new("RGB", (2400, 1080)))[0]
+
+    def test_the_parse_mends_it(self):
+        got = self._detect([_el("94,770", 2077, 998)], "770 94, Purchase")
+        self.assertEqual("94,770", got.cost)
+
+    def test_unmended_it_is_doubtful_and_never_a_number(self):
+        from actions.buy_materials import _cost_of
+        got = self._detect([], "770 94, Purchase")
+        self.assertEqual(0, _cost_of(got))
+        self.assertTrue(_cart_reading_is_doubtful(got))
+
+    def test_a_zero_price_is_an_empty_cart(self):
+        self.assertFalse(_cart_reading_is_doubtful(
+            types.SimpleNamespace(verb="Purchase", cost="0")))
+
+
 class Tile:
     def __init__(self, name, qty, active=True):
         self.name, self.available_qty = name, qty

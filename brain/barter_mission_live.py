@@ -147,6 +147,8 @@ class TaskPlan:
     # Materials whose EVERY known source is recorded scarce this season. A finding, not a
     # verdict — the caller decides whether that is a reason to stay home.
     low_everywhere: list = field(default_factory=list)
+    # What the barter takes of EVERY material, aboard already or not. `needs` is what is short of it.
+    keep: dict = field(default_factory=dict)
 
 
 def plan_barter_task(recipe: BarterRecipe, village: str, sell_port: str,
@@ -160,6 +162,7 @@ def plan_barter_task(recipe: BarterRecipe, village: str, sell_port: str,
     remote village check (quantities refresh every ~6h, so the KB copy is only a
     fallback for callers that have no fresh check)."""
     needs = dict(needs) if needs is not None else compute_material_needs(recipe, rounds)
+    whole = dict(needs)
 
     # BUY ONLY THE SHORTFALL. `already_held` is what the hold was just measured to contain —
     # after a surplus clear the mission has that number in hand, so the gather legs for
@@ -196,14 +199,18 @@ def plan_barter_task(recipe: BarterRecipe, village: str, sell_port: str,
     if gp.low_everywhere:
         logger.warning(f"[plan] every known source is scarce this season for "
                        f"{sorted(gp.low_everywhere)} — this task is not profitable now")
-    purchases = assign_purchases(gp.route, sources, needs)
+    # AN ORDER IS WHAT TO HOLD, NOT WHAT TO ADD: the market counts the hold against it, and the trim
+    # sells down to it. Live 2026-12-22 a restarted mission had 1,760 Honey aboard, 1,162 needed: with
+    # only the shortfall in the plan the excess was never sold, and the hold had no room for the Butter.
+    # Given a shortfall of 236 Butter with 345 aboard, it would have sold 109 of them and called it met.
+    purchases = assign_purchases(gp.route, sources, {m: whole[m] for m in needs})
     out_per_round = output_per_round if output_per_round is not None else (
         (recipe.output_per_round or {}).get("Neutral") or 0)
     return TaskPlan(good=recipe.good, village=village, sell_port=sell_port,
                     rounds=rounds, needs=needs, gather_route=gp.route,
                     purchases=purchases, unsourced=sorted(gp.unsourced),
                     total_output=out_per_round * rounds,
-                    low_everywhere=sorted(gp.low_everywhere))
+                    low_everywhere=sorted(gp.low_everywhere), keep=whole)
 
 
 def _strip_accents(s: str) -> str:

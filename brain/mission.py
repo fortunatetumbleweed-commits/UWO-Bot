@@ -119,7 +119,9 @@ def build_barter_graph(opp: Opportunity, plan, tail: Optional[MissionTail] = Non
     #
     # So: clear the non-materials and trim the materials to plan BEFORE buying anything, and
     # trim again after, because whole-shelf buying always overshoots.
-    keep_qty = dict(getattr(plan, "needs", {}) or {})
+    # The WHOLE of what the barter takes, not the shortfall `needs` may have been cut to.
+    keep = getattr(plan, "keep", None)
+    keep_qty = dict((keep if isinstance(keep, dict) else None) or getattr(plan, "needs", {}) or {})
     before = SubTask("trim_before_gather", "sell_surplus", "",
                      params={"good": opp.good, "keep_qty": keep_qty, "clear": True},
                      optional=True)          # an optimisation, not a precondition

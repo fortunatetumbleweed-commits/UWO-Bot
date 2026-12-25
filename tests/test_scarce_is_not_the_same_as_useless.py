@@ -9,7 +9,7 @@ rounds' worth the night before, and the planner had no way to know: a season rec
 `{state, seen_at}` and no quantity, so it knew a port was scarce and nothing more.
 
 A port stocks the same amount all season and a refresh returns that same amount again, so a
-shelf covering a seventh of the need is at most seven gems from covering it entirely. That
+shelf covering a fifth of the need is at most five gems from covering it entirely. That
 is the test `market_buy` already applies at the shelf; this is the same test applied before
 setting out, so the two layers cannot disagree.
 """
@@ -37,7 +37,7 @@ class ScarceButSufficientIsWorthSailingTo(unittest.TestCase):
     def test_the_run_that_was_wrongly_refused(self):
         gp = _plan({"Faro": 457, "Gijón": 400})
         self.assertEqual(set(), gp.low_everywhere,
-                         "both clear a seventh of 1,254 — three gems each, not futile")
+                         "both clear a fifth of 1,254 — three gems each, not futile")
 
     def test_one_sufficient_port_is_enough(self):
         gp = _plan({"Faro": 20, "Gijón": 400})
@@ -48,10 +48,32 @@ class ScarceButSufficientIsWorthSailingTo(unittest.TestCase):
         self.assertEqual({"Pig"}, gp.low_everywhere,
                          "sixty gems is not a plan — the rule's real job is untouched")
 
-    def test_the_boundary_is_a_seventh(self):
+    def test_the_boundary_is_a_fifth(self):
         want = 1254
-        self.assertEqual(set(), _plan({"Faro": want // 7 + 1, "Gijón": 0}).low_everywhere)
-        self.assertEqual({"Pig"}, _plan({"Faro": want // 7 - 1, "Gijón": 0}).low_everywhere)
+        self.assertEqual(set(), _plan({"Faro": want // 5 + 1, "Gijón": 0}).low_everywhere)
+        self.assertEqual({"Pig"}, _plan({"Faro": want // 5 - 1, "Gijón": 0}).low_everywhere)
+
+
+class AScarcePortWithEnoughIsNotLeftForAnother(unittest.TestCase):
+    """Live 2026-12-24: standing in Bremen, 486 Flour a shelf against 1,295, the plan sailed to
+    Lübeck because Bremen was marked scarce. Lübeck held 486 too."""
+
+    def _route(self, shelf):
+        return plan_gathering(
+            ["Flour"], {"Flour": ["Bremen", "Lübeck"]},
+            {"Bremen": (0, 0), "Lübeck": (100, 0)}, start=(0, 0), quantities={"Flour": 1295},
+            season_fn=lambda p, m: "low" if p == "Bremen" else None,
+            shelf_fn=lambda p, m: shelf if p == "Bremen" else None).route
+
+    def test_a_fifth_of_the_need_keeps_it(self):
+        self.assertEqual(["Bremen"], self._route(486))
+        self.assertEqual(["Bremen"], self._route(259))
+
+    def test_less_than_a_fifth_tries_the_other(self):
+        self.assertEqual(["Lübeck"], self._route(258))
+
+    def test_scarce_with_no_amount_on_record_tries_the_other(self):
+        self.assertEqual(["Lübeck"], self._route(None))
 
 
 class WhatIsNotKnownIsNotAssumed(unittest.TestCase):

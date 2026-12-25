@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from brain.activities.route_planner import PlanRoute, keep_route, kept_route
+from brain.activities.route_planner import PlanRoute, keep_route, kept_route, known_stops
 from brain.activities.sea import ArriveAshore
 from brain.dispatcher import BLOCKED, FINISHED
 from brain.sail_runner import ARRIVED, SailRunner, _same_place
@@ -49,8 +49,10 @@ class RouteRunner:
     _asked_where: bool = False
     _arrival_unread: bool = False     # arrived with no port name read; reading it first
     _arrival_looks: int = 0
+    _state: Any = None
 
     def next_goal(self, result: Optional[Any], state: Any) -> Optional[Any]:
+        self._state = state
         where = getattr(state, "state", None)
         if where in _AT_SEA:
             self._here = None
@@ -96,7 +98,7 @@ class RouteRunner:
             kept = kept_route(self._here, self.to) if self.keep and not self.plan_only else None
             if kept:
                 logger.info(f"[route] sailing {kept!r}, the route kept for {self.to}")
-                self.route = kept
+                self.route, self.stops = kept, known_stops(self._here, self.to)
                 self._voyage = SailRunner(kept, kind="route")
                 return self.next_goal(None, state)
             self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days)
@@ -122,7 +124,17 @@ class RouteRunner:
                       f"{self.to} is one leg away")
             return
         self._voyage = (SailRunner(self.route, kind="route") if self.route
-                        else SailRunner(self.to))
+                        else SailRunner(self.stops[-1] if self.stops else self.to))
+
+    def _on_from(self, port: str):
+        """Ashore where a route planned a leg short ends: the last leg is sailed straight. None when
+        this is not that port."""
+        if not self.stops or not _same_place(port, self.stops[-1]):
+            return None
+        logger.info(f"[route] {port} is where the route ends — sailing straight to {self.to}")
+        self.stops, self._voyage = [], SailRunner(self.to)
+        self._arrival_looks = 0
+        return self._voyage.next_goal(None, self._state)
 
     def _voyage_over(self):
         voyage, self._voyage = self._voyage, None
@@ -134,7 +146,7 @@ class RouteRunner:
             # at None, not Kochi". Go and read it on the overworld, then judge.
             return self._read_the_arrival()
         if not _same_place(voyage.port, self.to):
-            return self._end(FAILED, f"ashore at {voyage.port}, not {self.to}")
+            return self._on_from(voyage.port) or self._end(FAILED, f"ashore at {voyage.port}, not {self.to}")
         return self._end(DONE, f"arrived at {self.to}")
 
     def _read_the_arrival(self):
@@ -157,7 +169,7 @@ class RouteRunner:
             return self._end(FAILED, f"ashore after the route to {self.to}, and no port name "
                                      "could be read")
         if not _same_place(self._here, self.to):
-            return self._end(FAILED, f"ashore at {self._here}, not {self.to}")
+            return self._on_from(self._here) or self._end(FAILED, f"ashore at {self._here}, not {self.to}")
         return self._end(DONE, f"arrived at {self.to}")
 
     def _end(self, status: str, why: str) -> None:

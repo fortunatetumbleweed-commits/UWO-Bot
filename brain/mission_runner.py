@@ -712,8 +712,8 @@ class MissionRunner:
                 other.deps = tuple(other.deps or ()) + (ident,)
 
     def _another_source(self, material: str, tried: set) -> Optional[str]:
-        """A PORT that sells `material`, untried; one known scarce there only when no other is left
-        and its recorded shelf is worth working.
+        """A PORT that sells `material`, untried; one known scarce there only when its recorded
+        shelf holds a fifth of what is still needed.
 
         PORTS ONLY. A village is a real source — some materials are sold at both, some at
         only one — but reaching one is a barter on a different world-map tab, not a market
@@ -732,10 +732,10 @@ class MissionRunner:
             from memory.barter_kb import load_recipe
             from memory.market_kb import season_of, shelf_of
             from memory.places import resolve_source_port
+            from brain.gathering_solver import shelf_is_worth_working
             recipe = load_recipe(self.good)
             row = (getattr(self, "_last_materials", None) or {}).get(material) or {}
             outstanding = int(row.get("want") or 0) - int(row.get("have") or 0)
-            scarce = []
             for inp in (getattr(recipe, "inputs", None) or []):
                 if str(inp.material).lower() != str(material).lower():
                     continue
@@ -749,21 +749,15 @@ class MissionRunner:
                         logger.info(f"[mission_runner] {port!r} is not a port — not routing "
                                     f"{material} there")
                         continue
-                    if season_of(port, material) == "low":
-                        logger.info(f"[mission_runner] skipping {port} for {material} — "
-                                    "recorded scarce there this season")
-                        scarce.append((shelf_of(port, material) or 0, port))
+                    # SCARCE IS NOT USELESS, by the market's own test. Live 2026-12-18 Kozhikode
+                    # (205 a shelf) had filled the Tucano run; recorded scarce, it was skipped for
+                    # Mura, which would have sailed with one round.
+                    shelf = shelf_of(port, material) or 0
+                    if (season_of(port, material) == "low"
+                            and not shelf_is_worth_working(shelf, outstanding)):
+                        logger.info(f"[mission_runner] skipping {port} for {material} — scarce "
+                                    f"there this season, {shelf} a shelf against {outstanding}")
                         continue
-                    return port
-            # SCARCE BEATS NONE, by the market's own test: a shelf covering a seventh of the need
-            # is refreshed, not left. Live 2026-12-18 Kozhikode (205 a shelf) had filled the Tucano
-            # run; recorded scarce, it was skipped for Mura, which would have sailed with one round.
-            from brain.activities.market_buy import _WORTH_WORKING_FRACTION
-            if scarce:
-                shelf, port = max(scarce)
-                if outstanding > 0 and shelf * _WORTH_WORKING_FRACTION >= outstanding:
-                    logger.info(f"[mission_runner] no better source of {material} — {port} is "
-                                f"scarce, but holds {shelf} a shelf against {outstanding}")
                     return port
         except Exception as exc:              # noqa: BLE001 — no alternative is not a crash
             logger.debug(f"[mission_runner] could not look for another source: {exc}")

@@ -66,3 +66,32 @@ class TestShortfallOnly:
 
     def test_material_names_match_case_insensitively(self):
         assert _plan({"Textiles": 100}, {"textiles": 900}) == {}
+
+
+class TestTheAmountsAreTotals:
+    """Live 2026-12-22 at London: 1,760 Honey aboard, 1,162 needed, and a restarted mission kept it
+    all, so there was no room for the Butter. The shortfall picks the ports; the orders and the trim
+    are counted against the whole hold."""
+
+    def _graph(self):
+        from types import SimpleNamespace
+
+        from brain.mission import build_barter_graph
+        recipe = mock.MagicMock(good="Holiday Cookie", output_per_round={"Neutral": 708})
+        with mock.patch("brain.barter_mission_live.material_sources_from_recipe",
+                        return_value={"Butter": ["London"], "Honey": ["Brunei"]}), \
+             mock.patch("brain.barter_mission_live.plan_gathering") as pg:
+            pg.return_value = mock.MagicMock(route=["London"], unsourced=set(), total_distance=3.0)
+            plan = plan_barter_task(recipe, "Svear Village", "Kokkola", 7, {}, (0, 0),
+                                    needs={"Butter": 581, "Honey": 1162}, output_per_round=708,
+                                    already_held={"butter": 345, "honey": 1760})
+        return build_barter_graph(SimpleNamespace(good="Holiday Cookie", village="Svear Village",
+                                                  sell_port="Kokkola", rounds=7), plan)
+
+    def test_the_order_is_what_to_hold_not_what_to_add(self):
+        gathers = [t for t in self._graph() if t.kind == "gather"]
+        assert [(g.location, g.params["orders"]) for g in gathers] == [("London", {"Butter": 581})]
+
+    def test_every_trim_keeps_the_whole_need_and_no_more(self):
+        kept = [t.params["keep_qty"] for t in self._graph() if "keep_qty" in t.params]
+        assert len(kept) == 3 and all(k == {"Butter": 581, "Honey": 1162} for k in kept)

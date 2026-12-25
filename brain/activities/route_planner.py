@@ -69,6 +69,9 @@ _CASTLE_OVER_NAMED = 12
 # Zoomed in a level, about the middle, a point moves 2.84 times as far out: this near the middle,
 # a port and the name under it stay on the screen. Fractions of the frame.
 _ZOOM_SAFE = (0.36, 0.37, 0.64, 0.63)
+# The same for the closest level, two in, where a point moves 8.7 times as far out: clear of the
+# title above and the planner's hint and buttons below.
+_DEEP_SAFE = (0.465, 0.46, 0.535, 0.53)
 
 
 @dataclass(frozen=True)
@@ -211,6 +214,10 @@ class RoutePlanning:
         self.zoom_back = False                 # tapped one level in: out again before judging it
         self.look_close = 0                    # 1: zoomed in to read a hidden chip; 2: has looked
         self.close_days: Optional[int] = None  # the days read there
+        self.covered: set = set()              # ports whose name cannot be read one level in
+        self.deep = False                      # zoomed in to the closest level
+        self.deep_from = None                  # the map one level in, before that zoom
+        self.short = False             # the route ends a leg short of a port that cannot be named
 
     # ── the cards ────────────────────────────────────────────────────────────
     def on_card(self, goal, frame, els) -> Optional[ActivityResult]:
@@ -249,8 +256,9 @@ class RoutePlanning:
         rows = rp.route_rows_read_closely(frame, els)
         names = [n for n, _ in rows]
         if self.direct:
-            return ActivityResult(FINISHED, {"route": None, "stops": [goal.to]},
-                                  detail=f"{goal.to} is one leg away: no route is needed")
+            stops = list(self.stops) or [goal.to]
+            return ActivityResult(FINISHED, {"route": None, "stops": stops},
+                                  detail=f"{stops[-1]} is one leg away: no route is needed")
         # SAVE PRESSED IS ENOUGH: the card may be answered by someone else. Live 2026-12-18 it came
         # up over a screen read as unknown, the dispatcher's rule said OK, and the list came back
         # with the route saved and nobody here knowing.
@@ -351,6 +359,10 @@ class RoutePlanning:
             # My Location puts the fleet's port, the number under its castle, in the middle.
             self.anchor = ((frame.width / 2, frame.height / 2), origin)
 
+        if self.zoom_back and self.deep:
+            self.deep = False
+            ui.zoom_map_out(frame=frame, why=f"route: one level out, {self.trying[0]} tapped")
+            return self._did(goal, f"one level out, {self.trying[0]} tapped")
         if self.zoom_back:
             self.zoom_back = False
             self._read_close(frame)
@@ -369,13 +381,14 @@ class RoutePlanning:
                                    "castle", els, rp.last_disc(frame))
 
         here = self.stops[-1] if self.stops else goal.origin
-        if self.stops and self.stops[-1] == goal.to:
-            if len(self.stops) == 1:
+        if self.short or (self.stops and self.stops[-1] == goal.to):
+            if len(self.stops) <= 1:
                 cancel = rp.buttons(els).get("cancel")
                 if cancel is None:
                     return ActivityResult(UNREAD, {}, detail="the planner's Cancel is not in view")
                 self.direct = True
-                ui.tap_element(cancel, why=f"route: {goal.to} is one leg away, no route is needed")
+                ui.tap_element(cancel, why=f"route: {(self.stops or [goal.to])[-1]} is one leg away, "
+                                           "no route is needed")
                 return self._did(goal, "left the planner: one leg is enough")
             # SAVE IS PRESSED ONCE. Once its card is answered the planner lingers a moment, Save
             # still gold, and then gives way to the route list: a second press, live 2026-12-17,
@@ -411,7 +424,8 @@ class RoutePlanning:
         plate = named or self._predict(name, frame)
         # Where the map will not move, the port is tapped where the chart puts it: zoomed in about
         # the middle, it would leave the screen. The badge check below still guards the tap.
-        box = _ANYWHERE if self.at_edge else _SAFE if named else _ZOOM_SAFE
+        box = (_ANYWHERE if self.at_edge else _SAFE if named else
+               _DEEP_SAFE if name in self.covered else _ZOOM_SAFE)
         if not _inside(plate, frame, box):
             return self._drag_towards(goal, name, plate, frame, els)
         by_name = named is None and _inside(plate, frame, _ZOOM_SAFE)
@@ -438,20 +452,31 @@ class RoutePlanning:
 
     def _read_the_name(self, goal, frame, els) -> ActivityResult:
         """One level in: where is the port's number, by its name? Then back out, where the route is
-        planned, with that place to tap. A name not in view passes the port over."""
+        planned, with that place to tap. A name that cannot be read is looked for at the closest
+        level, and tapped there; one not in view there either passes the port over."""
         from actions import ui
-        from brain.activities.world_map import _ONE_LEVEL_OUT
+        from brain.activities.world_map import _ONE_LEVEL_IN, _ONE_LEVEL_OUT
         from vision.region_detectors import route_planner as rp
         name, self.closer = self.closer, None
+        if self.deep and self.deep_from is not None:
+            before, self.deep_from = self.deep_from, None
+            if _unchanged(before, frame):
+                self.closer = name
+                ui.zoom_map_in(frame=frame, why="route: the last zoom changed nothing")
+                return self._did(goal, "zoomed in again")
         at = rp.plate_of(name, frame, els)
+        if at is None and not self.deep and (
+                name not in self.covered or _inside(self._predict(name, frame), frame, _DEEP_SAFE)):
+            return self._separate(goal, name, frame)
         label = rp.name_label(name, frame, els) if at else None
-        if at is not None and label is not None and rp.crowded(at, els):
+        if at is not None and label is not None and (self.deep or rp.crowded(at, els)):
             # CROWDED PORTS ARE TAPPED BY NAME, ONE LEVEL IN (user, 2026-12-20). From where the route
             # is planned Kochi's castle and Kozhikode's are 42 px apart; one level in there are no
             # castles, but each name is a target of its own. The stop is judged from where routes
             # are planned, against where its castle stands there, so the map goes back out first.
             mx, my = frame.width / 2, frame.height / 2
-            out = (mx + (at[0] - mx) * _ONE_LEVEL_OUT, my + (at[1] - my) * _ONE_LEVEL_OUT)
+            k = _ONE_LEVEL_OUT / (_ONE_LEVEL_IN if self.deep else 1.0)
+            out = (mx + (at[0] - mx) * k, my + (at[1] - my) * k)
             again = self.trying is not None and self.trying[0] == name
             self.trying = (name, (round(out[0]), round(out[1]) - _CASTLE_OVER_NAMED))
             if not again:
@@ -462,15 +487,37 @@ class RoutePlanning:
                       why=f"route: add {name} as stop {len(self.stops) + 1}, by its name, the ports "
                           "round it being crowded")
             return self._did(goal, f"tapped {name}'s name, one level in")
+        if self.deep:
+            self.deep = False
+            ui.zoom_map_out(frame=frame, why=f"route: one level out, {name} not named close up")
         ui.zoom_map_out(frame=frame, why=f"route: back out, {name} found" if at else
                         f"route: back out, {name} not named in view")
         if at is None:
+            if name == goal.to and self._last_leg_is_short(goal):
+                # Its castle is not tapped on the chart's word: another place may lie over it (see
+                # `_separate`). The port list names it plainly, so the last leg is sailed from there.
+                self.short = True
+                return self._did(goal, f"{name} cannot be named: ending the route a leg short of it")
             return self._pass_over(goal, name, "its name is not on the map one level in")
         mx, my = frame.width / 2, frame.height / 2
         self.named = (name, (mx + (at[0] - mx) * _ONE_LEVEL_OUT, my + (at[1] - my) * _ONE_LEVEL_OUT))
         logger.info(f"[route] {name} is named at {at} one level in: its number at "
                     f"{tuple(round(v) for v in self.named[1])}")
         return self._did(goal, f"found {name} by its name")
+
+    def _separate(self, goal, name, frame) -> ActivityResult:
+        """ZOOM IN TO SEPARATE THE PLACES, THEN SELECT (user, 2026-12-22). Live that day the name of
+        Lusitanian Village lay over Porto's one level in, and further out its house lay over Porto's
+        castle. The closest level draws them three times further apart, but shows so little that the
+        port must be in the middle first: if it is not, back out, where it is dragged there."""
+        from actions import ui
+        self.covered.add(name)
+        if not _inside(self._predict(name, frame), frame, _DEEP_SAFE):
+            ui.zoom_map_out(frame=frame, why=f"route: back out, to bring {name} to the middle")
+            return self._did(goal, f"back out to bring {name} to the middle")
+        self.closer, self.deep, self.deep_from = name, True, frame
+        ui.zoom_map_in(frame=frame, why=f"route: {name}'s name is covered: closer, to separate it")
+        return self._did(goal, f"zoomed in further to separate {name} from what covers it")
 
     # ── each tap, checked ────────────────────────────────────────────────────
     def _judge(self, goal, frame, els) -> ActivityResult:
@@ -607,6 +654,14 @@ class RoutePlanning:
         self.undoing += 1
         ui.tap_element(undo, why="route: the last Undo took nothing back")
         return self._did(goal, f"pressed Undo again for {self.undone}, {self.undoing}")
+
+    def _last_leg_is_short(self, goal) -> bool:
+        """Is the destination within one load of supplies of the last stop, by the chart?"""
+        from brain.route_stops import position
+        from brain.sea_distance import sailing_days
+        a, b = position(self.stops[-1] if self.stops else goal.origin), position(goal.to)
+        days = sailing_days(a, b) if a and b else None
+        return days is not None and days <= goal.leg_days
 
     def _pass_over(self, goal, name, why) -> ActivityResult:
         logger.info(f"[route] not {name}: {why}")
@@ -783,6 +838,13 @@ def _marks_nearby(frame):
     except Exception as exc:                         # noqa: BLE001 — OmniParser's boxes remain
         logger.debug(f"[route] marks not read: {exc}")
         return None
+
+
+def _unchanged(before, frame) -> bool:
+    """Is the map just as it was before a zoom?"""
+    from vision.region_detectors.map_shift import map_shift
+    moved = map_shift(before, frame)
+    return moved is not None and max(map(abs, moved)) < 20
 
 
 def _inside(at, frame, box) -> bool:

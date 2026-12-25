@@ -54,10 +54,15 @@ def _season(season_fn, port: str, material: str) -> Optional[str]:
         return None
 
 
-# A seventh of the need is one round of a seven-round plan — the smallest amount that still
-# buys something the mission can use, and with a constant per-season shelf it is exactly
-# "no more than seven gems". Shared with `market_buy._WORTH_WORKING_FRACTION`.
-_WORTH_WORKING_FRACTION = 7
+# A scarce port is left for another only when its shelf holds less than a FIFTH of the need (user,
+# 2026-12-24; it was a seventh). A refresh returns the same shelf again, so a fifth is at most
+# five purchases. The one number for the planner, the market visit and the reroute.
+_WORTH_WORKING_FRACTION = 5
+
+
+def shelf_is_worth_working(shelf, needed) -> bool:
+    """Does a shelf of `shelf` cover at least a fifth of `needed`? Nothing needed is not worth it."""
+    return needed > 0 and (shelf or 0) * _WORTH_WORKING_FRACTION >= needed
 
 
 def _shelf(shelf_fn, port: str, material: str) -> int:
@@ -79,7 +84,8 @@ _DAYS_PER_UNIT = 0.006
 _NO_WAY_KNOWN = 60.0
 
 
-def _shortest_trip(needed, material_sources, port_coords, start, end, days_fn, season_fn) -> tuple:
+def _shortest_trip(needed, material_sources, port_coords, start, end, days_fn, season_fn,
+                   shelf_fn=None, quantities=None) -> tuple:
     """The ports that cover `needed` in the fewest days, from `start` THROUGH to `end`.
 
     This took the nearest port, then the one nearest to that. Live 2026-12-14 for Argan Oil it
@@ -110,6 +116,11 @@ def _shortest_trip(needed, material_sources, port_coords, start, end, days_fn, s
     legs = {(a, b): days(port_coords[a], port_coords[b]) for a in sells for b in sells}
     first = {p: days(start, port_coords[p]) for p in sells}
 
+    def thin(port, m) -> bool:
+        """Scarce here, and not known to hold a fifth of the need."""
+        return (_season(season_fn, port, m) == "low" and not shelf_is_worth_working(
+            _shelf(shelf_fn, port, m), int((quantities or {}).get(m, 0) or 0)))
+
     best = {(frozenset(), None): (0.0, 0.0, ())}        # -> (cost, days sailed, ports)
     for size in range(len(needed)):
         for (have, at), (cost, sailed, ports) in [x for x in best.items() if len(x[0][0]) == size]:
@@ -118,10 +129,11 @@ def _shortest_trip(needed, material_sources, port_coords, start, end, days_fn, s
                 if not new:
                     continue
                 leg = legs[at, port] if at else first[port]
-                # SCARCE HERE THIS SEASON IS A LONGER STOP, about four times, by the measured ratio
-                # (110 Raisin against 457 Pig for the same gems, 2026-09-06).
-                worth = sum(_LOW_SEASON_WEIGHT if _season(season_fn, port, m) == "low" else 1.0
-                            for m in new) / len(new)
+                # A THIN SHELF IS A LONGER STOP, about four times, by the measured ratio (110 Raisin
+                # against 457 Pig for the same gems, 2026-09-06). Scarce alone is not thin: live
+                # 2026-12-24 Bremen, marked scarce with 486 Flour against 1,295, was left for
+                # Lübeck, which held 486 too.
+                worth = sum(_LOW_SEASON_WEIGHT if thin(port, m) else 1.0 for m in new) / len(new)
                 key = (frozenset(have | new), port)
                 trip = (cost + leg + _STOP_DAYS / worth, sailed + leg, ports + (port,))
                 if key not in best or trip[0] < best[key][0]:
@@ -186,14 +198,14 @@ def plan_gathering(needed: Sequence[str],
     uncovered = needed - unsourced
 
     route, total = _shortest_trip(uncovered, material_sources, port_coords, start, end, days_fn,
-                                  season_fn)
+                                  season_fn, shelf_fn, quantities)
     covered = {m for m in uncovered if any(p in material_sources.get(m, ()) for p in route)}
     uncovered = uncovered - covered
 
     # EVERY SOURCE SCARCE IS A DIFFERENT ANSWER FROM "NO SOURCE". Both leave the mission
     # unable to gather, but one is worth waiting out and the other never will be.
     # SCARCE IS NOT THE SAME AS USELESS. A port stocks the same amount all season and a
-    # refresh returns it again, so a shelf covering a seventh of the need is at most seven
+    # refresh returns it again, so a shelf covering a fifth of the need is at most five
     # gems from covering it entirely — worth sailing to, however the ribbon reads (user,
     # 2026-09-09). The same test `market_buy` applies at the shelf, applied before setting
     # out, so the two layers cannot disagree.
@@ -208,9 +220,8 @@ def plan_gathering(needed: Sequence[str],
         if not ports or not all(_season(season_fn, p, m) == "low" for p in ports):
             continue
         want = int((quantities or {}).get(m, 0) or 0)
-        if want > 0 and any(_shelf(shelf_fn, p, m) * _WORTH_WORKING_FRACTION >= want
-                            for p in ports):
-            continue                          # one of them still covers a round's worth
+        if any(shelf_is_worth_working(_shelf(shelf_fn, p, m), want) for p in ports):
+            continue                          # one of them still covers a fifth
         low_everywhere.add(m)
 
     over_cap = False

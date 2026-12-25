@@ -379,6 +379,83 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertEqual(result.status, BLOCKED)
 
 
+class PlacesThatCoverEachOtherAreSeparated(unittest.TestCase):
+    """User, 2026-12-22: zoom in to separate the places, and then select. Live that day the name of
+    Lusitanian Village lay over Porto's one level in, and its house over Porto's castle further out."""
+
+    def _plan(self, unchanged=(), deep_safe=(0, 0, 1, 1), steps=60):
+        screen = _Screen({"C": (9, True), "D": (3, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        levels, real = [], screen.tap_at
+        still = list(unchanged)
+
+        def level():
+            z = [t[1] for t in screen.taps if t[0] == "zoom"]
+            return z.count("in") - z.count("out")
+
+        def tap_at(x, y, **kw):
+            if (x, y) == (777, 333):
+                levels.append(level())
+                screen.taps.append(("tap", (x, y), kw.get("why")))
+                px, py = _named_one_level_in("D", None, None)
+                screen.stops.append(("D", (round(1200 + (px - 1200) * 0.352),
+                                           round(540 + (py - 540) * 0.352) - 12)))
+                return
+            real(x, y, **kw)
+
+        def plate_of(name, frame, els):
+            at = _named_one_level_in(name, frame, els)
+            if name != "D":
+                return at
+            return (1200 + (at[0] - 1200) * 3.07, 540 + (at[1] - 540) * 3.07) if level() >= 2 else None
+
+        screen.tap_at, screen.plate_of = tap_at, plate_of
+        rp, rpa = "vision.region_detectors.route_planner", "brain.activities.route_planner"
+        with patch(f"{rpa}._DEEP_SAFE", deep_safe), \
+                patch(f"{rpa}._unchanged", lambda a, b: still.pop(0) if still else False), \
+                patch(f"{rp}.name_label", lambda name, frame, els: types.SimpleNamespace(cx=777, cy=333)), \
+                patch("actions.ui.drag", lambda *a, **kw: screen.taps.append(("drag", a, kw.get("why")))):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12), steps=steps)
+        return planning, screen, levels, level()
+
+    def test_it_goes_to_the_closest_level_and_taps_the_name_there(self):
+        planning, _, levels, end = self._plan()
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertEqual((levels, end, planning.short), ([2], 0, False))
+
+    def test_the_port_is_brought_to_the_middle_first(self):
+        _, screen, _, _ = self._plan(deep_safe=(0.499, 0.499, 0.501, 0.501), steps=16)
+        self.assertIn("route: bring D into view", [t[2] for t in screen.taps if t[0] == "drag"])
+
+    def test_a_zoom_that_was_swallowed_is_made_again(self):
+        _, screen, _, _ = self._plan(unchanged=[True])
+        self.assertIn("route: the last zoom changed nothing", [t[2] for t in screen.taps])
+
+
+class ADestinationThatCannotBeNamed(unittest.TestCase):
+    """Live 2026-12-22: Lusitanian Village's name covered Porto's, one level in, and the mission
+    ended in Kozhikode with Lisboa, two days from Porto, already in the route."""
+
+    def _plan(self, days_left):
+        screen = _Screen({"B": (9, True), "C": (9, True), "D": (3, True)})
+        screen.offers = {"A": ["B"], "B": ["C"], "C": ["D"]}
+        screen.plate_of = lambda name, frame, els: (
+            None if name == "D" else _named_one_level_in(name, frame, els))
+        with patch("brain.route_stops.position", _CHART.get), \
+                patch("brain.sea_distance.sailing_days", lambda a, b: days_left):
+            return _plan(screen, PlanRoute(to="D", origin="A", leg_days=12)), screen
+
+    def test_the_route_is_saved_a_leg_short_of_it(self):
+        (planning, result, _), screen = self._plan(3)
+        self.assertEqual(planning.stops, ["B", "C"])
+        self.assertIn("Save", [t[1] for t in screen.taps])
+
+    def test_not_when_the_last_leg_is_beyond_the_supplies(self):
+        (_, result, _), screen = self._plan(13)
+        self.assertEqual(result.status, BLOCKED)
+        self.assertNotIn("Save", [t[1] for t in screen.taps])
+
+
 class AKnownRouteIsPlannedFromItsStops(unittest.TestCase):
     """User, 2026-12-19: save the stops, so a route that was deleted is rebuilt faster."""
 
@@ -639,6 +716,28 @@ class TheRunnerPlansThenSails(unittest.TestCase):
         world_map = types.SimpleNamespace(state="world_map", port=None)
         self.assertEqual(runner.next_goal(done, world_map),
                          ChooseDestination(where="Sailing Route 1", kind="route"))
+
+    def _ashore_at(self, port):
+        from brain.route_runner import RouteRunner
+        from brain.sail_runner import ARRIVED
+        runner = RouteRunner(to="Porto")
+        runner.next_goal(None, types.SimpleNamespace(state="port_overworld", port="Kozhikode"))
+        runner.next_goal(ActivityResult(FINISHED, {"route": "Sailing Route 1",
+                                                   "stops": ["Cape Town", "Lisboa"]}),
+                         types.SimpleNamespace(state="world_map", port=None))
+        runner._voyage = types.SimpleNamespace(
+            status=ARRIVED, port=port, reason="", kind="route", next_goal=lambda r, s: None)
+        return runner, runner.next_goal(None, types.SimpleNamespace(state="port_overworld", port=port))
+
+    def test_a_route_that_ends_a_leg_short_is_followed_by_a_straight_leg(self):
+        runner, goal = self._ashore_at("Lisboa")
+        self.assertIsNotNone(goal)
+        self.assertEqual((runner._voyage.kind, runner.status), ("port", "under-way"))
+
+    def test_any_other_port_is_still_the_wrong_one(self):
+        runner, goal = self._ashore_at("Faro")
+        self.assertIsNone(goal)
+        self.assertEqual(runner.status, "failed")
 
     def test_one_leg_is_sailed_without_a_route(self):
         from brain.route_runner import RouteRunner
