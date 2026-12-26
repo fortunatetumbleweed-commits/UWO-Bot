@@ -34,6 +34,7 @@ from loguru import logger
 # One re-stage, then report — `village._MAX_SELECT_ATTEMPTS`, and the remedy in
 # `memory/the-sell-tab-is-where-the-hold-lives`.
 _MAX_STAGE_ATTEMPTS = 1
+_MAX_BUTTON_LOOKS = 3
 # How many ticks to keep looking for a restock control that is not on screen. The
 # usual cause is the live screen having drifted from the tick's, which one
 # re-perceive fixes; a shelf with no control at all is a fact, and three looks is
@@ -267,8 +268,11 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     """
     from actions.buy_materials import (_cost_of, _find_material_tile, _find_purchase_commit,
                                        buyable_now, material_states, tile_in_stock)
+    from brain.activities import market_buy_exact
     from vision.market_reader import read_market_page_omni
 
+    if set_bulk_fn is None:
+        from actions.market_actions import _ensure_bulk_mode as set_bulk_fn
     els = omni_fn(frame)
     # KEYED BY LOWERED NAME, the shape `buyable_now` and `tile_in_stock` expect — the same
     # `_read` the old loop used, so the readers cannot disagree about what a grid is.
@@ -286,12 +290,22 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
 
     commit = _find_purchase_commit(frame, els)
     staged_cost = _cost_of(commit) if commit is not None else 0
+    # THE CART'S OWN TILES SAY WHETHER IT IS LOADED, and the price is the second witness: it is
+    # small text, and misreading it as 0 bought two refreshes with the Flour already in the cart
+    # (Bremen, 2026-12-24).
+    from vision.region_detectors.cart import goods_in_cart
+    cart = goods_in_cart(frame, els, rows, commit)
+    if cart and staged_cost <= 0 and "purchas" not in str(getattr(commit, "verb", "")).lower():
+        if state.repeated("no purchase button", _MAX_BUTTON_LOOKS):
+            return {"do": "blocked", "why": f"{', '.join(cart)} in the cart and no Purchase button"}
+        return {"do": "waited", "why": f"{', '.join(cart)} in the cart, the button did not read"}
 
-    if staged_cost > 0:
-        # THE CART IS LOADED — the price says so. Commit, and remember the shelf as it stands
+    if staged_cost > 0 or cart:
+        # THE CART IS LOADED — its tiles or the price say so. Commit, and remember the shelf as it stands
         # so the next tick can tell what the purchase took.
         state.landed("stage")
-        logger.info(f"[market] the cart holds {staged_cost:,} ducats' worth — purchasing")
+        logger.info(f"[market] the cart holds {', '.join(cart or ['?'])}, "
+                    f"{f'{staged_cost:,} ducats' if staged_cost else 'price unread'} — purchasing")
         state.did("tapped Purchase", shelf_signature(goods))
         # AND IN ITS OWN SLOT, which survives the confirm and result cards this tap raises.
         # `last_intent` describes the previous TICK, and those cards are ticks of their own.
@@ -309,6 +323,10 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         state.awaiting_credit = (state.shelf_before_cart or shelf_signature(goods),
                                  _safe_total(frame))
         state.shelf_before_cart = None
+        state.exact_committed = ((state.exact_good, state.exact_qty) if state.exact_loaded else None)
+        market_buy_exact.clear(state)
+        state.landed("exact price")
+        state.landed("no purchase button")
         tap_fn(commit.cx, commit.cy)
         return {"do": "committed", "cost": staged_cost}
 
@@ -382,7 +400,21 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         if states and all(s["state"] == "met" for s in states.values()):
             return {"do": "finished", "why": "goal met", "materials": states}
 
+    waiting = market_buy_exact.loaded_but_unpriced(
+        state, moved=shelf_signature(goods) != state.shelf_before_cart)
+    if waiting:
+        return waiting
+
     buyable = buyable_now(orders, goods, state.ledger, True)
+    exact = market_buy_exact.amounts_under_the_shelf(state, orders, goods, buyable)
+    if exact and len(exact) == len(buyable):
+        # Every good left here needs less than its shelf holds. Whole shelves go first, so the
+        # box is turned off once.
+        material, amount = next(iter(exact.items()))
+        return market_buy_exact.on_purchase_page(
+            state, material, amount, _find_material_tile(els, material), frame=frame,
+            tap_fn=tap_fn, signature=shelf_signature(goods), set_bulk_fn=set_bulk_fn)
+    buyable = [m for m in buyable if m not in exact]
     if buyable:
         # PUT IN BULK ON, BEFORE A TILE IS TAPPED (user, 2026-09-08: "It is faster to check
         # Put In Bulk"). With it on a tile loads the whole stack in one tap; with it off the
@@ -397,8 +429,6 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         #
         # CHECK BEFORE ACTING (Guiding Principle #6). The card is still answered when it does
         # appear — the box may be off for reasons of its own — but it need not appear.
-        if set_bulk_fn is None:
-            from actions.market_actions import _ensure_bulk_mode as set_bulk_fn
         try:
             from actions.market_actions import _is_bulk_mode_on
             if not _is_bulk_mode_on(frame):
@@ -699,6 +729,10 @@ def on_goods_info(state, goal, *, frame, tap_fn, omni_fn) -> dict:
     so Max is what bulk-loading would have done, without a keypad to get wrong.
     """
     from actions.sail_actions import _find_button
+
+    if state.exact_good:                          # the last purchase opened it, for an amount
+        from brain.activities import market_buy_exact
+        return market_buy_exact.on_goods_info(state, frame=frame, tap_fn=tap_fn, omni_fn=omni_fn)
 
     if state.last_intent == "tapped Max on the goods card":
         load = _find_button(frame, "load")

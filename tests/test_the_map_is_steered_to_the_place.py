@@ -8,7 +8,7 @@ import pytest
 
 from actions import ui
 from brain import sea_distance as sd
-from brain.activities.map_steering import MapSteering, _fits, locate
+from brain.activities.map_steering import _IN_THE_MIDDLE, _IN_VIEW, MapSteering, _fits, locate
 from brain.activities.world_map import (_ONE_LEVEL_IN, _ONE_LEVEL_OUT, ChooseDestination,
                                         WorldMapActivity)
 from vision.world_map_parser import VisiblePort, load_port_catalogue, load_village_catalogue
@@ -214,3 +214,10 @@ def test_after_a_close_look_it_does_not_travel_zoomed_in():
     game.parse = parse
     assert game.play("Nagasaki")
     assert game.log.count("swipe") <= 10, game.log
+
+
+def test_what_counts_as_the_middle_is_still_in_view_one_level_in():
+    """Live 2026-12-25: Dover, 332 px from the middle, was zoomed in on, found out of view, zoomed
+    out from, and zoomed in on again, without end."""
+    for middle, view in zip(_IN_THE_MIDDLE, _IN_VIEW):
+        assert abs(middle - 0.5) * _ONE_LEVEL_IN < abs(view - 0.5)

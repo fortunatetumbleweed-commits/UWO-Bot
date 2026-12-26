@@ -51,6 +51,15 @@ class RouteRunner:
     _arrival_looks: int = 0
     _state: Any = None
 
+    def _straight(self) -> SailRunner:
+        from brain.route_stops import is_village
+        return SailRunner(self.to, kind="village" if is_village(self.to) else "port")
+
+    def _in_the_village(self) -> bool:
+        """A village's own screen reports no name, so being in one is the arrival."""
+        from brain.route_stops import is_village
+        return getattr(self._state, "state", None) == "village" and is_village(self.to)
+
     def next_goal(self, result: Optional[Any], state: Any) -> Optional[Any]:
         self._state = state
         where = getattr(state, "state", None)
@@ -76,7 +85,7 @@ class RouteRunner:
             # STOPPED AT SEA ON A ROUTE. Live 2026-12-18 a route ran out on the water off San Juan:
             # sailing it again cannot bring the fleet in, so the port itself is made for.
             logger.info(f"[route] stopped at sea on {self.route!r} — sailing straight to {self.to}")
-            self._voyage, result = SailRunner(self.to), None
+            self._voyage, result = self._straight(), None
 
         if self._voyage is not None:
             goal = self._voyage.next_goal(result, state)
@@ -123,8 +132,9 @@ class RouteRunner:
             self._end(DONE, f"route {self.route!r} saved" if self.route else
                       f"{self.to} is one leg away")
             return
+        last = self.stops[-1] if self.stops else self.to
         self._voyage = (SailRunner(self.route, kind="route") if self.route
-                        else SailRunner(self.stops[-1] if self.stops else self.to))
+                        else self._straight() if last == self.to else SailRunner(last))
 
     def _on_from(self, port: str):
         """Ashore where a route planned a leg short ends: the last leg is sailed straight. None when
@@ -132,7 +142,7 @@ class RouteRunner:
         if not self.stops or not _same_place(port, self.stops[-1]):
             return None
         logger.info(f"[route] {port} is where the route ends — sailing straight to {self.to}")
-        self.stops, self._voyage = [], SailRunner(self.to)
+        self.stops, self._voyage = [], self._straight()
         self._arrival_looks = 0
         return self._voyage.next_goal(None, self._state)
 
@@ -140,6 +150,8 @@ class RouteRunner:
         voyage, self._voyage = self._voyage, None
         if voyage.status != ARRIVED:
             return self._end(FAILED, voyage.reason or "the voyage did not arrive")
+        if self._in_the_village():
+            return self._end(DONE, f"arrived at {self.to}")
         if voyage.port is None:
             # AN UNREAD NAME IS NOT ANOTHER PORT (2026-12-18). The fleet came in at Kochi on the
             # arrival card, where no port name is read, and this ended the mission with "ashore
@@ -157,6 +169,8 @@ class RouteRunner:
         return self._pending
 
     def _judge_the_arrival(self, where: Optional[str]):
+        if self._in_the_village():
+            return self._end(DONE, f"arrived at {self.to}")
         if where != "port_overworld":
             # ANOTHER SCREEN STARTS THE COUNT AGAIN (user, 2026-12-20): a notice over the port is
             # no look at the port, and it is cleared before the name is looked for again.

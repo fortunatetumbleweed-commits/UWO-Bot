@@ -263,7 +263,9 @@ class MarketActivity:
         # a goal that cannot tap a tile cannot get here at all, and the next one added is
         # covered the day it is added rather than the day it fails.
         _mine = {_ctx.TRADE_GOODS_INFO: self.GOALS,
-                 _ctx.QUANTITY_DIALOG:  (TrimHold,)}         # only the trim types a figure
+                 # The trim types a figure, and so does the last purchase of a material.
+                 _ctx.QUANTITY_DIALOG:  (TrimHold, Hold) if self._state.exact_good
+                                        else (TrimHold,)}
         if where in _mine and not isinstance(goal, _mine[where]):
             # THE TRIM'S TWO CARDS — and the BUY meets the first one too. The trim opens a
             # good's card and the keypad over it deliberately; the buy meets the goods card
@@ -273,8 +275,8 @@ class MarketActivity:
             # goal one of these is a card nobody here opened, and claiming it would be
             # answering a dialog we cannot account for.
             #
-            # The KEYPAD stays the trim's alone: it types an exact figure, and the buy takes
-            # the whole shelf with `Max`, so a keypad during a buy is a card nobody opened.
+            # The KEYPAD belongs to the trim, and to a buy that opened a card for an exact
+            # amount. During any other buy it is a card nobody opened.
             return None
         port = self._port_name(None)
         # AN UNREADABLE PORT NAME IS "UNKNOWN", NOT "SOMEWHERE ELSE". The state is keyed to
@@ -387,6 +389,12 @@ class MarketActivity:
         out = on_purchase_page(self._state, goal, port, frame=self._frame(),
                                capture_fn=self._capture_fn(), tap_fn=self._tap_fn(),
                                omni_fn=self._omni_fn())
+        if out.get("do") == "finished" and self._state.exact_bulk_off:
+            # As the trim does, and however the visit ended: with the box off, the next sale
+            # opens a card for every tile. Finishing taps nothing, so this is the step's one tap.
+            from actions.market_actions import _ensure_bulk_mode
+            self._state.exact_bulk_off = False
+            _ensure_bulk_mode(True, self._frame())
         return self._as_result(out, goal, port, what="buy")
 
     def _seed_from_this_page(self):
@@ -447,6 +455,8 @@ class MarketActivity:
                                   detail=f"{what} at {port}")
         if did == "unread":
             return ActivityResult(UNREAD, self._observed(port), detail=out["why"])
+        if did == "dismiss":
+            return self._close_the_goods_card(out, port)
         if did == "blocked":
             return ActivityResult(BLOCKED, self._observed(port),
                                   detail=out.get("why", f"the {what} page refused"))
@@ -470,6 +480,17 @@ class MarketActivity:
             return ActivityResult(FINISHED, observed, detail=f"{what} at {port}")
         return ActivityResult(WORKING, {**self._observed(port), "did": did},
                               detail=f"{what} at {port}")
+
+    def _close_the_goods_card(self, out: dict, port: str) -> ActivityResult:
+        # Close the card through its OWN control. An outside tap does dismiss a dialog we
+        # opened, but it is the same gesture as a misfire and so unreadable in the log.
+        from brain.commit_actions import tap_one_positive
+        tap_one_positive(goal_keywords=["cancel", "close"],
+                         capture_fn=lambda: self._frame(), tap_fn=self._tap_fn())
+        self._state.did("closed the goods card")
+        return ActivityResult(WORKING, {**self._observed(port),
+                                        "did": "closed the goods card"},
+                              detail=out.get("why", "nothing to stage here"))
 
     def _observed(self, port: str) -> dict:
         """What every result carries: what this visit has done, in the task's vocabulary."""
@@ -560,6 +581,14 @@ class MarketActivity:
         # button: a card read without asking what it belongs to.
         if isinstance(goal, Hold) and self._classify() == _ctx.CONFIRM_DIALOG:
             buying = _ctx.confirm_card_purchase(self._frame())
+            typed, self._state.exact_committed = self._state.exact_committed, None
+            if buying is not None and typed and buying[1] != typed[1] \
+                    and str(buying[0]).lower() == str(typed[0]).lower():
+                # The keypad confirmed what was typed; the card is small text. Live 2026-12-25 at
+                # Hangzhou 147 Blue and White Pottery came back as 447.
+                logger.info(f"[market] the confirm card reads {buying[1]}, {typed[1]} was typed — "
+                            "going by what was typed")
+                buying = (buying[0], typed[1])
             if buying is not None:
                 self._state.purchase_in_flight = buying
                 logger.info(f"[market] the confirm card says {buying[1]} {buying[0]!r} — "
@@ -907,15 +936,7 @@ class MarketActivity:
             return ActivityResult(UNRECOGNISED, self._observed(port),
                                   detail=out.get("why", "not this trim's dialog"))
         if did == "dismiss":
-            # Close the card through its OWN control. An outside tap does dismiss a dialog we
-            # opened, but it is the same gesture as a misfire and so unreadable in the log.
-            from brain.commit_actions import tap_one_positive
-            tap_one_positive(goal_keywords=["cancel", "close"],
-                             capture_fn=lambda: self._frame(), tap_fn=self._tap_fn())
-            self._state.did("closed the goods card")
-            return ActivityResult(WORKING, {**self._observed(port),
-                                            "did": "closed the goods card"},
-                                  detail=out.get("why", "nothing to stage here"))
+            return self._close_the_goods_card(out, port)
         if did == "finished":
             owned_state.changed(owned_state.FLEET, owned_state.BUILDING)
             # BOTH SIDES COERCED. `_why_nothing_to_stage` returns a LIST and `trim_skipped`
@@ -989,7 +1010,13 @@ class MarketActivity:
         return self._trim_result(out, goal, port)
 
     def _on_keypad(self, goal: Any, port: str) -> ActivityResult:
-        """The number keypad, open over a goods card. Again, the trim's."""
+        """The number keypad, open over a goods card: the trim's, or the last purchase's."""
+        if isinstance(goal, Hold) and self._state.exact_good:
+            from brain.activities import market_buy_exact
+            out = market_buy_exact.on_keypad(self._state, frame=self._frame(),
+                                             capture_fn=self._capture_fn(),
+                                             tap_fn=self._tap_fn())
+            return self._as_result(out, goal, port, what="buy")
         if not isinstance(goal, TrimHold):
             return ActivityResult(UNRECOGNISED, self._observed(port),
                                   detail="a keypad this goal did not open")

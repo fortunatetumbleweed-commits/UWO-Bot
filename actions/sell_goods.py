@@ -412,7 +412,8 @@ def _bare_qty_field(elements, dialog_bbox, grid_owned) -> Optional[tuple]:
 
     Found by its place, over Min and Max, because the badge on the good's picture says 596 too.
     Believed only when it equals the count on the grid: without its slash a number could as well
-    be the dialled-in amount, or both run together.
+    be the dialled-in amount, or both run together. None takes any number in that place: a buyer has
+    no count to compare, and the keypad reads back what it typed.
     """
     x0, y0, x1, y1 = dialog_bbox
     limits = [e for e in elements or []
@@ -420,7 +421,7 @@ def _bare_qty_field(elements, dialog_bbox, grid_owned) -> Optional[tuple]:
               and x0 <= e.cx <= x1 and y0 <= e.cy <= y1]
     for e in elements or []:
         digits = (getattr(e, "label", "") or "").strip().translate(_SEP)
-        if not digits.isdigit() or int(digits) != grid_owned:
+        if not digits.isdigit() or grid_owned not in (None, int(digits)):
             continue
         if any(0 < m.cy - e.cy < 110 and e.x1 < m.x2 and m.x1 < e.x2 for m in limits):
             return e.cx, e.cy, int(digits)

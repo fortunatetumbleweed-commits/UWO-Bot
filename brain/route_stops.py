@@ -26,6 +26,18 @@ def position(name: str) -> Optional[Tuple[int, int]]:
     return sd.port_position(name) or sd.village_position(name)
 
 
+def is_village(name: str) -> bool:
+    return sd.port_position(name) is None and sd.village_position(name) is not None
+
+
+def days_to_a_harbour(village: str) -> float:
+    """The chart's days from the village to the port nearest it by sea: what the fleet must still
+    have aboard when it gets there, a village having no harbour to supply at."""
+    at = sd.village_position(village)
+    near = sorted(sd.all_ports().values(), key=lambda p: (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2)[:8]
+    return min((d for d in (sd.sailing_days(at, p) for p in near) if d is not None), default=0.0)
+
+
 def next_stops(here: str, to: str, leg_days: float, refused: Iterable[str] = (),
                reach: Optional[float] = None) -> List[str]:
     """The ports worth trying after `here` on the way to `to`, best first: `to` itself when the

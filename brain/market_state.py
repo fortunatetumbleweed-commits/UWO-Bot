@@ -69,6 +69,17 @@ class MarketState:
     trim_excess: Optional[int] = None
     trim_giving_up: set = field(default_factory=set)
 
+    # THE LAST PURCHASE, BOUGHT TO THE UNIT (`market_buy_exact`): the good and amount its card is
+    # open for, whether Load was tapped, whether we turned Put In Bulk off for it, and the goods
+    # that go back to the bulk tap because their card would not take an amount.
+    exact_good: Optional[str] = None
+    exact_qty: Optional[int] = None
+    exact_loaded: bool = False
+    # (good, amount) typed on the keypad and committed: what its confirm card must be about.
+    exact_committed: Optional[Tuple] = None
+    exact_bulk_off: bool = False
+    exact_refused: set = field(default_factory=set)
+
     # The Trade Point award is claimed at most once per visit — tapping the chest opens a
     # dialog that hides the very counter a second attempt would consult.
     award_claimed: bool = False

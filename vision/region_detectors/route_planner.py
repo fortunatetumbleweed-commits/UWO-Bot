@@ -187,6 +187,19 @@ def name_label(name: str, frame, els):
     return min(found, key=lambda e: abs(e.cx - frame.width / 2) + abs(e.cy - frame.height / 2))
 
 
+# A village has no number; its name stands over its house. This far under the name is where a number
+# would be if the house were a castle (Qashqai and Nubia, 2026-12-25: the house 14 under the name).
+_VILLAGE_UNDER_NAME = (0, 48)
+
+
+def village_plate_of(name: str, frame, els) -> Optional[Tuple[float, float]]:
+    """`plate_of` for a village, which is drawn without a flag or a number."""
+    label = name_label(name, frame, els)
+    if label is None:
+        return None
+    return float(label.cx + _VILLAGE_UNDER_NAME[0]), float(label.cy + _VILLAGE_UNDER_NAME[1])
+
+
 def _is_number(e) -> bool:
     return bool(re.fullmatch(r"[\d,.]{3,}", (getattr(e, "label", "") or "").strip()))
 

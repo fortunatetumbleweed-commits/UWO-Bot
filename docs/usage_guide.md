@@ -60,8 +60,8 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   days is sailed by a route in the game's route planner, which resupplies at every stop. The first
   run plans each such route and keeps it, under the name the game gave it, for that leg (from
   where to where); later runs sailing the same leg sail the kept route. A
-  route ends at a port, so the village is reached through its nearest port. A village cannot
-  resupply, so the fleet supplies at the village's nearest port first when the way to the village
+  village beyond N days is the last stop of a route of its own. A village cannot
+  resupply, so on shorter ways the fleet supplies at the village's nearest port first when the way to the village
   and on to that port is beyond N days, or when that port is on the way anyway (it adds a day or
   less), and sails to the village from there. Routes use the Route
   tab's slots (see section 3): the bot deletes only routes it saved or that you listed in

@@ -40,7 +40,7 @@ _FAR = 3                      # swipes; further than this the map is zoomed out 
 _CLOSE_FROM_AFAR = 150        # px, zoomed out: near enough to zoom back in
 _IN_VIEW = (0.14, 0.17, 0.85, 0.80)      # of the screen: clear of the map's own controls
 _AT_THE_EDGE = (0.10, 0.10, 0.96, 0.86)  # the same where the map moves no further
-_IN_THE_MIDDLE = (0.36, 0.37, 0.64, 0.63)     # still in view one level in
+_IN_THE_MIDDLE = (0.39, 0.40, 0.61, 0.59)     # still _IN_VIEW one level in, 3.07 times as far out
 _MAX_SWIPES = 12              # for one start
 _MAX_STARTS = 3
 

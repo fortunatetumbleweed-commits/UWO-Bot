@@ -63,6 +63,11 @@ _MAX_ENTRIES = 3               # taps on `Empty Slot`, or on Save
 # water between Santo Domingo and San Juan and the fleet stopped there. Under the badge of each of
 # 13 port stops, 17-36% of the spot was castle-white before the tap; under the sea point, 0%.
 _CASTLE_UNDER = 0.08
+# A VILLAGE CAN BE A STOP (user, 2026-12-25; the planner says so itself: "Seas, Cities, and Villages").
+# It is a house and no number, drawn here from where the chart puts a port's number, less `_lower()`:
+# Qashqai (-30, -28) and Nubia (-30, -27). Under a badge the house is 13-17% white, open water 0%.
+_VILLAGE_AT = (-30, 5)
+_HOUSE_UNDER = 0.04
 # px: a number placed by its name one level in is drawn 20 lower one level out, where the labels keep
 # their size, so its castle is this far over it. The 8 ports added by name were tapped 10-14 over it.
 _CASTLE_OVER_NAMED = 12
@@ -206,6 +211,7 @@ class RoutePlanning:
         self.saved = False             # the save card was answered
         self.waited = 0                # looks since Save was pressed
         self.before: List[str] = []    # the saved routes when the planner was opened
+        self.slot_y: Optional[float] = None    # where the empty slot was, which the route takes
         self.closer: Optional[str] = None      # zoomed in, to find this port by its name
         self.named: Optional[Tuple[str, Tuple[float, float]]] = None   # and where its plate is
         self.tap_frame = None                  # the map before a stop's first tap
@@ -269,7 +275,12 @@ class RoutePlanning:
             # A piece of a name known before ("Route", over a busy map) is that row read badly.
             new = [n for n in names if "empty slot" not in n.lower()
                    and not any(n.lower() in b.lower() for b in self.before)]
-            if len(new) == 1:
+            # But `before` can be misread too: live 2026-12-25 "Sailing Route 1" was read as a second
+            # "2", so 1 looked new. The card and the row now in the empty slot's place both said 2.
+            there = next((n for n, e in rows if self.slot_y is not None
+                          and abs(e.cy - self.slot_y) < 30), None)
+            agreed = bool(self.name and there and there.lower() == self.name.lower())
+            if len(new) == 1 and not agreed:
                 self.name = new[0]
         if self.name and any(n.lower() == self.name.lower() for n in names):
             _write_bot_routes(bot_routes() + [self.name],
@@ -289,7 +300,7 @@ class RoutePlanning:
             self.entries += 1
             if self.entries > _MAX_ENTRIES:
                 return ActivityResult(BLOCKED, {}, detail="Empty Slot does not open the planner")
-            self.before = names
+            self.before, self.slot_y = names, getattr(empty, "cy", None)
             ui.tap_element(empty, why="route: plan a new route in the empty slot")
             return self._did(goal, "opened the route planner")
         # NOTHING IS DELETED ONCE SAVE IS PRESSED. Live 2026-12-19 the new row could not be told from
@@ -409,7 +420,7 @@ class RoutePlanning:
         if len(self.stops) >= _MAX_STOPS:
             return ActivityResult(BLOCKED, {}, detail=f"{_MAX_STOPS} stops and not at {goal.to}")
 
-        from brain.route_stops import next_stops
+        from brain.route_stops import is_village, next_stops
         refused = self.refused.setdefault(here, [])
         options = next_stops(here, goal.to, goal.leg_days, refused, self.reach.get(here))
         known, n = known_stops(goal.origin, goal.to), len(self.stops)
@@ -442,7 +453,8 @@ class RoutePlanning:
         if named:
             castle = (round(named[0]), round(named[1]) - _CASTLE_OVER_NAMED)
         else:
-            plate = self._snap(plate, frame)
+            if not is_village(name):                     # the numbers are the ports'
+                plate = self._snap(plate, frame)
             castle = (round(plate[0]), round(plate[1]) - _lower())
         self.trying, self.misses, self.unread = (name, castle), 0, 0
         self.tap_frame, self.close_up = frame, False
@@ -455,6 +467,7 @@ class RoutePlanning:
         planned, with that place to tap. A name that cannot be read is looked for at the closest
         level, and tapped there; one not in view there either passes the port over."""
         from actions import ui
+        from brain.route_stops import is_village
         from brain.activities.world_map import _ONE_LEVEL_IN, _ONE_LEVEL_OUT
         from vision.region_detectors import route_planner as rp
         name, self.closer = self.closer, None
@@ -464,7 +477,7 @@ class RoutePlanning:
                 self.closer = name
                 ui.zoom_map_in(frame=frame, why="route: the last zoom changed nothing")
                 return self._did(goal, "zoomed in again")
-        at = rp.plate_of(name, frame, els)
+        at = (rp.village_plate_of if is_village(name) else rp.plate_of)(name, frame, els)
         if at is None and not self.deep and (
                 name not in self.covered or _inside(self._predict(name, frame), frame, _DEEP_SAFE)):
             return self._separate(goal, name, frame)
@@ -522,6 +535,7 @@ class RoutePlanning:
     # ── each tap, checked ────────────────────────────────────────────────────
     def _judge(self, goal, frame, els) -> ActivityResult:
         from actions import ui
+        from brain.route_stops import is_village
         from vision.region_detectors import route_planner as rp
         name, castle = self.trying
         disc = rp.last_disc(frame)
@@ -547,8 +561,9 @@ class RoutePlanning:
             return self._take_back(goal, name, f"the stop went in at {disc}, not on its castle "
                                                f"at {castle}", els, disc)
         by_name = covered and self.close_up            # a name tapped is its port, never the sea
+        white = _HOUSE_UNDER if is_village(name) else _CASTLE_UNDER
         if self.tap_frame is not None and not by_name \
-                and rp.castle_under(self.tap_frame, disc) < _CASTLE_UNDER:
+                and rp.castle_under(self.tap_frame, disc) < white:
             return self._take_back(goal, name, f"the stop at {disc} is on the sea: its badge "
                                                "covers no castle", els, disc)
         # Under a covered badge the chip is not where it is looked for: Antwerp's 1 read as 91.
@@ -576,11 +591,12 @@ class RoutePlanning:
             here = self.stops[-1] if self.stops else goal.origin
             a, b = position(here), position(name)
             chart = sailing_days(a, b) if a and b else None
-            if chart is not None and chart <= goal.leg_days:
+            if chart is not None and chart <= _limit(goal, name):
                 days = max(1, round(chart))
                 logger.info(f"[route] {name}: its days cannot be read; the chart makes the leg "
                             f"from {here} {chart:.1f} days")
-        if days is None or days > goal.leg_days:
+        limit = _limit(goal, name)
+        if days is None or days > limit:
             if days:
                 from brain.route_stops import reach_from
                 here = self.stops[-1] if self.stops else goal.origin
@@ -588,13 +604,13 @@ class RoutePlanning:
                 # Days far off the chart's say the stop is some other port: learn nothing from it.
                 if reach is not None and 0.5 <= goal.leg_days / reach <= 1.3:
                     self.reach[here] = min(reach, self.reach.get(here, reach))
-            return self._take_back(goal, name, f"its leg is {days} days, over {goal.leg_days:g}",
+            return self._take_back(goal, name, f"its leg is {days} days, over {limit:g}",
                                    els, disc)
-        from brain.sea_distance import port_position
+        from brain.route_stops import position
         self.stops.append(name)
         self.days.append(days)
         self.last, self.trying = disc, None
-        self.anchor = ((disc[0], disc[1] + _lower()), port_position(name))
+        self.anchor = ((disc[0], disc[1] + _lower()), position(name))
         logger.info(f"[route] stop {len(self.stops)}: {name}, {days} days")
         return self._did(goal, f"took {name} as stop {len(self.stops)}, {days} days")
 
@@ -661,9 +677,15 @@ class RoutePlanning:
         from brain.sea_distance import sailing_days
         a, b = position(self.stops[-1] if self.stops else goal.origin), position(goal.to)
         days = sailing_days(a, b) if a and b else None
-        return days is not None and days <= goal.leg_days
+        return days is not None and days <= _limit(goal, goal.to)
 
     def _pass_over(self, goal, name, why) -> ActivityResult:
+        from brain.route_stops import is_village
+        if name == goal.to and is_village(name) and self._last_leg_is_short(goal):
+            # The game leaves villages off the map at times (user, 2026-12-24); the typed search
+            # still finds them, so the last leg is sailed that way.
+            self.trying, self.short = None, True
+            return self._did(goal, f"{name} would not go in ({why}): ending the route a leg short")
         logger.info(f"[route] not {name}: {why}")
         self.refused.setdefault(self.stops[-1] if self.stops else goal.origin, []).append(name)
         self.trying = None
@@ -675,12 +697,14 @@ class RoutePlanning:
         agree on. The world wraps east to west, so the short way round is taken."""
         from brain import sea_distance as sd
         from brain.activities.world_map import _ONE_LEVEL_OUT, _PX_PER_UNIT
+        from brain.route_stops import is_village
         (sx, sy), (cx, cy) = self.anchor
-        px, py = sd.port_position(name)
+        px, py = sd.port_position(name) or sd.village_position(name)
+        ox, oy = _VILLAGE_AT if is_village(name) else (0, 0)
         width = sd.world_width()
         dx = (px - cx + width / 2) % width - width / 2
         k = _PX_PER_UNIT * _ONE_LEVEL_OUT
-        return sx + dx * k, sy + (py - cy) * k
+        return sx + dx * k + ox, sy + (py - cy) * k + oy
 
     def _snap(self, plate, frame):
         """The number drawn nearest to where the chart puts it, if one is near enough."""
@@ -838,6 +862,12 @@ def _marks_nearby(frame):
     except Exception as exc:                         # noqa: BLE001 — OmniParser's boxes remain
         logger.debug(f"[route] marks not read: {exc}")
         return None
+
+
+def _limit(goal, name) -> float:
+    """The longest leg there may be to `name`: to a village, with the days back to a harbour kept."""
+    from brain.route_stops import days_to_a_harbour, is_village
+    return goal.leg_days - days_to_a_harbour(name) if is_village(name) else goal.leg_days
 
 
 def _unchanged(before, frame) -> bool:

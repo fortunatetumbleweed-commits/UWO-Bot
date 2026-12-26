@@ -120,6 +120,23 @@ days** still to sail -> put in at the nearest port, along the way where one is.
 Not done here: ports that refuse our nation (Groningen, Amsterdam, London) can still be offered;
 an unread position defers the turn to the next look, with no other way to place the fleet.
 
+## A route ends at a village too (2026-12-25)
+
+User: *"The route view has both ports and villages"*; the planner says so itself: "Sailing Routes can
+be drawn using the Seas, Cities, and Villages". A village too far for one load of supplies is now the
+route's last stop, where the bot used to plan to its nearest port and set a second course from there.
+
+* **On the map** it is a house with no number, its name over it one level in. Found and checked like
+  a port; the badge must cover a house (13-17% white) and not water (0%).
+* **The last leg** is kept shorter by the days from the village back to the nearest port, because a
+  village cannot resupply.
+* **Arrival** is being on the village's screen, which reports no name.
+* **Not on the map** (a game bug hides villages at times): the route ends a leg short and the village
+  is found by the typed search.
+
+Tested on recorded frames and a pretend planner; **not run live yet**. The way back still starts at
+the village's port, where the fleet supplies.
+
 ## Not done
 
 * Planning from **sea** or a village: the origin must be a port (My Location anchors on its number).

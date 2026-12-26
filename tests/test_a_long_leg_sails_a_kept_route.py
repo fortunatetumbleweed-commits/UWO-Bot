@@ -136,12 +136,11 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
             self.assertEqual((first.destination, first.leg_days), (port, 12))
             self.assertIsInstance(buy, _OneGoalLeg)
 
-    def test_the_village_is_reached_by_a_route_to_its_port_then_a_hop(self):
-        route, hop, barter = self.steps("Hangzhou", "sail_to_village", village="Qashqai Village")
+    def test_the_village_is_reached_by_a_route_of_its_own(self):
+        """User, 2026-12-25: "The route view has both ports and villages"."""
+        route, barter = self.steps("Hangzhou", "sail_to_village", village="Qashqai Village")
         self.assertIsInstance(route, _RouteStep)
-        self.assertIn(route.destination, self.the_villages_port())
-        self.assertIsInstance(hop, _VoyageStep)
-        self.assertEqual((hop.destination, hop.kind), ("Qashqai Village", "village"))
+        self.assertEqual(route.destination, "Qashqai Village")
 
     def test_from_the_village_the_sale_goes_by_its_port_then_the_route(self):
         hop, route, sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")

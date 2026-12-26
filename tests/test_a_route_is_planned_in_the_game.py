@@ -456,6 +456,36 @@ class ADestinationThatCannotBeNamed(unittest.TestCase):
         self.assertNotIn("Save", [t[1] for t in screen.taps])
 
 
+class ARouteEndsAtAVillage(unittest.TestCase):
+    """User, 2026-12-25: the route view has villages too."""
+
+    def test_the_village_goes_in_as_the_last_stop(self):
+        screen = _Screen({"C": (9, True), "V": (4, True)})
+        screen.offers = {"A": ["C"], "C": ["V"]}
+        chart = {**_CHART, "V": (1100, 1200)}
+        named = lambda name, frame, els: (1200 + (chart[name][0] - 1000) * _K / 0.352,
+                                          540 + ((chart[name][1] - 1000) * _K - 20) / 0.352)
+        with patch.dict(_CHART, chart), \
+                patch("brain.sea_distance.village_position", {"V": chart["V"]}.get), \
+                patch("brain.route_stops.is_village", lambda name: name == "V"), \
+                patch("brain.route_stops.days_to_a_harbour", lambda name: 1.0), \
+                patch("brain.activities.route_planner._VILLAGE_AT", (0, 0)), \
+                patch("vision.region_detectors.route_planner.village_plate_of", named):
+            planning, _, _ = _plan(screen, PlanRoute(to="V", origin="A", leg_days=12), castle=0.06)
+        self.assertEqual(planning.stops[-1:], [])          # a port on 6% white is on the sea
+
+        screen = _Screen({"V": (4, True)})
+        screen.offers = {"A": ["V"]}
+        with patch.dict(_CHART, chart), \
+                patch("brain.sea_distance.village_position", {"V": chart["V"]}.get), \
+                patch("brain.route_stops.is_village", lambda name: name == "V"), \
+                patch("brain.route_stops.days_to_a_harbour", lambda name: 1.0), \
+                patch("brain.activities.route_planner._VILLAGE_AT", (0, 0)), \
+                patch("vision.region_detectors.route_planner.village_plate_of", named):
+            planning, _, _ = _plan(screen, PlanRoute(to="V", origin="A", leg_days=12), castle=0.06)
+        self.assertEqual((planning.stops, planning.days), (["V"], [4]))
+
+
 class AKnownRouteIsPlannedFromItsStops(unittest.TestCase):
     """User, 2026-12-19: save the stops, so a route that was deleted is rebuilt faster."""
 
@@ -519,6 +549,19 @@ class TheSlot(unittest.TestCase):
         self.assertEqual(result.status, FINISHED)
         self.assertEqual(result.observed["route"], "Sailing Route 1")
         self.assertIn("Sailing Route 1", wrote.call_args[0][0])
+
+    def test_a_row_misread_before_does_not_make_an_old_route_the_new_one(self):
+        """Live 2026-12-25: Route 1 was read as a second Route 2 before the planner opened, and the
+        new Route 2 was then recorded as Route 1, the way to Hangzhou."""
+        planning = RoutePlanning()
+        with patch("actions.ui.tap_element"):
+            planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Empty Slot", "Sailing Route 2", "Sailing Route 4", "Sailing Route 3"]))
+        planning.saved, planning.name = True, "Sailing Route 2"
+        with patch("brain.activities.route_planner._write_bot_routes"):
+            result = planning.on_list(PlanRoute(to="D", origin="A"), self._list(
+                ["Sailing Route 2", "Sailing Route 1", "Sailing Route 4", "Sailing Route 3"]))
+        self.assertEqual(result.observed["route"], "Sailing Route 2")
 
     def test_the_new_row_outranks_a_card_misread_as_another_route(self):
         """Live 2026-12-19: "Sailing Route 2" and its typing cursor read as 4, a route already kept."""

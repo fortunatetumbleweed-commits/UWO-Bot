@@ -127,7 +127,10 @@ def find_announcement_close_x(frame) -> Optional[tuple]:
     #   cross (centre) [248 248 248]→ bright
     # Tightening to <35 drops the band from 28% to 0.7%; requiring a bright core rejects any
     # remaining dark patch that is merely a shadow.
-    dark = (band.max(axis=2) < 35).astype(np.int32)
+    # And <35 still took a darker sky, twice (live 2026-12-25, max 11-30 round the disc's 0-8): the
+    # taps went 56 px over the X, and with the news gone to the sky of the event window behind it,
+    # so that window's own X was never looked for.
+    dark = (band.max(axis=2) < 10).astype(np.int32)
     bright = (band.min(axis=2) > 200).astype(np.int32)
     if dark.sum() < 50:                          # no black disc present
         return None

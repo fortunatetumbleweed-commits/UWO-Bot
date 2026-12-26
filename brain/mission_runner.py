@@ -1183,10 +1183,9 @@ class MissionRunner:
             to_village = _VoyageStep(p["village"], kind="village",
                                      min_supply_days=self.min_supply_days)
             if self._too_far(p["village"]):
-                # A route ends at a port, so the long way goes to the village's own port and
-                # the last hop is sailed straight.
-                to_village = [_RouteStep(self._port_by(p["village"]), self.supply_days),
-                              to_village]
+                # A route ends at a village as well as at a port (user, 2026-12-25). The planner
+                # keeps the days back to a harbour out of its last leg.
+                to_village = [_RouteStep(p["village"], self.supply_days)]
             elif self._no_way_back(p["village"]):
                 to_village = [_VoyageStep(self._port_by(p["village"])), to_village]
             else:
