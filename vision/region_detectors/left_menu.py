@@ -312,6 +312,32 @@ def opaque_boxes(frame) -> List[Tuple[int, int, int, int]]:
         return []
 
 
+_STAR_REACH = 30                   # px left of a row's box that its star can lie in
+_STAR_MAX_HEIGHT = 0.65            # of the tallest letter's: the star is 12px, an "I" 23-25
+
+
+def text_after_the_star(frame, bbox) -> str:
+    """The row's words read again with its star cut off, or "" when no star stands before them.
+
+    EVERY ROW BEGINS WITH A STAR, and EasyOCR's English alphabet has none, so a star taken into
+    the box comes back as a letter: `AInvest`, live at Makassar 2026-12-26, where a row still
+    drawn pressed had grown towards its star. The star is told from a letter by its size: half as
+    tall as the capital next to it.
+    """
+    import numpy as np
+    from scipy import ndimage
+    from vision.ocr import read_text
+    x1, y1, x2, y2 = bbox
+    left, top = max(0, x1 - _STAR_REACH), max(0, y1 - 4)
+    crop = frame.crop((left, top, min(frame.width, x2 + 5), min(frame.height, y2 + 4)))
+    lab, _ = ndimage.label(np.asarray(crop.convert("L")) > 130, np.ones((3, 3)))
+    marks = sorted((xs.start, xs.stop, ys.stop - ys.start) for ys, xs in ndimage.find_objects(lab)
+                   if (xs.stop - xs.start) * (ys.stop - ys.start) >= 40)
+    if len(marks) < 2 or marks[0][2] > _STAR_MAX_HEIGHT * max(m[2] for m in marks):
+        return ""
+    return read_text(crop.crop((marks[0][1] + 1, 0, crop.width, crop.height)))
+
+
 def _largest_left_column(
     candidates: List[DetectedElement],
     frame_width: int,

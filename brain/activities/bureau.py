@@ -246,19 +246,29 @@ def _invest_menu_item(frame, elements):
     `Invest` on a category row or the dialog's commit cannot be taken for it. Measured on the
     2026-12-08 Manila recording: the Bureau's landing page lists `Invest` at (199,160); on the
     Invest page itself the lit item is not returned, and the holding reads instead.
+
+    When no row reads `Invest`, each is read again without its star, which can be taken for a
+    letter (`AInvest`, Makassar 2026-12-26).
     """
-    from vision.region_detectors.left_menu import detect_left_menu
+    from vision.region_detectors.left_menu import detect_left_menu, text_after_the_star
     try:
         menu = detect_left_menu(elements, frame.width, frame.height, frame=frame)
     except Exception as exc:                       # noqa: BLE001 — a miss is a refusal
         logger.debug(f"[invest] left-menu read failed: {exc}")
         return None
-    for item in (getattr(menu, "items", None) or []):
-        d = item if isinstance(item, dict) else vars(item)
-        if (d.get("label") or "").strip().lower() == "invest" and not d.get("is_selected"):
-            x1, y1, x2, y2 = d["bbox"]
-            return types.SimpleNamespace(label="Invest (menu)", x1=x1, y1=y1, x2=x2, y2=y2)
-    return None
+    rows = [item if isinstance(item, dict) else vars(item)
+            for item in (getattr(menu, "items", None) or [])]
+    rows = [d for d in rows if not d.get("is_selected")]
+    found = next((d for d in rows if (d.get("label") or "").strip().lower() == "invest"), None)
+    if found is None:
+        found = next((d for d in rows
+                      if text_after_the_star(frame, d["bbox"]).strip().lower() == "invest"), None)
+        if found is not None:
+            logger.info(f"[invest] the menu's {found['label']!r} is `Invest` without its star")
+    if found is None:
+        return None
+    x1, y1, x2, y2 = found["bbox"]
+    return types.SimpleNamespace(label="Invest (menu)", x1=x1, y1=y1, x2=x2, y2=y2)
 
 
 class BureauActivity:

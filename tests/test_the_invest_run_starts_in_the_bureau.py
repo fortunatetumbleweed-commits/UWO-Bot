@@ -11,6 +11,8 @@ from unittest.mock import patch
 from brain.activities import bureau
 
 _FRAMES = Path(__file__).resolve().parents[1] / "data/learn/investment/sessions/invest"
+_MAKASSAR = (Path(__file__).resolve().parents[1]
+             / "data/sessions/trace_investment_2026-12-26T11-33-09")
 
 
 def _el(label, x1, y1, x2, y2):
@@ -56,9 +58,74 @@ class TheLandingPageIsOneMenuTapAway(unittest.TestCase):
         # left column, so the detector does not return them.
         frame = types.SimpleNamespace(width=2400, height=1080)
         with patch("vision.region_detectors.left_menu.detect_left_menu",
-                   return_value=self._menu([self._item("Tax")])):
+                   return_value=self._menu([self._item("Tax")])), \
+                patch("vision.region_detectors.left_menu.text_after_the_star",
+                      return_value="Tax"):
             self.assertIsNone(bureau._invest_menu_item(frame, [_el("Invest", 1900, 400,
                                                                        2100, 460)]))
+
+
+class TheStarIsNotALetter(unittest.TestCase):
+    """Live at Makassar 2026-12-26: `✦Invest` came back as `AInvest`, the row was not found
+    again, and the port was passed over for the rest of the run."""
+
+    def _row(self, first_mark_height):
+        from PIL import Image, ImageDraw
+        im = Image.new("RGB", (2400, 1080), (40, 30, 25))
+        d = ImageDraw.Draw(im)
+        mid = 161
+        d.rectangle((134, mid - first_mark_height // 2, 143, mid + first_mark_height // 2),
+                    fill=(180, 180, 180))
+        for x in (151, 165, 185, 205):                       # letters, 24px tall
+            d.rectangle((x, 149, x + 8, 172), fill=(180, 180, 180))
+        return im
+
+    def _read(self, im):
+        from vision.region_detectors.left_menu import text_after_the_star
+        with patch("vision.ocr.read_text", side_effect=lambda c: f"{c.width}px") as read:
+            return text_after_the_star(im, (129, 143, 257, 181)), read
+
+    def test_the_star_is_cut_off(self):
+        text, read = self._read(self._row(first_mark_height=12))
+        self.assertEqual(text, f"{257 + 5 - 145}px")          # from just past the star
+        read.assert_called_once()
+
+    def test_a_first_letter_is_never_cut_off(self):
+        text, read = self._read(self._row(first_mark_height=24))
+        self.assertEqual(text, "")
+        read.assert_not_called()
+
+    def _find(self, items, words):
+        frame = types.SimpleNamespace(width=2400, height=1080)
+        with patch("vision.region_detectors.left_menu.detect_left_menu",
+                   return_value=types.SimpleNamespace(items=items)), \
+                patch("vision.region_detectors.left_menu.text_after_the_star",
+                      side_effect=lambda f, b: words[b]) as again:
+            return bureau._invest_menu_item(frame, []), again
+
+    def test_only_a_menu_without_an_invest_is_read_again(self):
+        a, b = (129, 143, 257, 181), (149, 257, 215, 293)
+        el, _ = self._find([{"label": "AInvest", "bbox": a}, {"label": "Tax", "bbox": b}],
+                           {a: "Invest", b: "Tax"})
+        self.assertEqual((el.x1, el.y1), (129, 143))
+        el, again = self._find([{"label": "Invest", "bbox": a}, {"label": "Tax", "bbox": b}], {})
+        self.assertEqual((el.x1, el.y1), (129, 143))
+        again.assert_not_called()
+
+    def test_a_lit_row_is_not_read_again(self):
+        el, again = self._find([{"label": "AInvest", "bbox": (1, 2, 3, 4), "is_selected": True}], {})
+        self.assertIsNone(el)
+        again.assert_not_called()
+
+    @unittest.skipUnless((_MAKASSAR / "frame_0316.png").exists(), "recording not on disk")
+    def test_on_the_makassar_frame(self):
+        import json
+        from PIL import Image
+        from vision.omniparser import DetectedElement
+        read = json.loads((_MAKASSAR / "frame_0316.json").read_text())["omni"]
+        el = bureau._invest_menu_item(Image.open(_MAKASSAR / "frame_0316.png").convert("RGB"),
+                                      [DetectedElement(**e) for e in read])
+        self.assertEqual((el.x1, el.y1, el.x2, el.y2), (129, 143, 257, 181))
 
 
 @unittest.skipUnless((_FRAMES / "frame_0002.png").exists(), "recording not on disk")
