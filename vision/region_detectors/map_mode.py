@@ -148,14 +148,16 @@ def read_map_mode(frame, elements: Optional[Sequence] = None) -> MapModeCluster:
             else:
                 greys.append(box)
 
-        # The selector: next to `My Location`, less than a button's width from it. Without that
+        # The selector: next to `My Location`, its middle less than a button's width from it. The
+        # MIDDLE, because the edges move: a port's icon showing through between the two drew the
+        # boxes 12 px into each other, and the run ended there (live 2026-12-26). Without that
         # label, the right-most of the bottom row; `Trade Event Schedule` sits a row above.
         selector = None
         beside = next((b[1] for b in whites if "my location" in b[0].lower()), None)
         if beside:
             x1, y1, x2, y2 = beside
             row = [b for b in whites if y1 < (b[1][1] + b[1][3]) / 2 < y2
-                   and x2 - 10 <= b[1][0] < x2 + (x2 - x1)]
+                   and x2 < (b[1][0] + b[1][2]) / 2 < x2 + (x2 - x1)]
             selector = min(row, key=lambda b: b[1][0], default=None)
         elif whites:
             lowest = max(b[1][1] for b in whites)

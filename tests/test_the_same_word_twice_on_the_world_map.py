@@ -153,5 +153,22 @@ class TestTheModeCluster(unittest.TestCase):
         self.assertEqual(len(m.options), 9)
 
 
+class ThePlaceBesideMyLocation(unittest.TestCase):
+    def _read(self, my_location, *others):
+        frame = _frame([(MY_LOCATION, WHITE), (SELECTOR, WHITE)] + [(b, WHITE) for _, b in others])
+        return read_map_mode(frame, [_el("My Location", my_location)]
+                             + [_el(label, box) for label, box in others])
+
+    def test_boxes_drawn_into_each_other_are_still_two_buttons(self):
+        # Suva 2026-12-26, frame 2041: Hobart's icon showed through between the two, and the run
+        # ended on "the map's mode selector is not readable".
+        mode = self._read((154, 976, 352, 1041), ("Invest", (339, 977, 546, 1040)))
+        self.assertTrue(mode.is_mode("Invest"))
+
+    def test_a_ports_white_flag_further_along_is_not_the_selector(self):
+        mode = self._read(MY_LOCATION, ("Venezia", (560, 985, 640, 1035)))
+        self.assertIsNone(mode.selector_box)
+
+
 if __name__ == "__main__":
     unittest.main()
