@@ -368,6 +368,23 @@ register_fingerprint(Fingerprint(
     min_positive_to_match=1,
 ))
 
+# The Immigration Office BEHIND ITS OWN DIALOG. `Use the canal?` takes the title bar away, and the
+# canal card on the right is all that still says where we are (2026-12-26). Without the dialog
+# `building` matches as well and wins the tie, by its name.
+register_fingerprint(Fingerprint(
+    state_id="building:office",
+    description="The Immigration Office, by its canal card.",
+    positive_signals=(
+        LabelSetSignal(
+            name="canal_card",
+            region=(0.78, 0.15, 1.00, 0.90),
+            labels=frozenset({"use canal", "add trade goods", "remaining usage"}),
+            min_matches=2,
+        ),
+    ),
+    min_positive_to_match=1,
+))
+
 # sub_menu — matches ONLY via known sub-menu title in top-left.
 register_fingerprint(Fingerprint(
     state_id="sub_menu",

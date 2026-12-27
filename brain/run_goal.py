@@ -117,6 +117,7 @@ def default_activities() -> Mapping[str, Any]:
     from brain.activities.bureau import BureauActivity
     from brain.activities.harbor import HarborActivity
     from brain.activities.idle_lock import IdleLockActivity
+    from brain.activities.immigration import ImmigrationActivity
     from brain.activities.main_menu import MainMenuActivity
     from brain.activities.market import MarketActivity
     from brain.activities.bootstrap import PositionKnownActivity
@@ -131,7 +132,8 @@ def default_activities() -> Mapping[str, Any]:
     # state is served by its own activity AND by `PositionKnownActivity` for the bootstrap.
     # Keying one activity per state silently overwrote whichever registered first.
     registry: dict = {}
-    for activity in (MarketActivity(), HarborActivity(), BureauActivity(), VillageActivity(), SeaActivity(),
+    for activity in (MarketActivity(), HarborActivity(), BureauActivity(), ImmigrationActivity(),
+                     VillageActivity(), SeaActivity(),
                      PortActivity(), WorldMapActivity(), PositionKnownActivity(),
                      IdleLockActivity(), TransientActivity(), MainMenuActivity(),
                      UnrecognizedChromedActivity()):

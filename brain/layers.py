@@ -31,6 +31,7 @@ TASK_MODULES = (
     "brain/sail_runner.py",
     "brain/investment_runner.py",
     "brain/route_runner.py",
+    "brain/canal_runner.py",
     "brain/mission_runner.py",
     "brain/barter_command.py",
     "brain/mission.py",

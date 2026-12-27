@@ -30,6 +30,12 @@ class TheHaggleIsNotTheConsults(unittest.TestCase):
         found, asked = self._found(TITLE)
         self.assertEqual(([f for f in found if f.startswith("_consult")], asked), ([], False))
 
+    def test_neither_is_a_card_whose_rule_is_cancel(self):
+        """2026-12-26: the canal's fee may be red gems, and the consult's answer to it was OK."""
+        for words in ("Use the canal?", "Expand Currency Used"):
+            found, asked = self._found((words, 1.0, 1200, 220))
+            self.assertEqual(([f for f in found if f.startswith("_consult")], asked), ([], False))
+
     def test_any_other_card_still_goes_to_it(self):
         found, asked = self._found(OTHER)
         self.assertTrue(asked)

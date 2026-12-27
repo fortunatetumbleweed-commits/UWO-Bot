@@ -78,8 +78,10 @@ _SCREENS_OF = {
     "harbor": ("building:harbor", "building:harbour",
                "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure"),
     "bureau": ("building:bureau", "sub_menu:invest"),
+    # The title is "Immigration Office"; perceive names it by the word it knows.
+    "immigration office": ("building:office",),
 }
-_SPELLINGS = {"harbour": "harbor"}
+_SPELLINGS = {"harbour": "harbor", "office": "immigration office"}
 
 
 def building_key(name: str) -> str:

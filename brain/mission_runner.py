@@ -1055,7 +1055,7 @@ class MissionRunner:
     _MEASURED = ("gather", "sail_to_village", "sail_to_sell")
 
     def _needs_a_look(self, leg) -> bool:
-        return (self.supply_days is not None and self.days_fn is not None
+        return (self.days_fn is not None
                 and leg.kind in self._MEASURED and not self._from
                 and self._last_world != "village")
 
@@ -1095,15 +1095,21 @@ class MissionRunner:
         return None
 
     def _too_far(self, destination: str) -> bool:
-        """Beyond the supplies by the chart (an upper bound), so sailed by a route."""
-        if self.supply_days is None or self.days_fn is None:
+        """Beyond the supplies by the chart (an upper bound), so sailed by a route. So is a leg a
+        canal shortens, however short: `RouteRunner` is what takes the fleet through one."""
+        if self.days_fn is None:
             return False
+        from brain.canals import crossing
         from brain.sea_distance import village_position
         start = self._start_of_leg()
         there = self.coords.get(destination) or village_position(destination)
         if start is None or there is None:
             logger.warning(f"[mission_runner] cannot measure the way to {destination}: no "
                            "port or village read where this leg starts — sailing straight")
+            return False
+        if crossing(start, there) is not None:
+            return True
+        if self.supply_days is None:
             return False
         days = self.days_fn(start, there)
         return days is not None and days > self.supply_days
@@ -1136,11 +1142,14 @@ class MissionRunner:
             return True
         return False
 
+    def _route_to(self, place: str) -> _RouteStep:
+        return _RouteStep(place, *(() if self.supply_days is None else (self.supply_days,)))
+
     def _voyage_to(self, port: str):
         if self._too_far(port):
-            logger.info(f"[mission_runner] {port} is beyond {self.supply_days:g} days of supply "
+            logger.info(f"[mission_runner] {port} is beyond the supplies, or shorter by a canal "
                         "— sailing a route")
-            return _RouteStep(port, self.supply_days)
+            return self._route_to(port)
         return _VoyageStep(port)
 
     def _port_by(self, village: str) -> Optional[str]:
@@ -1185,7 +1194,7 @@ class MissionRunner:
             if self._too_far(p["village"]):
                 # A route ends at a village as well as at a port (user, 2026-12-25). The planner
                 # keeps the days back to a harbour out of its last leg.
-                to_village = [_RouteStep(p["village"], self.supply_days)]
+                to_village = [self._route_to(p["village"])]
             elif self._no_way_back(p["village"]):
                 to_village = [_VoyageStep(self._port_by(p["village"])), to_village]
             else:
@@ -1201,7 +1210,7 @@ class MissionRunner:
                 # From the village: a route is planned from a port, and the village has no
                 # harbour to supply at, so its own port comes first.
                 return [_VoyageStep(self._port_by(self.village)),
-                        _RouteStep(p["sell_port"], self.supply_days),
+                        self._route_to(p["sell_port"]),
                         _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
             return [self._voyage_to(p["sell_port"]),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]

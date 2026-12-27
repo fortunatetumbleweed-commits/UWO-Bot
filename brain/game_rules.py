@@ -65,6 +65,13 @@ DIALOG_RULES: Tuple[DialogRule, ...] = (
                  "'red gem' (2026-12-17)"),
     ),
     DialogRule(
+        name="use_the_canal",
+        phrases=("use the canal",),
+        answer="cancel",
+        because=("its fee can be RED GEMS and is a picture, not a word; only the Immigration "
+                 "Office activity reads the fee, and it answers this card before any rule is asked"),
+    ),
+    DialogRule(
         name="delete_saved_route",
         phrases=("delete", "sailing route"),
         answer="cancel",

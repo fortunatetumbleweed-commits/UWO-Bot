@@ -535,9 +535,12 @@ def read_building_menu(
                 el, _BUILDING_MENU_REGION_NORM, frame.width, frame.height,
             ):
                 continue
-            if el.confidence < BUILDING_MENU_OCR_MIN_CONFIDENCE:
-                continue
             label = _strip_icon_prefix(el.label.strip().lower())   # '& harbor' → 'harbor'
+            # A NAME READ WHOLE IS BELIEVED: the confidence is the box's, not the words'. The last
+            # row at Port Said is cut by the screen's edge and boxed at 0.32 (2026-12-26).
+            if (el.confidence < BUILDING_MENU_OCR_MIN_CONFIDENCE
+                    and label != "immigration office"):
+                continue
             if len(label) < 2:
                 continue
             if _is_building_list_noise(label):

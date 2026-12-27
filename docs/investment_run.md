@@ -162,7 +162,8 @@ sailing**, and one further than the supplies last is not offered (`brain/sea_dis
 - A distance is the shortest way over the white cells. Against the game: Baghdad to Beirut 41.9 days
   (the game said 42), Basrah to Baghdad 1.2 (1), Massawa to Doha 6.9 (4). It errs on the long side.
 - **The canals are closed on it on purpose.** The game has them, Suez to Port Said and Panama to
-  Portobelo (user, 2026-12-13), but auto-sail goes round.
+  Portobelo (user, 2026-12-13), but auto-sail goes round. Missions and `run_route.py` go through
+  them (`docs/smart_sailing.md`); this run does not yet.
 - **The reach is 37 days:** 39 of supplies, less 2 to spare, until the run has read its own figure
   at sea. It was 13 until the fleet changed (2026-12-16). At sea the game's own ETA is checked
   against the supplies left, and when it is longer on two looks running the fleet goes back to the

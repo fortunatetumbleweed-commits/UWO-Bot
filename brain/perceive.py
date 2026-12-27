@@ -822,7 +822,11 @@ def _detect_interruptors(frame, ocr_tokens: list):
         # card when nobody owns it. Live 2026-12-22 at Hangzhou the consult read the wrong good off
         # the page behind, called the card unrelated to the goal, and pressed No.
         haggling = any("attempt negotiation" in str(t[0]).lower() for t in tokens_in_bbox)
-        if not found and not haggling:
+        # NOR IS A CARD WHOSE WRITTEN RULE IS CANCEL: those spend, some of them red gems, and a consult
+        # that calls one unrelated to the goal may press its OK (2026-12-26, `Use the canal?`).
+        from brain.game_rules import rule_answer
+        refused = rule_answer([str(t[0]) for t in tokens_in_bbox]) == "cancel"
+        if not found and not haggling and not refused:
             try:
                 from vision.obstruction_consult import consult_obstruction
                 from brain.goal_context import current_goal

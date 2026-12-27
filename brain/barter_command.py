@@ -221,7 +221,7 @@ def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
     from brain.mission import SubTask
     from brain.mission_runner import DONE, MissionRunner
     from brain.run_goal import run_task
-    from brain.sea_distance import sailing_days
+    from brain.canals import voyage_days
 
     trade = _cached_trade(prog)
     leg = SubTask(id="sail_to_sell", kind="sail_to_sell", location=cmd.tail_value or "",
@@ -230,7 +230,7 @@ def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
                             village=cmd.village,
                             keep=("Water", "Food", *sorted((trade.materials if trade else {}))),
                             min_supply_days=_village_leg_floor(),
-                            days_fn=sailing_days, supply_days=cmd.supply_days)
+                            days_fn=voyage_days, supply_days=cmd.supply_days)
     # It starts where the barter left it: at the village, just put to sea. Not knowing that, it
     # waited at sea for a port name to read, and none ever came (live 2026-12-18, Tucano).
     mission._last_world = "village"
@@ -977,13 +977,13 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
     # what and the where. Two levels of task-running became one.
     from brain.mission_runner import DONE, MissionRunner
     from brain.run_goal import run_task
-    from brain.sea_distance import sailing_days
+    from brain.canals import voyage_days
 
     runner = run_task(MissionRunner(subtasks=graph, coords=coords, good=cmd.good,
                                     village=cmd.village,
                                     keep=("Water", "Food", *sorted(trade.materials)),
                                     min_supply_days=_village_leg_floor(),
-                                    days_fn=sailing_days,
+                                    days_fn=voyage_days,
                                     supply_days=cmd.supply_days),
                       max_ticks=_MISSION_MAX_TICKS)
     ok = runner.status == DONE

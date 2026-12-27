@@ -57,6 +57,7 @@ Read off the activities' own `GOALS` and `SERVES`:
 | `RecruitCrew` | enough crew to sail (the game knows the minimum) | harbour |
 | `Depart` | the fleet is at sea | harbour |
 | `Invest(2000)` | the port holds 2,000 points, falling by at most 5% | Bureau |
+| `UseCanal("Suez")` | the fleet is at the other end of the canal | Immigration Office |
 | `Barter` | the rounds are done | village |
 | `FindLowPort` | the nearest port in sight below 1,000 points is known, or there is none | world map |
 | `ChooseDestination`, `RemoteCheck` | a course is set; a village has been read | world map |

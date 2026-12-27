@@ -5,6 +5,7 @@ voyage longer than the supplies is one route, not a chain of legs the bot sails 
 resupplies happen at sea as the fleet passes each port; it does not put in.
 
     where is the fleet?   -> ArriveAshore     (once, when no screen has named the port)
+    shorter by a canal?   -> CanalRunner      through it first, then the rest from the far end
     which way?            -> PlanRoute        the world map, Route tab
     sail it               -> SailRunner       the saved route, or the port itself when one leg will do
     there?                -> the port the fleet comes ashore in, against `to`
@@ -37,6 +38,7 @@ class RouteRunner:
     # A task that repeats (user, 2026-12-18): sail the route kept for `to` when there is one, and
     # keep the route planned for it when there is not.
     keep: bool = False
+    canals: bool = True                # go through a canal where that is worth it (user, 2026-12-26)
 
     status: str = UNDER_WAY
     reason: str = ""
@@ -45,6 +47,8 @@ class RouteRunner:
 
     _pending: Any = None
     _voyage: Optional[SailRunner] = None
+    _canal: Any = None
+    _crossed: bool = False
     _here: Optional[str] = None
     _asked_where: bool = False
     _arrival_unread: bool = False     # arrived with no port name read; reading it first
@@ -67,6 +71,13 @@ class RouteRunner:
             self._here = None
         elif getattr(state, "port", None):
             self._here = state.port
+
+        if self._canal is not None:
+            goal = self._canal.next_goal(result, state)
+            if goal is not None:
+                return goal
+            self._canal_over()
+            result = None
 
         if isinstance(self._pending, PlanRoute):
             self._absorb_the_plan(result)
@@ -104,6 +115,12 @@ class RouteRunner:
                 return self._end(FAILED, "a route is planned from a port, and the fleet is in none")
             if _same_place(self._here, self.to):
                 return self._end(DONE, f"already at {self.to}")
+            self._canal = self._through_a_canal()
+            if self._canal is not None:
+                return self._canal.next_goal(None, state)
+            if self._crossed and self._one_leg_away():
+                self._voyage = self._straight()
+                return self._voyage.next_goal(None, state)
             kept = kept_route(self._here, self.to) if self.keep and not self.plan_only else None
             if kept:
                 logger.info(f"[route] sailing {kept!r}, the route kept for {self.to}")
@@ -112,6 +129,41 @@ class RouteRunner:
                 return self.next_goal(None, state)
             self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days)
         return self._pending
+
+    def _through_a_canal(self):
+        """The runner for a canal that shortens the way from here, or None."""
+        if not self.canals or self.plan_only:
+            return None
+        from brain.canal_runner import CanalRunner
+        from brain.canals import crossing
+        from brain.route_stops import position
+        a, b = position(self._here), position(self.to)
+        way = crossing(a, b) if a and b else None
+        if way is None:
+            return None
+        by_sea = f"{way.by_sea:.0f}" if way.by_sea is not None else "no way"
+        logger.info(f"[route] {self.to} by the canal from {way.enter} to {way.leave}: "
+                    f"{way.days:.0f} days of sailing at most, {by_sea} by sea")
+        return CanalRunner(way, self._here, leg_days=self.leg_days, keep=self.keep)
+
+    def _canal_over(self) -> None:
+        from brain.canal_runner import CROSSED, REFUSED
+        canal, self._canal = self._canal, None
+        if canal.status == CROSSED:
+            self._here, self._crossed = canal.way.leave, True
+        elif canal.status == REFUSED:
+            # The fleet is at the near end with the canal shut to it: the rest goes by sea.
+            logger.warning(f"[route] {canal.reason} — going on to {self.to} by sea")
+            self._here, self.canals = canal.way.enter, False
+        else:
+            self._end(FAILED, canal.reason)
+
+    def _one_leg_away(self) -> bool:
+        from brain.route_stops import position
+        from brain.sea_distance import sailing_days
+        a, b = position(self._here), position(self.to)
+        days = sailing_days(a, b) if a and b else None
+        return days is not None and days <= self.leg_days
 
     def _absorb_the_plan(self, result) -> None:
         status = getattr(result, "status", None)

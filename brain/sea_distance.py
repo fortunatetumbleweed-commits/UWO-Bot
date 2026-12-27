@@ -8,7 +8,8 @@ out here, from a chart of the game's own water.
 THE CHART (`memory/knowledge/world_map/sea.png`, white is water) was made from the game's world map,
 zoomed out one step and joined from 56 views, each placed by the ports it shows. One cell is 4 px of
 that map. The straits that port icons cover were opened by hand. THE CANALS ARE CLOSED in it, Suez to
-Port Said and Panama to Portobelo: they exist in the game, but `Go to City` does not use them.
+Port Said and Panama to Portobelo: `Go to City` does not use them,
+and crossing one is a stop of its own (`brain.canals`).
 
 The days are an upper bound: 3.5 a hundred cells is the slowest of the nine voyages it was checked
 against (Baghdad to Beirut itself); most came in near 2.
@@ -129,7 +130,7 @@ def _water_cell(at) -> Optional[Tuple[int, int]]:
     return int(rows[row, col]), int(cols[row, col])
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)               # four of them are the canals' ends
 def _cells_from(cell) -> np.ndarray:
     """Cells of water between `cell` and everywhere else; inf where no ship can go."""
     from skimage.graph import MCP_Geometric

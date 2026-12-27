@@ -759,7 +759,7 @@ class AnArrivalWithNoNameReadIsLookedAt(unittest.TestCase):
     def _arrived(self, port):
         from brain.route_runner import RouteRunner
         from brain.sail_runner import ARRIVED
-        runner = RouteRunner(to="Kochi")
+        runner = RouteRunner(to="Kochi", canals=False)
         runner._voyage = types.SimpleNamespace(status=ARRIVED, port=port, reason="",
                                                next_goal=lambda r, s: None)
         return runner
@@ -823,7 +823,7 @@ class AnArrivalWithNoNameReadIsLookedAt(unittest.TestCase):
 class TheRunnerPlansThenSails(unittest.TestCase):
     def test_it_plans_from_the_port_it_is_in_then_sails_the_saved_route(self):
         from brain.route_runner import RouteRunner
-        runner = RouteRunner(to="Ohlone")
+        runner = RouteRunner(to="Ohlone", canals=False)
         ashore = types.SimpleNamespace(state="port_overworld", port="Port Royal")
         goal = runner.next_goal(None, ashore)
         self.assertEqual(goal, PlanRoute(to="Ohlone", origin="Port Royal", leg_days=12))
@@ -835,7 +835,7 @@ class TheRunnerPlansThenSails(unittest.TestCase):
     def _ashore_at(self, port):
         from brain.route_runner import RouteRunner
         from brain.sail_runner import ARRIVED
-        runner = RouteRunner(to="Porto")
+        runner = RouteRunner(to="Porto", canals=False)
         runner.next_goal(None, types.SimpleNamespace(state="port_overworld", port="Kozhikode"))
         runner.next_goal(ActivityResult(FINISHED, {"route": "Sailing Route 1",
                                                    "stops": ["Cape Town", "Lisboa"]}),
@@ -856,7 +856,7 @@ class TheRunnerPlansThenSails(unittest.TestCase):
 
     def test_one_leg_is_sailed_without_a_route(self):
         from brain.route_runner import RouteRunner
-        runner = RouteRunner(to="Lima")
+        runner = RouteRunner(to="Lima", canals=False)
         runner.next_goal(None, types.SimpleNamespace(state="port_overworld", port="Callao"))
         nxt = runner.next_goal(ActivityResult(FINISHED, {"route": None, "stops": ["Lima"]}),
                                types.SimpleNamespace(state="world_map", port=None))

@@ -163,7 +163,12 @@ day, so the bot plans the **fewest stops** whose legs are each no longer than `-
 ```bash
 python run_route.py Nagasaki --leg-days 7              # plan, save and sail
 python run_route.py Nagasaki --leg-days 7 --plan-only  # plan and save, do not sail
+python run_route.py Kochi --no-canal                   # by sea all the way
 ```
+
+**It goes through a canal where one saves days** (Suez to Port Said, Panama to Portobelo), and so
+does a barter mission. It pays the fee in tickets, ducats or a blue gem and **never in red gems**:
+then it cancels and sails round. `--plan-only` plans by sea.
 
 **Start in a port.** Planning from sea is not built; started at sea, it waits to come ashore first.
 

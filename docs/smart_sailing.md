@@ -91,6 +91,39 @@ the stop went in on some other port, and teach nothing.
   the Northwest Passage (every leg through it red) and Tacoma (red from Ohlone, Acapulco and
   Unalaska; needs higher Ice Breaking). Better ships or parts may open them.
 
+## The canals (2026-12-26)
+
+Suez and Port Said are joined, and Panama and Portobelo. A canal is used from the **Immigration
+Office**, which only those four ports have. The game's own sailing never takes one, so the chart keeps
+them closed and a crossing is a stop of its own: sail to one end, cross, sail on from the other.
+
+**What the game does.** The office has one page: from and to, `Remaining Usage Count (n/10)` (it
+counts the uses MADE today, for both ends together), the `Add Trade Goods` tick, and `Use Canal`. That
+asks `Use the canal?` with a bar for each fee. After OK there are two loading screens, **the first
+naming the port being left**, then the far port, in about half a minute, with no sea in between.
+
+**What it costs.** The first use of a day is free. The second asked one canal ticket and one trade
+goods ticket; with no goods aboard, one canal ticket alone (the bot's own crossing to Suez, 20:25,
+two minutes from button to port). Ducats, or blue then red gems, are asked only once the tickets are
+gone (user): **RED GEMS, which the bot never pays**.
+
+| Part | What it does |
+|---|---|
+| `brain/canals.py` | `crossing(a, b)`: the canal that saves at least 4 days, or None. `voyage_days`: the days that way |
+| `brain/route_runner.py` | through a canal first where there is one, then straight or by a route from the far end |
+| `brain/canal_runner.py` | sail to the near end, `UseCanal`, then read the port's name to know the fleet is through |
+| `brain/activities/immigration.py` | the office, one action a step; refuses any fee it does not recognise |
+| `vision/region_detectors/canal_office.py` | reads the page, and each fee by the colour of its picture |
+
+* **Missions** plan their source ports by `voyage_days`, and give a leg a canal shortens to the route
+  runner. On the chart, at most: Malaga to Kochi 30 days by sea, 16 by Suez; San Juan to Lima 30 and 7.
+* **Refused, the rest goes by sea** from the near end, which can be long.
+* **The tick stays on**: without it the cargo is left behind. With no goods aboard the box cannot be
+  ticked and looks the same as unticked, so the bot works the cargo out: the load less the four supplies.
+* **Nobody else presses OK**: `game_rules` answers that card Cancel, and the popup consult is kept off it.
+* **Not seen yet**: a fee in ducats or gems (told by the same icons in the top bar), and Panama's office.
+* **The investment run** does not use canals.
+
 ## Running it
 
 ```bash
