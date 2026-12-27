@@ -41,10 +41,16 @@ handled before the tab is checked. One action a step:
 3. the next stop: `brain.route_stops.next_stops` offers the ports the chart puts within
    `leg_days / 0.67` that leave less to sail, the destination first, then the one that leaves the
    least — **the fewest stops** (user: the 20 is a day's allowance). The map is dragged until
-   the port is in view (`map_shift` measures the drag), its castle is tapped (32 px above its
-   number, snapped to a plate when one is drawn);
+   the port is in view (`map_shift` measures the drag), then zoomed in one level, where the ports
+   stand apart, and **the port's name is tapped there** (user, 2026-12-26). Its castle is tapped
+   from further out only when the name tap added nothing and no other port is close, or at the
+   edge of the map, where the port cannot be brought to the middle;
 4. the next step checks it: a new yellow disc **on that castle**, a leg not red and not over
-   `leg_days`. Otherwise **Undo**, and the next port. A tap that adds nothing is tried once more;
+   `leg_days`. Otherwise **Undo**, and the next port. A tap that adds nothing is tried once more.
+   **A stop plainly good is taken while still zoomed in**, and a next port in view is tapped from
+   there. Only a yes is believed at that level: of the 23 stops recorded by then every badge read
+   there had its days right, but red flags made four green legs read as red. So a leg not clearly
+   green, days unread or too long, or a resupply count that did not go up is judged zoomed out;
 5. at the destination, **Save**, then the card's **OK**; done when the list shows the name.
 
 The chart only offers; the game decides. Its days run 0.67–0.99 of the chart's, and the ratio

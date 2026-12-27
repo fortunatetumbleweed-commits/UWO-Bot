@@ -116,8 +116,13 @@ class _Screen:
         self.taps.append(("tap", (x, y), why))
         for name, (px, py) in _CHART.items():
             sx, sy = 1200 + (px - 1000) * _K, 540 + (py - 1000) * _K - 32
-            if abs(sx - x) < 5 and abs(sy - y) < 5:
-                self.stops.append((name, (round(x), round(y))))
+            label = _label_one_level_in(name)
+            if (abs(sx - x) < 5 and abs(sy - y) < 5) or (label.cx, label.cy) == (x, y):
+                self.stops.append((name, (round(sx), round(sy))))
+
+    def level(self):
+        z = [t[1] for t in self.taps if t[0] == "zoom"]
+        return z.count("in") - z.count("out")
 
     def tap_element(self, e, *, why="", **_):
         self.taps.append(("press", e.label, why))
@@ -125,7 +130,17 @@ class _Screen:
             self.stops.pop()
 
     def last_disc(self, frame, ignore=()):
-        return self.stops[-1][1] if self.stops else None
+        if not self.stops:
+            return None
+        x, y = self.stops[-1][1]
+        k = 0.352 if self.level() == 1 else 1.0
+        return (round(1200 + (x - 1200) / k), round(540 + (y - 540) / k))
+
+    def name_label(self, name, frame, els):
+        return _label_one_level_in(name)
+
+    def resupplies(self, els):
+        return len(self.stops) - 1 if self.stops else None
 
     def plate_of(self, name, frame, els):
         return _named_one_level_in(name, frame, els)
@@ -143,6 +158,11 @@ def _named_one_level_in(name, frame, els):
     return (1200 + (px - 1000) * _K / 0.352, 540 + ((py - 1000) * _K - 20) / 0.352)
 
 
+def _label_one_level_in(name):
+    x, y = _named_one_level_in(name, None, None)
+    return types.SimpleNamespace(cx=round(x) + 30, cy=round(y) - 51)
+
+
 def _plan(screen, goal, steps=60, after_the_card=0, castle=0.3):
     planning, act = RoutePlanning(), _Map()
     frame = Image.new("RGB", (2400, 1080), (60, 80, 60))
@@ -153,6 +173,8 @@ def _plan(screen, goal, steps=60, after_the_card=0, castle=0.3):
             patch("actions.ui.zoom_map_in", lambda **kw: screen.taps.append(("zoom", "in", kw.get("why")))), \
             patch("actions.ui.zoom_map_out", lambda **kw: screen.taps.append(("zoom", "out", kw.get("why")))), \
             patch(f"{rp}.plate_of", screen.plate_of), \
+            patch(f"{rp}.name_label", screen.name_label), \
+            patch(f"{rp}.resupplies", screen.resupplies), \
             patch(f"{rp}.castle_under", lambda frame, at: castle), \
             patch(f"{rpa}._ZOOM_SAFE", (0.13, 0.17, 0.78, 0.80)), \
             patch(f"{rp}.last_disc", screen.last_disc), \
@@ -303,34 +325,82 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         self.assertFalse(rp.crowded((1218, 465), [antwerp, E(label="Dublin", cx=780, cy=130)]))
 
     def test_a_crowded_port_is_tapped_by_its_name_one_level_in(self):
-        """User, 2026-12-20: where ports crowd, zoom in and tap the name. Then out again, and the
-        stop is judged against where its castle stands from where the route is planned."""
+        """User, 2026-12-20: where ports crowd, zoom in and tap the name. A tap there that adds
+        nothing is made again by the name, never on a castle that may be another port's."""
         screen = _Screen({"C": (9, True), "D": (10, True)})
         screen.offers = {"A": ["C"], "C": ["D"]}
-        real = screen.tap_at
-
-        def tap_at(x, y, **kw):
-            if "by its name" in kw.get("why", ""):
-                screen.taps.append(("tap", (x, y), kw.get("why")))
-                name = "C" if (x, y) == (777, 333) else "D"
-                px, py = _named_one_level_in(name, None, None)
-                out = (1200 + (px - 1200) * 0.352, 540 + (py - 540) * 0.352)
-                screen.stops.append((name, (round(out[0]), round(out[1]) - 12)))
-                return
-            real(x, y, **kw)
-
-        screen.tap_at = tap_at
-        rp = "vision.region_detectors.route_planner"
-        with patch(f"{rp}.crowded", lambda at, els: True), \
-                patch(f"{rp}.name_label", lambda name, frame, els:
-                      types.SimpleNamespace(cx=777 if name == "C" else 888, cy=333)):
+        self._swallow_the_first_tap(screen)
+        with patch("vision.region_detectors.route_planner.crowded", lambda at, els: True):
             planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
         self.assertEqual(planning.stops, ["C", "D"])
-        kinds = [(t[0], t[1]) if t[0] == "zoom" else t[0] for t in screen.taps]
-        first = kinds.index("tap")
-        self.assertEqual(kinds[first - 1], ("zoom", "in"))
-        self.assertEqual(kinds[first + 1], ("zoom", "out"))
-        self.assertTrue(all("by its name" in t[2] for t in screen.taps if t[0] == "tap"))
+        taps = [t for t in screen.taps if t[0] == "tap"]
+        self.assertEqual(len(taps), 3)
+        self.assertTrue(all("by its name" in t[2] for t in taps))
+
+    def _swallow_the_first_tap(self, screen):
+        real, swallowed = screen.tap_at, []
+
+        def tap_at(x, y, **kw):
+            real(x, y, **kw)
+            if not swallowed:
+                swallowed.append(screen.stops.pop())
+
+        screen.tap_at = tap_at
+
+    def test_a_port_standing_alone_is_tried_again_on_its_castle(self):
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        self._swallow_the_first_tap(screen)
+        planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        taps = [t for t in screen.taps if t[0] == "tap"]
+        self.assertEqual(["by its name" in t[2] for t in taps], [True, False, True])
+
+    def test_a_stop_plainly_good_is_taken_zoomed_in_and_the_next_one_from_there(self):
+        """User, 2026-12-26: the ports stand apart one level in, so why zoom out to set each stop?"""
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual((planning.stops, planning.days), (["C", "D"], [9, 10]))
+        self.assertEqual([t[1] for t in screen.taps if t[0] == "zoom"], ["in"])
+        self.assertEqual([t[0] for t in screen.taps][-4:], ["zoom", "tap", "tap", "press"])
+
+    def test_a_next_port_further_off_is_reached_from_further_out(self):
+        screen = _Screen({"C": (9, True), "D": (10, True)})
+        screen.offers = {"A": ["C"], "C": ["D"]}
+        planning, real = None, RoutePlanning._predict
+        # D is out of the middle until a drag has brought it there
+        far = lambda self, name, frame: ((2300, 540) if name == "D" and not self.drags
+                                         else real(self, name, frame))
+        with patch.object(RoutePlanning, "_predict", far), patch.object(RoutePlanning, "_measure"), \
+                patch("actions.ui.drag", lambda *a, **kw: screen.taps.append(("drag", screen.level()))):
+            planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertEqual([t for t in screen.taps if t[0] == "drag"], [("drag", 0)])
+
+    def test_a_red_leg_zoomed_in_is_judged_from_further_out(self):
+        screen = _Screen({"B": (9, True), "C": (9, True), "D": (10, True)})
+        screen.leg_is_sailable = lambda frame, at: (screen.stops[-1][0] != "B" if screen.level() == 0
+                                                    else None)
+        planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12))
+        self.assertEqual(planning.stops, ["C", "D"])
+        self.assertEqual([t[1] for t in screen.taps if t[0] == "press"].count("Undo"), 1)
+
+    def test_a_count_that_did_not_go_up_is_not_a_stop(self):
+        """The badge seen zoomed in can be the stop before's, when the new tap missed."""
+        planning, frame = RoutePlanning(), Image.new("RGB", (2400, 1080))
+        planning.stops, planning.trying, planning.tap_frame = ["C"], ("D", (1200, 540)), frame
+        rp = "vision.region_detectors.route_planner"
+        for count, goes_in in ((0, False), (None, False), (1, True)):
+            planning.trying, planning.stops = ("D", (1200, 540)), ["C"]
+            with patch(f"{rp}.last_disc", lambda f: (1200, 540)), \
+                    patch(f"{rp}.leg_days", lambda f, d: 1), \
+                    patch(f"{rp}.leg_is_sailable", lambda f, d: True), \
+                    patch(f"{rp}.castle_under", lambda f, d: 0.3), \
+                    patch(f"{rp}.resupplies", lambda els: count), \
+                    patch("brain.route_stops.position", _CHART.get):
+                self.assertEqual(planning._goes_in_close_up(
+                    PlanRoute(to="D", origin="A", leg_days=12), frame, []), goes_in, count)
 
     def test_a_stop_on_the_sea_is_taken_back(self):
         screen = _Screen({"C": (9, True), "D": (10, True)})
@@ -409,11 +479,13 @@ class PlacesThatCoverEachOtherAreSeparated(unittest.TestCase):
                 return at
             return (1200 + (at[0] - 1200) * 3.07, 540 + (at[1] - 540) * 3.07) if level() >= 2 else None
 
+        label = screen.name_label
+        screen.name_label = lambda name, frame, els: (
+            types.SimpleNamespace(cx=777, cy=333) if name == "D" else label(name, frame, els))
         screen.tap_at, screen.plate_of = tap_at, plate_of
         rp, rpa = "vision.region_detectors.route_planner", "brain.activities.route_planner"
         with patch(f"{rpa}._DEEP_SAFE", deep_safe), \
                 patch(f"{rpa}._unchanged", lambda a, b: still.pop(0) if still else False), \
-                patch(f"{rp}.name_label", lambda name, frame, els: types.SimpleNamespace(cx=777, cy=333)), \
                 patch("actions.ui.drag", lambda *a, **kw: screen.taps.append(("drag", a, kw.get("why")))):
             planning, _, _ = _plan(screen, PlanRoute(to="D", origin="A", leg_days=12), steps=steps)
         return planning, screen, levels, level()
@@ -421,7 +493,7 @@ class PlacesThatCoverEachOtherAreSeparated(unittest.TestCase):
     def test_it_goes_to_the_closest_level_and_taps_the_name_there(self):
         planning, _, levels, end = self._plan()
         self.assertEqual(planning.stops, ["C", "D"])
-        self.assertEqual((levels, end, planning.short), ([2], 0, False))
+        self.assertEqual((levels, end, planning.short), ([2], 1, False))
 
     def test_the_port_is_brought_to_the_middle_first(self):
         _, screen, _, _ = self._plan(deep_safe=(0.499, 0.499, 0.501, 0.501), steps=16)

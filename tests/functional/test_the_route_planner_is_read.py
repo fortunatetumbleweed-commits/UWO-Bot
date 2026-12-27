@@ -72,21 +72,12 @@ class TheLastStopIsRead(unittest.TestCase):
         for n, y in ((2, 149), (1, 210), (3, 268), (4, 328)):
             self.assertAlmostEqual(rows[n][1], y, delta=10)
 
-    def test_a_named_port_is_tapped_on_its_castle_where_two_numbers_touch(self):
-        """Live 2026-12-18 San Juan, named at (1210, 545), was tapped at x 1176, between two ports."""
-        from types import SimpleNamespace
-        from unittest import mock
-
-        from brain.activities.route_planner import RoutePlanning
-        frame, tapped = _open("before_a_tap_on_san_juan"), []
-        planning = RoutePlanning()
-        planning.stops, planning.named = ["Cayenne"], ("San Juan", (1210, 545))
-        planning.centred, planning.zoom_steps = True, 9
-        with mock.patch("actions.ui.tap_at", lambda x, y, **kw: tapped.append((x, y))), \
-                mock.patch("brain.route_stops.next_stops", lambda *a, **k: ["San Juan"]):
-            planning.on_planner(mock.Mock(_zoom_was_lost=lambda f: False),
-                                SimpleNamespace(to="San Juan", origin="Kochi", leg_days=12), frame, [])
-        self.assertGreater(rp.castle_under(frame, tapped[0]), 0.15)
+    def test_a_named_ports_castle_is_known_where_two_numbers_touch(self):
+        """Live 2026-12-18 San Juan, named at (1210, 545), was tapped at x 1176, between two ports.
+        Its castle is where a stop tapped by name is judged, and tapped if the name added nothing."""
+        from brain.activities.route_planner import _CASTLE_OVER_NAMED
+        frame = _open("before_a_tap_on_san_juan")
+        self.assertGreater(rp.castle_under(frame, (1210, 545 - _CASTLE_OVER_NAMED)), 0.15)
 
     def test_a_port_is_found_by_its_name_one_level_in(self):
         frame = _open("tab_names_one_level_in")
