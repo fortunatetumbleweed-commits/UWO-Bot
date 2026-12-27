@@ -40,6 +40,9 @@ _MAX_BUTTON_LOOKS = 3
 # re-perceive fixes; a shelf with no control at all is a fact, and three looks is
 # enough to tell them apart without grinding.
 _MAX_RESTOCK_LOOKS = 3
+# Refreshes paid for a good that is not on the list at all. Each brings the whole shelf back, so a
+# good still missing after two is being read wrongly, and a third gem would not change that.
+_MAX_MISSING_REFRESHES = 2
 
 
 def shelf_signature(goods: Mapping) -> tuple:
@@ -283,6 +286,7 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     rows = read_market_page_omni(frame, tab="purchase", port=port, elements=els,
                                  prices_for=wanted or None) or []
     goods = {(str(getattr(g, "name", "")) or "").lower(): g for g in rows}
+    _name_the_stamped(goods, wanted)
     if not goods:
         # AN EMPTY READ IS A PERCEIVE FAILURE, not an empty shop — a blocker over the grid,
         # or the greeting page. The dispatcher clears what is in the way; this hands back.
@@ -481,6 +485,12 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     empty = [m for m in orders
              if (goods.get(m.lower()) is not None and not tile_in_stock(goods[m.lower()])
                  and m not in locked)]
+    # JUST BOUGHT HERE, SO SOLD HERE (user, 2026-12-26: "it is available at the port, the bot can
+    # just refresh"). One missing from the list is an empty shelf, not another port's good.
+    missing = _missing_but_just_bought(state, orders, goods)
+    if missing and not empty:
+        logger.info(f"[{port}] {missing[0]!r} was just bought here and is not on the list — refreshing")
+    empty += missing
     if empty and _cart_reading_is_doubtful(commit):
         # THE SHELF IS EMPTY AND THE CART IS UNREADABLE — which is exactly the shape of a
         # shelf that is empty because WE took it. Look again; never pay to find out.
@@ -490,7 +500,7 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
             "buying a refresh the cart may already have made unnecessary")
         return {"do": "waited",
                 "why": "the cart did not read, so an empty shelf proves nothing yet"}
-    if empty and _worth_a_gem(state, orders, goods):
+    if empty and (missing or _worth_a_gem(state, orders, goods)):
         # A SCARCE SEASON IS NOT WORTH GRINDING. The refresh still works at a low-season port
         # — it just returns a quarter of the goods for the same gem, so the answer is another
         # port, not another gem. Live 2026-09-06: Faro returned ~457 Pig per refresh and
@@ -565,6 +575,8 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
             return {"do": "finished", "why": f"no refresh for {empty[0]!r} — "
                                              f"{res.get('reason', 'not confirmed')}"}
         state.landed("restock_look")
+        if empty[0] in missing:
+            state.repeated(f"missing {empty[0].lower()}", _MAX_MISSING_REFRESHES)
         return {"do": "refreshed", "good": empty[0]}
 
     if locked:
@@ -572,6 +584,34 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
                 "why": (f"{', '.join(locked)} locked here — behind an Unlock Condition, which "
                         "no refresh can lift")}
     return {"do": "finished", "why": "nothing here is still wanted"}
+
+
+def _missing_but_just_bought(state, orders: Mapping, goods: Mapping) -> list:
+    """Goods still short, not on the list, and bought on this visit."""
+    from actions.buy_materials import material_states
+    if state.ledger is None:
+        return []
+    short = [m for m, s in material_states(state.ledger, dict(orders)).items() if s["state"] == "short"]
+    return [m for m in short
+            if m.lower() not in goods and m.lower() in state.bought_here
+            and state.attempts.get(f"missing {m.lower()}", 0) < _MAX_MISSING_REFRESHES]
+
+
+def _name_the_stamped(goods: dict, wanted) -> None:
+    """Give a sold-out tile the wanted good's name when the stamp has changed only its end.
+
+    The SOLD OUT stamp lies over the last letters: Copper Plate read 'Copper Plater' at Venice
+    (2026-12-26), so the good was neither buyable nor empty, and its shelf was never refreshed.
+    """
+    for want in wanted:
+        if want in goods:
+            continue
+        near = [n for n, g in goods.items()
+                if getattr(g, "sold_out", False) and n not in wanted and min(len(n), len(want)) >= 5
+                and (n.startswith(want) or want.startswith(n)) and abs(len(n) - len(want)) <= 3]
+        if len(near) == 1:
+            logger.info(f"[market] the sold-out tile {near[0]!r} is {want!r} under its stamp")
+            goods[want] = goods.pop(near[0])
 
 
 def _locked(good) -> bool:

@@ -51,6 +51,11 @@ class MarketState:
     # working. See `_a_port_worth_working` in `market_buy`.
     shelf_seen: Dict[str, int] = field(default_factory=dict)
 
+    # WHAT THIS VISIT HAS BOUGHT, by name: a good just bought here is sold here, so when it is no
+    # longer on the list its shelf is empty and a refresh brings it back (user, 2026-12-26). Kept
+    # beside the ledger because the ledger is dropped and re-read mid-visit.
+    bought_here: set = field(default_factory=set)
+
     # Where we are in a grid that does not fit on one page.
     scrolled_pages: int = 0
 

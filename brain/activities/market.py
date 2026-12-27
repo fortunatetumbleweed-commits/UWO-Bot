@@ -755,6 +755,7 @@ class MarketActivity:
             good, qty = in_flight
             self._state.ledger.bought(good, qty)
             self._state.credited_by_card = good
+            self._state.bought_here.add(str(good).strip().lower())
 
         sold = list(sold) + [n for n in self._state.sold_pending if n not in sold]
         for name in sold:

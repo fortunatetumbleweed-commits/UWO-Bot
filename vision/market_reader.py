@@ -63,6 +63,10 @@ _CATEGORIES = frozenset([
 _BADGES = frozenset([
     "specialties", "specialty", "on sale", "onsale", "recommended",
     "favorites",
+    # The SOLD OUT stamp lies over the end of the name and is boxed apart from it. At Venice the
+    # bought-out Copper Plate came back named "Out", so nothing on the shelf was still wanted and the
+    # mission set off for Dover for the last 24 (2026-12-26).
+    "sold out", "soldout", "sold", "out",
 ])
 # The subset that marks a SPECIALTY GOOD. The rest of `_BADGES` are promotional ("On Sale",
 # "Recommended") and are about this port on this day; a specialty is not -- it travels with
