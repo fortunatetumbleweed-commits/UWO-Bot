@@ -136,6 +136,19 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
             self.assertEqual((first.destination, first.leg_days), (port, 12))
             self.assertIsInstance(buy, _OneGoalLeg)
 
+    def test_every_port_is_found_by_the_name_the_game_gives_it(self):
+        """2026-12-27: leaving Mérida "cannot measure the way", so it sailed straight."""
+        from brain.sea_distance import all_ports
+        self.assertEqual([n for n, at in all_ports().items() if self.mission._position(n) != at], [])
+        self.assertIsNone(self.mission._position(None))
+        self.assertIsNone(self.mission._position("Lauless Waters"))
+
+    def test_a_long_leg_from_a_port_with_an_accent_is_a_route(self):
+        for start, port in (("Mérida", "Cape Town"), ("Rio de Janeiro", "Hangzhou"),
+                            ("Dover", "Valparaíso")):
+            self.assertIsInstance(self.steps(start, "gather", port=port)[0], _RouteStep,
+                                  f"{start} -> {port}")
+
     def test_the_village_is_reached_by_a_route_of_its_own(self):
         """User, 2026-12-25: "The route view has both ports and villages"."""
         route, barter = self.steps("Hangzhou", "sail_to_village", village="Qashqai Village")

@@ -219,17 +219,8 @@ def _same_port(a, b) -> bool:
     """
     if not a or not b:
         return False
-    # FOLDED HERE, NOT BORROWED. Reaching into `barter_mission_live` for `_strip_accents`
-    # pulls this module's imports through a façade that still touches UI — the layering
-    # ratchet caught it (tests/test_the_layering_is_enforced.py). Comparing two names needs
-    # no help from the UI layer.
-    import unicodedata
-
-    def _fold(name):
-        return "".join(c for c in unicodedata.normalize("NFD", str(name))
-                       if unicodedata.category(c) != "Mn").casefold()
-
-    return _fold(a) == _fold(b)
+    from memory.places import fold_name
+    return fold_name(a) == fold_name(b)
 
 
 _ON_THE_WAY = 1.0      # days: a port this little out of the way to a village is called at
@@ -1026,7 +1017,13 @@ class MissionRunner:
 
     def _here(self, state) -> Optional[tuple]:
         port = getattr(state, "port", None)
-        return self.coords.get(port) if port else None
+        return self._position(port)
+
+    def _position(self, port) -> Optional[tuple]:
+        """Where a port is, however its name is spelled. The screen says "Mérida" and "Rio de
+        Janeiro"; `coords` is keyed "Merida" and "Rio De Janeiro". Looked up exactly, 14 ports
+        had no position, and a leg from one skipped the supply check (2026-12-27)."""
+        return next((at for name, at in self.coords.items() if _same_port(name, port)), None)
 
     def _first_of_the_trip(self, here, runnable):
         """The gather to sail to next, by the whole trip that is left and not by the next hop.
@@ -1045,7 +1042,7 @@ class MissionRunner:
         return next((t for t in runnable if trip.route and t.location == trip.route[0]), None)
 
     def _distance(self, here, location) -> float:
-        there = self.coords.get(location)
+        there = self._position(location)
         if here is None or there is None:
             return 0.0                          # unknown is not far, it is unranked
         return ((here[0] - there[0]) ** 2 + (here[1] - there[1]) ** 2) ** 0.5
@@ -1089,7 +1086,7 @@ class MissionRunner:
         Gulf and was wrongly routed. Unknown is None, and the caller says so."""
         from brain.sea_distance import village_position
         if self._from:
-            return self.coords.get(self._from)
+            return self._position(self._from)
         if self._last_world == "village":
             return village_position(self.village)
         return None
@@ -1109,7 +1106,7 @@ class MissionRunner:
         from brain.canals import crossing
         from brain.sea_distance import village_position
         start = self._start_of_leg()
-        there = self.coords.get(destination) or village_position(destination)
+        there = self._position(destination) or village_position(destination)
         if start is None or there is None:
             logger.warning(f"[mission_runner] cannot measure the way to {destination}: no "
                            "port or village read where this leg starts — sailing straight")
@@ -1131,7 +1128,7 @@ class MissionRunner:
         from brain.sea_distance import village_position
         start, at = self._start_of_leg(), village_position(village)
         port = self._port_by(village)
-        if start is None or at is None or port is None or port == self._from:
+        if start is None or at is None or port is None or _same_port(port, self._from):
             return False
         there, back = self.days_fn(start, at), self.days_fn(at, self.coords[port])
         to_port = self.days_fn(start, self.coords[port])
