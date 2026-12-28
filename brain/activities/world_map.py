@@ -239,6 +239,7 @@ class WorldMapActivity:
     _tick_frame = None
     _list_taps = 0
     _free_taps = 0
+    _events: Optional[list] = None      # the schedule as read, until its card is closed
     _list_opened = False
 
     def __init__(self, *, context_fn=None, tab_fn=None, require_tab_fn=None,
@@ -472,7 +473,10 @@ class WorldMapActivity:
         self._tick_frame = frame
 
     def on_dialog(self, dialog, goal):
-        """First refusal on a card over the map: only the route planner's, and only for PlanRoute."""
+        """First refusal on a card over the map: the route planner's for PlanRoute, and the event
+        schedule for the errand that opened it."""
+        if isinstance(goal, ReadEventSchedule):
+            return self._on_schedule_card(goal, dialog)
         if not isinstance(goal, PlanRoute) or self._goal_key is None:
             return None
         from vision.omniparser import parse_fast_cached
@@ -496,6 +500,8 @@ class WorldMapActivity:
         SINCE 2026-12-21 THE MAP IS STEERED TO THE PLACE FIRST (user), and the list is what is
         left when that does not find it: see `brain.activities.map_steering`.
         """
+        if isinstance(goal, ReadEventSchedule):
+            return self._open_the_schedule(goal)
         if isinstance(goal, (ChooseDestination, RemoteCheck)) and goal.kind in ("port", "village"):
             steered = self._steering.step(self, goal, self._frame())
             if steered is not None:
@@ -942,6 +948,42 @@ class WorldMapActivity:
                                          "located, so there is nothing to scroll")
         return ActivityResult(WORKING, {"did": f"scrolled the trade list "
                                                f"({self._scrolls})"}, detail=str(goal))
+
+    def _open_the_schedule(self, goal) -> ActivityResult:
+        """The map with nothing on it: press the schedule's button, or report what it said.
+
+        Live 2026-12-27 nothing pressed it: the schedule was served only once it was open."""
+        if self._events is not None:
+            events, self._events = self._events, None
+            return ActivityResult(FINISHED, {"events": events}, detail=str(goal))
+        from vision.omniparser import parse_fast_cached
+        button = next((e for e in parse_fast_cached(self._frame())
+                       if "trade event" in (e.label or "").lower()), None)
+        if button is None:
+            return ActivityResult(UNREAD, {"state": "world_map"},
+                                  detail="no Trade Event Schedule button found on the map")
+        self._tap_at(button.cx, button.cy)
+        return ActivityResult(WORKING, {"did": "opened the trade event schedule"},
+                              detail=str(goal))
+
+    def _on_schedule_card(self, goal, dialog) -> Optional[ActivityResult]:
+        """The schedule is a window over the map: read it, then press its OK."""
+        from vision.trade_event_reader import schedule_dialog_present
+        if not schedule_dialog_present(self._frame()):
+            return None
+        events = self._read_events()
+        if not events:
+            return ActivityResult(UNREAD, {"state": "world_map"},
+                                  detail="the trade event schedule is open and no row was read")
+        logger.info(f"[world_map] the schedule lists {len(events)} event(s)")
+        ok = next((a.bbox for a in getattr(dialog, "actions", None) or ()
+                   if (a.label or "").strip().lower() == "ok"), None)
+        if ok is None:
+            return ActivityResult(FINISHED, {"events": events}, detail=str(goal))
+        self._events = events
+        self._tap_at((ok[0] + ok[2]) // 2, (ok[1] + ok[3]) // 2)
+        return ActivityResult(WORKING, {"did": "read the trade event schedule and closed it"},
+                              detail=str(goal))
 
     def _on_event_schedule(self, goal) -> ActivityResult:
         """Read the schedule and finish. WHICH event to act on is the task runner's."""
@@ -2387,7 +2429,8 @@ _MAX_REWINDS = 8
 # that fails, because it succeeds.
 WorldMapActivity._HANDLERS = {
     _ctx.MAP_OPEN:             (WorldMapActivity._on_map,
-                                (ChooseDestination, RemoteCheck, MoveViaLocationInfo)),
+                                (ChooseDestination, RemoteCheck, MoveViaLocationInfo,
+                                 ReadEventSchedule)),
     _ctx.DESTINATION_LIST:     (WorldMapActivity._on_list,
                                 (ChooseDestination, RemoteCheck)),
     _ctx.DESTINATION_PANEL:    (WorldMapActivity._on_panel, (ChooseDestination,)),

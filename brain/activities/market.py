@@ -81,11 +81,28 @@ class TrimHold:
 
 @dataclass(frozen=True)
 class SellHold:
-    """Sell what is profitable, protecting `exclude`."""
+    """Sell what is profitable, protecting `exclude`.
+
+    `only` names the goods to sell and leaves the rest alone; `min_index` sells them at that price
+    index or above and not below it. Together they are a sale at a bazaar."""
     exclude: tuple = ()
+    only: tuple = ()
+    min_index: Optional[int] = None
 
     def __str__(self) -> str:
+        if self.only:
+            return (f"sell {', '.join(self.only)}"
+                    + (f" at {self.min_index}% or more" if self.min_index else ""))
         return f"sell the hold (excluding {', '.join(self.exclude) or 'nothing'})"
+
+
+@dataclass(frozen=True)
+class LookAtGood:
+    """What the Sell page says of a good aboard: its category and its price index. Sells nothing."""
+    good: str
+
+    def __str__(self) -> str:
+        return f"look at {self.good} on the Sell page"
 
 
 # Never sold to make room: the fleet does not sail without them. Same pair the barter
@@ -185,6 +202,8 @@ class MarketActivity:
         # couple them to it. The market's own behaviour is covered directly, by the buy and
         # sell handler tests.
         if isinstance(goal, Hold) and self._buy is None:
+            return self._tick(goal, port)
+        if isinstance(goal, LookAtGood):
             return self._tick(goal, port)
         if isinstance(goal, (FreeHold, SellHold)) and self._sell is None:
             return self._tick(goal, port)
@@ -472,7 +491,7 @@ class MarketActivity:
             # and the reroute, which reads a different field, had nothing to act on.
             # `cargo_full` TRAVELS FOR THE SAME REASON: what may be sold to make room is the
             # plan's to say, and the plan is the mission's.
-            for key in ("season", "good", "cargo_full"):
+            for key in ("season", "good", "cargo_full", "category", "index"):
                 if out.get(key) is not None:
                     observed[key] = out[key]
             remember_the_hold({good: held.get("have")
@@ -1093,7 +1112,7 @@ class MarketActivity:
         return ""
 
 
-MarketActivity.GOALS = (Hold, FreeHold, TrimHold, SellHold)
+MarketActivity.GOALS = (Hold, FreeHold, TrimHold, SellHold, LookAtGood)
 
 # ── the handler table ────────────────────────────────────────────────────────
 #

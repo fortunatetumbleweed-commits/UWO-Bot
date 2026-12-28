@@ -88,6 +88,25 @@ Set from Bureau → *Manage Market Event*, 1 hr duration, consume currency:
 - Consecutive mayoral terms unlock additional event types and more good
   designations.
 
+### A barter run that sells at the bazaar (BUILT, 2026-12-27)
+
+`barter <good> at <village>, and sail to <port> and sell at the bazaar`. The fleet does the run as
+usual and arrives; then `brain/bazaar_runner.py` asks for one thing at a time:
+
+1. `LookAtGood` — the good's category, off its tile on the Sell page;
+2. `ReadEventSchedule` — World Map → *Trade Event Schedule*, for that category at that port;
+3. `WaitAshore` — stand in port until it opens, looking at the screen every 10 minutes;
+4. `SellHold(only, min_index=150)` — sell that good at a price index of 150% or more. Below it, wait
+   75 s and look again, until the window closes.
+
+First live sale, Gdansk 2026-12-27: ashore at 21:44 with Holiday Cookie at 92%, sold at 22:02 at 190%
+for 1,855,462,616 ducats after one haggle.
+
+**It never sells at the ordinary price.** No bazaar listed, one more than 3 hours off, or one that
+closes first: the goods stay aboard and the run says why. Run the same command again to carry on
+from there. A command without the words sells on arrival, as before. The schedule is sorted by time
+and only its first page is read, which is far more than 3 hours.
+
 ### Selling into a Bazaar — measured flow (Bremen, 2026-08-24)
 
 First live event sale: **1,644 Box of Nutmeg at 211% → +595,535,712 ducats.**

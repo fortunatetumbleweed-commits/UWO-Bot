@@ -31,6 +31,7 @@ from brain import mission_progress
 from brain.activities.bootstrap import establish_position
 
 # barter <good> at <village> [ [,] (then|and) (take the route <name> | sail to <port>) ]
+#                                                   [ and sell at the bazaar ]
 #                            [ [,] (carrying|with) <N> days of supply ]
 _COMMAND_RE = re.compile(
     r"^\s*barter\s+(?P<good>.+?)\s+at\s+(?P<village>.+?)"
@@ -38,6 +39,7 @@ _COMMAND_RE = re.compile(
     r"take\s+the\s+route\s+(?P<route>.+?)"
     r"|sail(?:\s+(?:back\s+)?to)\s+(?P<port>.+?)"
     r"(?P<nosell>\s*(?:,?\s*(?:but|and)\s+)?(?:do\s+not|don't|without)\s+sell(?:ing)?(?:\s+it)?)?"
+    r"(?P<bazaar>\s*,?\s*(?:and\s+)?sell(?:\s+(?:it|them))?\s+(?:at|in|during)\s+(?:the|its)\s+bazaar)?"
     r"))?"
     r"(?:\s*,?\s*(?:carrying|with)\s+(?P<supply>\d+(?:\.\d+)?)\s*days?(?:'s|')?\s+(?:of\s+)?"
     r"suppl(?:y|ies))?"
@@ -58,10 +60,14 @@ class BarterCommand:
     # The days of supply the fleet carries (user, 2026-12-18): a leg longer than this is sailed
     # by a route the game resupplies on, planned once and kept. None sails every leg straight.
     supply_days: Optional[float] = None
+    # "...and sell at the bazaar" (user, 2026-12-27): wait in the port for it, and never sell at
+    # the ordinary price. See `brain.bazaar_runner`.
+    bazaar: bool = False
 
     def describe(self) -> str:
         tail = {"route": f", then take the route {self.tail_value}",
-                "sail": f", and sail to {self.tail_value}",
+                "sail": f", and sail to {self.tail_value}"
+                        + (" and sell at the bazaar" if self.bazaar else ""),
                 "sail_only": f", and sail to {self.tail_value} without selling",
                 }.get(self.tail_kind, "")
         supply = f", carrying {self.supply_days:g} days of supply" if self.supply_days else ""
@@ -87,7 +93,8 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
         # "...and sail to Port Said but do not sell it" — the qualifier is what separates a
         # DELIVERY from a sale, and the two are not recoverable from each other.
         kind = "sail_only" if m.group("nosell") else "sail"
-        return BarterCommand(good, village, kind, _clean(m.group("port")), supply)
+        return BarterCommand(good, village, kind, _clean(m.group("port")), supply,
+                             bazaar=bool(m.group("bazaar")))
     return BarterCommand(good, village, supply_days=supply)
 
 
@@ -225,7 +232,7 @@ def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
 
     trade = _cached_trade(prog)
     leg = SubTask(id="sail_to_sell", kind="sail_to_sell", location=cmd.tail_value or "",
-                  params={"sell_port": cmd.tail_value})
+                  params={"sell_port": cmd.tail_value, "good": cmd.good, "bazaar": cmd.bazaar})
     mission = MissionRunner(subtasks=[leg], coords=catalogue_coords(), good=cmd.good,
                             village=cmd.village,
                             keep=("Water", "Food", *sorted((trade.materials if trade else {}))),
@@ -265,7 +272,7 @@ def _resume_tail(cmd, prog: dict) -> dict:
     # executor below sails straight there; from the Gulf to Edinburgh that is far past the 12
     # days aboard, and it ignores the route the first run kept for the leg. The mission runner
     # measures the leg, sails the kept route, and sells.
-    if cmd.tail_kind == "sail" and cmd.supply_days:
+    if cmd.tail_kind == "sail" and (cmd.supply_days or cmd.bazaar):
         return _resume_tail_as_a_mission(cmd, prog)
 
     if cmd.tail_kind == "route":
@@ -946,7 +953,8 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
         logger.info(f"[barter_command] sailing to {cmd.tail_value!r} and STOPPING — "
                     "the goods stay in the hold, as asked")
     elif cmd.tail_kind == "sail":
-        tail = MissionTail(kind="sail", value=sell_port, sell_port=sell_port)
+        tail = MissionTail(kind="sail", value=sell_port, sell_port=sell_port,
+                           bazaar=cmd.bazaar)
     else:
         tail = MissionTail(kind="none")
         logger.warning("[barter_command] no destination given — the mission ends at the "

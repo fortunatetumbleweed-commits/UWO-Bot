@@ -24,7 +24,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from brain.activities.port import EnterBuilding, PortActivity, building_key, screens_of
+from brain.activities.port import EnterBuilding, PortActivity, WaitAshore, building_key, screens_of
 from brain.activities.sea import (ArriveAshore, ClearOfTheVillage, ReadHold,
                                   SeaActivity)
 from brain.activities.village import VillageActivity
@@ -243,6 +243,11 @@ def to_intent(goal: Any, state: Any) -> Optional[Intent]:
         if _is_inside(where) and not _ends_by_finishing(where):
             return Intent("EXIT_BUILDING", {"purpose": str(goal), "from": where})
         return None                           # mid-transition: nothing to press
+
+    if isinstance(goal, WaitAshore):
+        if _is_inside(where) and not _ends_by_finishing(where):
+            return Intent("EXIT_BUILDING", {"purpose": str(goal), "from": where})
+        return None
 
     # LEAVING A VILLAGE IS ROUTING, ONE BACK AT A TIME.
     #

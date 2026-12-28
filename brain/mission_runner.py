@@ -1094,6 +1094,13 @@ class MissionRunner:
             return village_position(self.village)
         return None
 
+    def _sale(self, p: dict):
+        """The sale at the end of the voyage: the hold as it comes, or at the port's bazaar."""
+        if p.get("bazaar"):
+            from brain.bazaar_runner import BazaarSale
+            return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good)
+        return _OneGoalLeg(SellHold(exclude=tuple(self.keep)))
+
     def _too_far(self, destination: str) -> bool:
         """Beyond the supplies by the chart (an upper bound), so sailed by a route. So is a leg a
         canal shortens, however short: `RouteRunner` is what takes the fleet through one."""
@@ -1210,10 +1217,8 @@ class MissionRunner:
                 # From the village: a route is planned from a port, and the village has no
                 # harbour to supply at, so its own port comes first.
                 return [_VoyageStep(self._port_by(self.village)),
-                        self._route_to(p["sell_port"]),
-                        _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
-            return [self._voyage_to(p["sell_port"]),
-                    _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
+                        self._route_to(p["sell_port"]), self._sale(p)]
+            return [self._voyage_to(p["sell_port"]), self._sale(p)]
         if leg.kind == "sell":
             return [_OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "supply_verify":

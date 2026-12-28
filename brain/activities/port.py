@@ -53,13 +53,14 @@ wanted row is below the fold. See `docs/activity_architecture.md` §6.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
 from loguru import logger
 
 from brain.activities.sea import ArriveAshore, ReadHold, read_the_hold
-from brain.dispatcher import ActivityResult, FINISHED
+from brain.dispatcher import ActivityResult, FINISHED, WORKING
 
 STATE = "port_overworld"
 
@@ -139,6 +140,20 @@ def enter_building(name: str, frame=None) -> dict:
             else tap_building_entry(name)) or {}
 
 
+@dataclass(frozen=True)
+class WaitAshore:
+    """Stand in port until a moment, a `time.time()` stamp. The dispatcher does the waiting."""
+    until: float
+    why: str = ""
+
+    def __str__(self) -> str:
+        return f"wait in port for {self.why or 'the time to come'}"
+
+
+# A long wait is broken up, so a notice or the idle lock is met on the way and not at the end.
+_LONGEST_WAIT_S = 600.0
+
+
 class PortActivity:
     """The port overworld. Says you have arrived, and reads the hold.
 
@@ -166,7 +181,7 @@ class PortActivity:
     # start it.
     LEADS_TO = {"OPEN_WORLD_MAP": "world_map"}
 
-    GOALS: tuple = (ArriveAshore, ReadHold)
+    GOALS: tuple = (ArriveAshore, ReadHold, WaitAshore)
 
     def work(self, goal: Any, state: Any) -> ActivityResult:
         where = getattr(state, "state", None) or getattr(state, "location", None)
@@ -175,6 +190,14 @@ class PortActivity:
 
         if isinstance(goal, ReadHold):
             return read_the_hold(where, port)
+
+        if isinstance(goal, WaitAshore):
+            left = goal.until - time.time()
+            if left <= 0:
+                return ActivityResult(FINISHED, {"port": port}, detail=f"{goal}: it is time")
+            return ActivityResult(WORKING, {"port": port, "waiting_s": int(left),
+                                            "checkback_s": min(left, _LONGEST_WAIT_S)},
+                                  detail=f"{goal} ({left / 60:.0f} min to go)")
 
         # ARRIVAL IS AN OBSERVATION, NOT AN ACTION. Being on this screen IS the answer, so
         # there is nothing to do but say so. `voyage_runner` reads the port out of `observed`

@@ -97,6 +97,7 @@ class MissionTail:
     kind: str = "sail"                          # 'route' | 'sail' | 'none'
     value: str = ""                             # route name | destination port
     sell_port: Optional[str] = None             # None → resolve on arrival (route tail)
+    bazaar: bool = False                        # 'sail' only: sell at the port's bazaar or not at all
 
 
 def build_barter_graph(opp: Opportunity, plan, tail: Optional[MissionTail] = None) -> list[SubTask]:
@@ -159,6 +160,12 @@ def build_barter_graph(opp: Opportunity, plan, tail: Optional[MissionTail] = Non
         # there and liquidate".
         chain.append(SubTask("sail_to_sell", "sail_to_sell", tail.value,
                              params={"sell_port": tail.value}, deps=("barter",)))
+        return [before] + gathers + chain
+    if tail.kind == "sail" and tail.bazaar:
+        # ONE LEG, NO `sell` AFTER IT: that one sells at whatever the price is.
+        chain.append(SubTask("sail_to_sell", "sail_to_sell", tail.value,
+                             params={"sell_port": tail.value, "good": opp.good, "bazaar": True},
+                             deps=("barter",)))
         return [before] + gathers + chain
     if tail.kind == "route":
         chain.append(SubTask("sail_route", "sail_route", tail.sell_port or "",

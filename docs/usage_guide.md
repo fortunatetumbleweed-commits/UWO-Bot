@@ -56,6 +56,9 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
 - `then take the route <name>` — after bartering, sail a route **already saved in the game's
   Route tab** under that name (e.g. `Sans to London`) and sell at its end.
 - Neither — the mission ends at the village.
+- `... and sail to <port> and sell at the bazaar` — wait in the port (3 hours at most) for the bazaar
+  of the goods' category, and sell only at bazaar prices. With no bazaar to use, the goods stay
+  aboard and the run says why (`docs/trade_system.md`)
 - `, carrying <N> days of supply` (after the rest, optional) — any leg the chart puts beyond N
   days is sailed by a route in the game's route planner, which resupplies at every stop. The first
   run plans each such route and keeps it, under the name the game gave it, for that leg (from

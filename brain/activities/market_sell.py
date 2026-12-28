@@ -78,8 +78,33 @@ def selection_for(goal: Any, goods: Sequence) -> list:
     if kind == "FreeHold":
         return list(select_sellable(goods, "clear", list(getattr(goal, "keep", ()) or ()),
                                     None, None))
+    if tuple(getattr(goal, "only", ()) or ()):
+        goods = [g for g in goods or () if _is_one_of(g, goal.only)]
     return list(select_sellable(goods, "profit", None, None,
                                 list(getattr(goal, "exclude", ()) or ())))
+
+
+def _is_one_of(good, names) -> bool:
+    name = str(getattr(good, "name", "")).strip().lower()
+    return bool(name) and name in {str(n).strip().lower() for n in names}
+
+
+def _look_at(state, goal, goods, more_below: bool) -> dict:
+    """`LookAtGood`: the good's category and index off its tile, scrolling to it if need be."""
+    good = next((g for g in goods if _is_one_of(g, (goal.good,))), None)
+    if good is not None:
+        category = str(getattr(good, "category", "") or "")
+        if not category and not state.repeated("category_read", _MAX_PRICE_READS):
+            state.did("re-read the category")
+            return {"do": "waited"}
+        return {"do": "finished", "why": f"read {goal.good}", "category": category,
+                "index": getattr(good, "index_pct", None)}
+    if more_below and state.scrolled_pages < _MAX_SELL_SCROLLS:
+        state.scrolled_pages += 1
+        _scroll()
+        state.did("scrolled", page_signature(goods))
+        return {"do": "scrolled", "page": state.scrolled_pages + 1}
+    return {"do": "blocked", "why": f"{goal.good} is not on the Sell page"}
 
 
 def page_signature(goods: Sequence) -> tuple:
@@ -107,6 +132,9 @@ def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
         # answers and collapsing them is what sailed a full hold to Tripoli.
         return {"do": "unread", "why": "could not read the Sell grid"}
 
+    if type(goal).__name__ == "LookAtGood":
+        return _look_at(state, goal, goods, sell_page_can_have_more_below(frame, omni_fn(frame)))
+
     commit = _find_sell_commit(frame, omni_fn(frame))
     if commit is not None:
         # SOMETHING IS STAGED — the button carries a value, which is the screen's own answer
@@ -126,6 +154,20 @@ def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
         return {"do": "committed"}
 
     wanted = selection_for(goal, goods)
+    floor = getattr(goal, "min_index", None)
+    if wanted and floor:
+        # NOT AT THIS PRICE. An index nobody could read is not a high one: look again, then refuse.
+        index = getattr(wanted[0], "index_pct", None)
+        if index is None and not state.repeated("index_read", _MAX_PRICE_READS):
+            state.did("re-read the price index")
+            return {"do": "waited"}
+        if index is None or index < floor:
+            state.landed("index_read")
+            logger.info(f"[market] {getattr(wanted[0], 'name', '?')} is at "
+                        f"{'an unread index' if index is None else f'{index}%'}, and this sale "
+                        f"wants {floor}% — not selling")
+            return {"do": "finished", "why": f"the price is below {floor}%", "index": index}
+        logger.info(f"[market] {getattr(wanted[0], 'name', '?')} is at {index}% — selling")
     if wanted:
         # A STAGING TAP THAT CHANGED NOTHING IS A SWALLOWED TAP — but only the panel saying
         # the cart is EMPTY licenses tapping again, because a second tap on a staged tile
@@ -292,8 +334,11 @@ def _cargo_this_pass_declined(goal, goods) -> list:
     keep = {str(n).strip().lower()
             for n in tuple(getattr(goal, "keep", ()) or ())
             + tuple(getattr(goal, "exclude", ()) or ())}
+    only = tuple(getattr(goal, "only", ()) or ())
     out = []
     for g in goods or ():
+        if only and not _is_one_of(g, only):
+            continue
         name = str(getattr(g, "name", "")).strip()
         if not name or name.lower() in keep:
             continue

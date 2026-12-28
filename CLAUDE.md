@@ -729,6 +729,10 @@ Detail:
   Cheyenne against the five villages this needs.  **Not decided**; the three deferred overflow
   fixes wait on it, because the dump rule inverts mid-chain — at Svear, Birch Tree is both the
   output and the next stage's material.
+- **★ Barter runs that sell at a bazaar (BUILT, first live sale 2026-12-27: 4,606 cookies at 190%, 1.80B profit)** →
+  `docs/trade_system.md`.  "...and sail to Gdansk **and sell at the bazaar**": the fleet arrives, reads
+  the event schedule, waits in port (3 hours at most) and sells only at an index of 150% or more;
+  otherwise the goods stay aboard.  `brain/bazaar_runner.py`.
 - **★ Event selling — FIRST LIVE SALE 2026-08-24 (branch `even_selling`)** → flow and cues in
   `docs/trade_system.md` ("Selling into a Bazaar").  The fleet hubs at London, reads the
   **Trade Event Schedule** (`vision/trade_event_reader.py`, times are **Korean UTC+9**), and
