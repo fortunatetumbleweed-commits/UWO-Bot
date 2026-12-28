@@ -221,3 +221,43 @@ def test_what_counts_as_the_middle_is_still_in_view_one_level_in():
     out from, and zoomed in on again, without end."""
     for middle, view in zip(_IN_THE_MIDDLE, _IN_VIEW):
         assert abs(middle - 0.5) * _ONE_LEVEL_IN < abs(view - 0.5)
+
+
+class TestAVillageNeverEntered:
+    """The Source window named Sinhalese Village, and the map draws it as "???" (user, 2026-12-27)."""
+    AT = (1096, 523)            # where the steering put it, live
+
+    def _step(self, elements, at=AT):
+        from brain.dispatcher import BLOCKED
+        act, steer = WorldMapActivity(), MapSteering()
+        act._map_level, steer.tab = 1.0, "explore"
+        tx, ty = sd.village_position("Sinhalese village")
+        steer.centre = (tx - (at[0] - W / 2) / 2.0, ty - (at[1] - H / 2) / 2.0)
+        with mock.patch("vision.omniparser.parse_fast_cached", return_value=elements), \
+                mock.patch("vision.world_map_parser.parse_visible_ports", return_value=[]), \
+                mock.patch.object(act, "_zoom_was_lost", return_value=False), \
+                mock.patch.object(act, "_set_zoom"), mock.patch.object(ui, "drag"):
+            res = steer.step(act, ChooseDestination("Sinhalese village", "village"), FRAME)
+        return res, res.status == BLOCKED
+
+    @staticmethod
+    def _el(label, cx, cy):
+        return types.SimpleNamespace(label=label, cx=cx, cy=cy)
+
+    @pytest.mark.parametrize("read_as", ["???", "222", "2?2"])
+    def test_question_marks_in_its_place_end_the_search_and_say_why(self, read_as):
+        res, blocked = self._step([self._el(read_as, 977, 554)])
+        assert blocked and "never entered" in res.detail
+
+    def test_the_legend_and_another_places_marks_do_not(self):
+        els = [self._el("222 Undiscovered Area", 2214, 981), self._el("222", 1300, 554)]
+        assert not self._step(els)[1]
+
+    def test_the_real_map(self):
+        from pathlib import Path
+        from PIL import Image
+        from vision.omniparser import parse_fast_cached
+        path = Path("tests/stage_suite/frames/map_undiscovered_village.png")
+        if not path.exists():
+            pytest.skip("captured frame not present")
+        assert self._step(parse_fast_cached(Image.open(path).convert("RGB")))[1]

@@ -108,6 +108,37 @@ class ReadEventSchedule:
 
 
 @dataclass(frozen=True)
+class CheckForBoom:
+    """Is a boom on, and where, for what, at what price, with how much still to be bought?"""
+    kind: str = "port"
+    where: str = ""
+
+    def __str__(self) -> str:
+        return "look for a boom"
+
+    @property
+    def reached_by(self) -> str:
+        return "tapping the 'Boom occurred in' notice at the top of the map and reading the City " \
+               "Info it opens"
+
+
+@dataclass(frozen=True)
+class ReadBoomOffer:
+    """What a unit of the booming good sells for, and which ports or villages it comes from."""
+    good: str
+    kind: str = "trade"         # the Booming Notice is on the Trade tab
+    where: str = ""
+
+    def __str__(self) -> str:
+        return f"read the boom's price for {self.good} and where it comes from"
+
+    @property
+    def reached_by(self) -> str:
+        return "the Trade tab, the '>' beside Booming Notice, and the pin beside the good; both " \
+               "windows are then closed by their X"
+
+
+@dataclass(frozen=True)
 class MoveViaLocationInfo:
     """Depart to `where` through a city pin's Location Info panel.
 
@@ -231,14 +262,17 @@ class WorldMapActivity:
                       "edge comes out from under it"}
     _zoom = 1.0                # how much larger than the normal level the map is shown
     _tab_taken: Optional[str] = None
-    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, MoveViaLocationInfo,
+    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, CheckForBoom, ReadBoomOffer, MoveViaLocationInfo,
                     FindLowPort, PlanRoute)
 
-    _TAB_FOR = {"port": "port", "village": "explore", "route": "route"}
+    _TAB_FOR = {"port": "port", "village": "explore", "route": "route", "trade": "trade"}
 
     _tick_frame = None
     _list_taps = 0
     _free_taps = 0
+    _no_notice = False                  # looked once for a boom's notice and saw none
+    _BOOM_CONTEXTS = (_ctx.MAP_OPEN, _ctx.LOCATION_INFO, _ctx.DESTINATION_PANEL)
+    _offer: Optional[dict] = None       # a boom's price and sources, until its windows are closed
     _events: Optional[list] = None      # the schedule as read, until its card is closed
     _list_opened = False
 
@@ -441,6 +475,11 @@ class WorldMapActivity:
             logger.info(f"[world_map] {local} -> {handler.__name__}")
             return handler(self, goal)
 
+        if isinstance(goal, CheckForBoom) and local in self._BOOM_CONTEXTS:
+            return self._look_for_a_boom(goal)
+        if isinstance(goal, ReadBoomOffer) and local in self._BOOM_CONTEXTS:
+            return self._read_the_boom_offer(goal)
+
         entry = self._HANDLERS.get(local)
         if entry is None:
             return ActivityResult(UNRECOGNISED, {"state": where, "context": local},
@@ -477,6 +516,8 @@ class WorldMapActivity:
         schedule for the errand that opened it."""
         if isinstance(goal, ReadEventSchedule):
             return self._on_schedule_card(goal, dialog)
+        if isinstance(goal, ReadBoomOffer):
+            return self._read_the_boom_offer(goal)
         if not isinstance(goal, PlanRoute) or self._goal_key is None:
             return None
         from vision.omniparser import parse_fast_cached
@@ -948,6 +989,74 @@ class WorldMapActivity:
                                          "located, so there is nothing to scroll")
         return ActivityResult(WORKING, {"did": f"scrolled the trade list "
                                                f"({self._scrolls})"}, detail=str(goal))
+
+    def _look_for_a_boom(self, goal) -> ActivityResult:
+        """Tap the notice, then read the card it opens. No notice, twice, is no boom."""
+        from memory.places import fold_name
+        from vision.boom_reader import read_boom, read_notice
+        from vision.omniparser import parse_fast_cached
+        from vision.region_detectors.city_info import read_city_info
+        frame = self._frame()
+        els = parse_fast_cached(frame)
+        notice = read_notice(els)
+        if notice is None:
+            if not self._no_notice:
+                self._no_notice = True
+                return ActivityResult(UNREAD, {"state": "world_map"}, detail="no boom notice yet")
+            self._no_notice = False
+            return ActivityResult(FINISHED, {"boom": None}, detail=str(goal))
+        self._no_notice = False
+        card, boom = read_city_info(frame, els), read_boom(els)
+        # ANOTHER PORT'S CARD may be open, left by whoever used the map last.
+        if boom and card and fold_name(card.port) == fold_name(notice.port):
+            return ActivityResult(FINISHED, {"boom": {
+                "port": card.port, "good": boom.good, "low": boom.low, "high": boom.high,
+                "left": boom.left}}, detail=str(goal))
+        self._tap_at(notice.cx, notice.cy)
+        return ActivityResult(WORKING, {"did": "tapped the boom notice"}, detail=str(goal))
+
+    def _read_the_boom_offer(self, goal) -> Optional[ActivityResult]:
+        """One tap a step: open the notice, read the price, open the Source, read it, close both.
+
+        Which window is in front is read each time, so a swallowed tap is simply made again."""
+        from vision import boom_reader as br
+        from vision.omniparser import parse_fast_cached
+        frame = self._frame()
+        els = parse_fast_cached(frame)
+        window = br.window_open(els)
+        read = self._offer if self._offer and self._offer["good"] == goal.good else None
+
+        if window is None:
+            if read and "ports" in read:
+                self._offer = None
+                return ActivityResult(FINISHED, {"offer": read}, detail=str(goal))
+            at, did = br.notice_arrow(els), "opened the Booming Notice"
+        elif window == "source" and read:
+            if "ports" not in read:
+                from actions.village_remote_reader import read_material_sources_by_kind_frame
+                kinds = read_material_sources_by_kind_frame(frame)
+                if not (kinds.get("market") or kinds.get("village")):
+                    return ActivityResult(UNREAD, {"state": "world_map"},
+                                          detail=f"no source of {goal.good} was read")
+                read["ports"] = list(kinds.get("market") or ())
+                read["villages"] = list(kinds.get("village") or ())
+                logger.info(f"[world_map] the boom's offer: {read}")
+            at, did = br.close_x(els, window), "closed the Source window"
+        elif window == "notice" and not (read and "ports" in read):
+            offer = br.read_offer(els, goal.good)
+            if offer is not None:
+                self._offer = {"good": goal.good, "low": offer.low, "high": offer.high}
+                self._tap_at(*offer.pin)
+                return ActivityResult(WORKING, {"did": "opened the good's Source"},
+                                      detail=str(goal))
+            at, did = None, ""
+        else:
+            at, did = br.close_x(els, window), f"closed the {window} window"
+        if at is None:
+            return ActivityResult(UNREAD, {"state": "world_map"},
+                                  detail=f"the boom's {window or 'notice'} could not be read")
+        self._tap_at(at.cx, at.cy)
+        return ActivityResult(WORKING, {"did": did}, detail=str(goal))
 
     def _open_the_schedule(self, goal) -> ActivityResult:
         """The map with nothing on it: press the schedule's button, or report what it said.

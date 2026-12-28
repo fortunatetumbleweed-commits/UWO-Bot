@@ -733,6 +733,9 @@ Detail:
   `docs/trade_system.md`.  "...and sail to Gdansk **and sell at the bazaar**": the fleet arrives, reads
   the event schedule, waits in port (3 hours at most) and sells only at an index of 150% or more;
   otherwise the goods stay aboard.  `brain/bazaar_runner.py`.
+- **★ Booms (BUILT 2026-12-27; none caught live yet)** → `docs/trade_system.md`.  `python run_boom.py`
+  looks, `--plan` prices, `--catch` goes: buy the good at a port or barter it at a village, look again
+  before the last voyage, and sell at 500% or more or not at all.  `brain/boom_catch.py`.
 - **★ Event selling — FIRST LIVE SALE 2026-08-24 (branch `even_selling`)** → flow and cues in
   `docs/trade_system.md` ("Selling into a Bazaar").  The fleet hubs at London, reads the
   **Trade Event Schedule** (`vision/trade_event_reader.py`, times are **Korean UTC+9**), and

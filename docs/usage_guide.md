@@ -14,6 +14,9 @@ Current as of 2026-12-17 (branch `smart_sailing`).
 | Invest at the port I am in | `python run_invest.py` |
 | Sail a long voyage with resupply stops | `python run_route.py <port> --leg-days 7` |
 | Sell cargo into a trade-event bazaar | `python run_event_sell.py` |
+| Look for a boom (looks only, never trades) | `python run_boom.py` (`--list` for what was seen) |
+| Say whether a boom is worth sailing for (trades nothing) | `python run_boom.py --plan` |
+| Catch a boom if it is worth it (buys, sails and sells) | `python run_boom.py --catch` |
 | Explore a coast or river by hugging the shore | `python -m tools.run_ai_nav_live --tactical loop --side port --max-ticks 800` |
 | Record myself playing a use case | `python run_learn.py <usecase>` |
 | Look at what a run did | `python -m tools.trace_viewer data/sessions/trace_<name>_<ts>/` |

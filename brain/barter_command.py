@@ -31,7 +31,7 @@ from brain import mission_progress
 from brain.activities.bootstrap import establish_position
 
 # barter <good> at <village> [ [,] (then|and) (take the route <name> | sail to <port>) ]
-#                                                   [ and sell at the bazaar ]
+#                                                   [ and sell at the bazaar | boom ]
 #                            [ [,] (carrying|with) <N> days of supply ]
 _COMMAND_RE = re.compile(
     r"^\s*barter\s+(?P<good>.+?)\s+at\s+(?P<village>.+?)"
@@ -39,7 +39,8 @@ _COMMAND_RE = re.compile(
     r"take\s+the\s+route\s+(?P<route>.+?)"
     r"|sail(?:\s+(?:back\s+)?to)\s+(?P<port>.+?)"
     r"(?P<nosell>\s*(?:,?\s*(?:but|and)\s+)?(?:do\s+not|don't|without)\s+sell(?:ing)?(?:\s+it)?)?"
-    r"(?P<bazaar>\s*,?\s*(?:and\s+)?sell(?:\s+(?:it|them))?\s+(?:at|in|during)\s+(?:the|its)\s+bazaar)?"
+    r"(?:\s*,?\s*(?:and\s+)?sell(?:\s+(?:it|them))?\s+(?:at|in|during)\s+(?:the|its)\s+"
+    r"(?P<event>bazaar|boom))?"
     r"))?"
     r"(?:\s*,?\s*(?:carrying|with)\s+(?P<supply>\d+(?:\.\d+)?)\s*days?(?:'s|')?\s+(?:of\s+)?"
     r"suppl(?:y|ies))?"
@@ -63,11 +64,15 @@ class BarterCommand:
     # "...and sell at the bazaar" (user, 2026-12-27): wait in the port for it, and never sell at
     # the ordinary price. See `brain.bazaar_runner`.
     bazaar: bool = False
+    # "...and sell at the boom": look again that it is on before the last voyage, and sell only at a
+    # boom's price. See `brain.boom_runner`.
+    boom: bool = False
 
     def describe(self) -> str:
         tail = {"route": f", then take the route {self.tail_value}",
                 "sail": f", and sail to {self.tail_value}"
-                        + (" and sell at the bazaar" if self.bazaar else ""),
+                        + (" and sell at the bazaar" if self.bazaar else "")
+                        + (" and sell at the boom" if self.boom else ""),
                 "sail_only": f", and sail to {self.tail_value} without selling",
                 }.get(self.tail_kind, "")
         supply = f", carrying {self.supply_days:g} days of supply" if self.supply_days else ""
@@ -94,7 +99,8 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
         # DELIVERY from a sale, and the two are not recoverable from each other.
         kind = "sail_only" if m.group("nosell") else "sail"
         return BarterCommand(good, village, kind, _clean(m.group("port")), supply,
-                             bazaar=bool(m.group("bazaar")))
+                             bazaar=(m.group("event") or "").lower() == "bazaar",
+                             boom=(m.group("event") or "").lower() == "boom")
     return BarterCommand(good, village, supply_days=supply)
 
 
@@ -232,7 +238,8 @@ def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
 
     trade = _cached_trade(prog)
     leg = SubTask(id="sail_to_sell", kind="sail_to_sell", location=cmd.tail_value or "",
-                  params={"sell_port": cmd.tail_value, "good": cmd.good, "bazaar": cmd.bazaar})
+                  params={"sell_port": cmd.tail_value, "good": cmd.good, "bazaar": cmd.bazaar,
+                          "boom": cmd.boom})
     mission = MissionRunner(subtasks=[leg], coords=catalogue_coords(), good=cmd.good,
                             village=cmd.village,
                             keep=("Water", "Food", *sorted((trade.materials if trade else {}))),
@@ -272,7 +279,7 @@ def _resume_tail(cmd, prog: dict) -> dict:
     # executor below sails straight there; from the Gulf to Edinburgh that is far past the 12
     # days aboard, and it ignores the route the first run kept for the leg. The mission runner
     # measures the leg, sails the kept route, and sells.
-    if cmd.tail_kind == "sail" and (cmd.supply_days or cmd.bazaar):
+    if cmd.tail_kind == "sail" and (cmd.supply_days or cmd.bazaar or cmd.boom):
         return _resume_tail_as_a_mission(cmd, prog)
 
     if cmd.tail_kind == "route":
@@ -517,7 +524,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
                        cushion: Optional[float] = None,
                        clear_surplus: bool = False,
                        from_port: Optional[str] = None,
-                       allow_low_stock: bool = False) -> dict:
+                       allow_low_stock: bool = False, worth=None) -> dict:
     """Parse → remote check → plan → run the mission.  Returns a structured result;
     every early exit says exactly which step could not be completed.
 
@@ -526,7 +533,8 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     `cushion_for(grade)`, the hedge against the check going stale under the mission (6-hour
     re-roll, or an amity tier crossing mid-barter; none at Friendly); 0.0 plans on the snapshot exactly.
     `dry_run` stops after the plan — it still performs the remote check, because the plan
-    has no meaning without this window's live quantities."""
+    has no meaning without this window's live quantities.  `worth(plan, task_plan)` is asked
+    once, before anything is bought: the reason it returns ends the mission there."""
     from brain.barter_quantity import (cushion_for, free_space_for_barter,
                                        plan_barter_rounds)
 
@@ -581,7 +589,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
 
     # ENTRY BY PERCEPTION: if the fleet is already standing in the village, the ratio is on
     # the panel in front of it and the whole check-and-plan preamble is moot.
-    if not dry_run and prog is None:
+    if not dry_run and prog is None and worth is None:      # `worth` is asked before any trade
         done_here = _try_barter_here(cmd, position=None if dry_run else here)
         if done_here is not None:
             return {**done_here, "entered_at": "barter"}
@@ -781,7 +789,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
                 f"expect ~{plan.output_qty} {cmd.good}")
     summary = {"command": cmd, "check": check, "plan": plan, "cleared_surplus": cleared,
                "cargo_capacity": capacity, "cargo_used": used}
-    if plan.rounds <= 0 and cleared is None and not dry_run:
+    if plan.rounds <= 0 and cleared is None and not dry_run and worth is None:
         # BLOCKED BY SPACE, and the hold has not been cleared yet. This is precisely the
         # condition surplus-clearing exists to resolve, so do it and re-plan once rather
         # than reporting a dead end.
@@ -848,7 +856,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
         # Palmas the plan counted 807 Copper Plate aboard and still routed back to Dover for it.
         already_held=((cleared or {}).get("owned") if isinstance(cleared, dict) else None)
         or _last_known_hold(),
-        allow_low_stock=allow_low_stock)}
+        allow_low_stock=allow_low_stock, worth=worth)}
 
 
 # A mission is many legs and every leg is many ticks — a voyage alone is dozens. The ceiling
@@ -865,7 +873,7 @@ def _village_leg_floor() -> float:
 
 def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] = None,
                      already_held: Optional[dict] = None,
-                     allow_low_stock: bool = False) -> dict:
+                     allow_low_stock: bool = False, worth=None) -> dict:
     """Build the sub-task graph from the live plan and run it."""
     from brain.barter_mission_live import (catalogue_coords, current_position,
                                            make_live_executors, plan_barter_task)
@@ -944,6 +952,11 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
         logger.warning(f"[barter_command] every known source is scarce for "
                        f"{task_plan.low_everywhere} — sailing anyway, as asked")
 
+    refused = worth(plan, task_plan) if worth is not None else None
+    if refused:
+        mission_progress.finish()          # nothing was begun, so there is nothing to resume
+        return {"ok": False, "step": "worth", "task_plan": task_plan, "reason": refused}
+
     opp = Opportunity(kind="seasonal_barter", good=cmd.good, sell_port=sell_port or "",
                       village=cmd.village, rounds=plan.rounds, recipe=recipe)
     if cmd.tail_kind == "route":
@@ -954,7 +967,7 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
                     "the goods stay in the hold, as asked")
     elif cmd.tail_kind == "sail":
         tail = MissionTail(kind="sail", value=sell_port, sell_port=sell_port,
-                           bazaar=cmd.bazaar)
+                           bazaar=cmd.bazaar, boom=cmd.boom)
     else:
         tail = MissionTail(kind="none")
         logger.warning("[barter_command] no destination given — the mission ends at the "

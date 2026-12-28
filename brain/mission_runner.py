@@ -1091,8 +1091,19 @@ class MissionRunner:
             return village_position(self.village)
         return None
 
+    def _boom_still_on(self, p: dict):
+        from brain.boom_runner import BoomStillOn
+        start, there = self._start_of_leg(), self._position(p["sell_port"])
+        days = self.days_fn(start, there) if self.days_fn and start and there else None
+        harbour = None if self._from else self._port_by(self.village)
+        return BoomStillOn(port=p["sell_port"], good=p.get("good") or self.good, days=days,
+                           harbour=_VoyageStep(harbour) if harbour else None)
+
     def _sale(self, p: dict):
         """The sale at the end of the voyage: the hold as it comes, or at the port's bazaar."""
+        if p.get("boom"):
+            from brain.boom_runner import BoomSale
+            return BoomSale(port=p["sell_port"], good=p.get("good") or self.good)
         if p.get("bazaar"):
             from brain.bazaar_runner import BazaarSale
             return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good)
@@ -1210,12 +1221,13 @@ class MissionRunner:
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "sail_to_sell":
+            before = [self._boom_still_on(p)] if p.get("boom") else []
             if self._too_far(p["sell_port"]) and not self._from:
                 # From the village: a route is planned from a port, and the village has no
                 # harbour to supply at, so its own port comes first.
-                return [_VoyageStep(self._port_by(self.village)),
+                return [*before, _VoyageStep(self._port_by(self.village)),
                         self._route_to(p["sell_port"]), self._sale(p)]
-            return [self._voyage_to(p["sell_port"]), self._sale(p)]
+            return [*before, self._voyage_to(p["sell_port"]), self._sale(p)]
         if leg.kind == "sell":
             return [_OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "supply_verify":

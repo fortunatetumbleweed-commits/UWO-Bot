@@ -20,12 +20,13 @@ One action per step. Lost, it taps My Location and starts again; after that it h
 """
 from __future__ import annotations
 
+import re
 from typing import Optional, Tuple
 
 import numpy as np
 from loguru import logger
 
-from brain.dispatcher import ActivityResult, WORKING
+from brain.dispatcher import BLOCKED, ActivityResult, WORKING
 
 _PX_PER_UNIT = 2.0            # of the chart, at the normal level; 1.998 on both axes, 15,207 names
 _VILLAGE_LABEL = (-105, 20)   # px from where the ports put a village to its name; 10 villages
@@ -33,6 +34,8 @@ _AGREE = 60                   # px: names this close in what they say of the vie
 _NEAR_THE_RECKONING = 300     # px: how far one or two names may move a view already reckoned
 _WELL_APART = 200             # px: closer, two names agree at the wrong zoom level too
 _LABEL_WITHIN = 150           # px from where the chart puts it, for a name to be the place itself
+_UNDISCOVERED = re.compile(r"[?2]{3}")   # "???", which is read as "222"
+_UNDISCOVERED_WITHIN = 60     # px from where the village's name would be; Sinhalese: 18
 _BELOW_THE_BANNER = 170       # "Boom occurred in Cagliari." is not where Cagliari is
 _GAIN = 2.1                   # map px for each px of finger, until a swipe has been measured
 _MAX_SWIPE = (1600, 700)      # map px; leaves enough of the old view to measure it by
@@ -199,6 +202,10 @@ class MapSteering:
         label = self._label(goal, frame, at, level)
         if label and not (self.missed and level == 1.0):
             return self._tap(act, goal, label)
+        if village and self._undiscovered(frame, at):
+            return ActivityResult(BLOCKED, {"undiscovered": goal.where},
+                                  detail=f"{goal.where} is \"???\" on the map: the player has never "
+                                         f"entered it, so its barter cannot be read until they do")
         if level == 1.0:
             # Covered by its neighbours, or run together with them: one level in they come apart.
             if not _inside(at, frame, _IN_THE_MIDDLE) and self.still < 2:
@@ -278,6 +285,15 @@ class MapSteering:
                  and (at is not None or fold_name(p.name) in fold_name(p.label_text))
                  and (at is None or max(abs(p.pix_cx - at[0]), abs(p.pix_cy - at[1])) <= reach)]
         return spots[0] if spots else None
+
+    def _undiscovered(self, frame, at) -> bool:
+        """"???" where the village's name would be: one the player has not entered. The Source window
+        names it all the same (user, 2026-12-27)."""
+        from vision.omniparser import parse_fast_cached
+        x, y = at[0] + _VILLAGE_LABEL[0], at[1] + _VILLAGE_LABEL[1]
+        return any(_UNDISCOVERED.fullmatch((e.label or "").strip())
+                   and max(abs(e.cx - x), abs(e.cy - y)) <= _UNDISCOVERED_WITHIN
+                   for e in parse_fast_cached(frame))
 
     # ── the actions ──────────────────────────────────────────────────────────
     def _swipe(self, act, goal, frame, error) -> ActivityResult:

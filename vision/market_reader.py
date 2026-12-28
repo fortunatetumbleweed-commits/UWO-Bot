@@ -125,7 +125,8 @@ def _classify_token(text: str, tile_rel_y: int) -> str:
     # Price index %  e.g. "98%", "102 %" — and the "%" misread as "0/" ("970/" for 97%,
     # 2026-12-09 at Davao), which otherwise reads as a number in the image column and beat
     # the real stock badge (117) to become Pearl's stock.
-    if re.match(r'^\d+\s*%$', t) or _MISREAD_PCT.match(t):
+    # A boom's has a comma: "1,450%" was a price (2026-12-27).
+    if re.match(r'^(\d+|\d{1,2}[,.]\d{3})\s*%$', t) or _MISREAD_PCT.match(t):
         return "index_pct"
 
     # Strip trailing gain/loss suffix "(+150)" or "(-93)" before number parse.
@@ -1065,11 +1066,11 @@ def _recover_cell_index(frame: Image.Image, cell) -> Optional[int]:
         toks = _get_reader().readtext(np.array(frame.crop((x0, y0, x1, y1))), detail=0)
     except Exception:
         return None
-    # Clean read: "99%"
+    # Clean read: "99%", or "1,450%" in a boom, which must not come back as 450.
     for t in toks:
-        m = re.search(r'(\d{1,3})\s*%', t)
+        m = re.search(r'(\d{1,2}[,.]\d{3}|1\d{3}|\d{1,3})\s*%', t)
         if m:
-            return int(m.group(1))
+            return int(re.sub(r'\D', '', m.group(1)))
     # Garbled read: this corner holds ONLY the index badge, so any number here is
     # the index. OCR often turns "99%" -> "990" or "990/" (the % becomes 0/'/'):
     # a value > 250 ending in 0 is that misread — drop the trailing 0.

@@ -107,6 +107,36 @@ closes first: the goods stay aboard and the run says why. Run the same command a
 from there. A command without the words sells on arrival, as before. The schedule is sorted by time
 and only its first page is read, which is far more than 3 hours.
 
+### Booms (BUILT 2026-12-27; no boom caught live yet)
+
+One good sells at 10 to 19 times its price at one port. The world map says so at the top ("Valhomas
+Boom occurred in Jeju."); tapping that opens the port's City Info, with the price range and what is
+left of the amount the port will buy.
+
+- **When**: fixed Korean hours, not every time, up to 15 minutes late (user). The 22 in the logs all
+  fit 04, 12 and 20 o'clock.
+- **How long**: the refresh on each hour takes 5, 10, 20, 30, then 35% of the amount, and other
+  players sell into it all the while. Jeju: 53% left 1 hour 40 after noon, 44% ten minutes later.
+- **The unit price, and where the good comes from** (`ReadBoomOffer`): Trade tab → *Booming Notice*
+  → `>`; the pin beside the good opens its Source, which lists ports or villages.
+
+`python run_boom.py` only looks, `--plan` also prices it and says whether it is worth it, `--catch`
+goes. Every look is a line in `memory/knowledge/booms.jsonl`. `brain/boom_catch.py` stays home when:
+
+- the village has never been entered. The Source names it all the same, but the map draws it as `???`
+  and its barter cannot be read until the player goes in once (user, 2026-12-27). Any barter mission
+  stops there, before buying;
+- a barter mission is unfinished, or (for a village good) other goods are aboard, which it would sell;
+- the fleet would arrive over 90 minutes after the start, or with under 10% left at the pace others
+  are selling. A day at sea is 80 s and a leg 5 min, fitted to eight real legs;
+- the profit is under 300M. A port good is bought up to 2,500, at its ordinary price at the dearest;
+  a barter's materials are put at 75M.
+
+A port good is bought at the nearest source; a village good is an ordinary barter mission ending
+"and sell at the boom". Before the last voyage the notice is read again (`BoomStillOn`), and the sale
+wants an index of 500% or more on the tile. When it is over the goods stay aboard, in a harbour: a
+fleet at a village sails to the nearest port first.
+
 ### Selling into a Bazaar — measured flow (Bremen, 2026-08-24)
 
 First live event sale: **1,644 Box of Nutmeg at 211% → +595,535,712 ducats.**

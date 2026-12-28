@@ -64,6 +64,8 @@ Read off the activities' own `GOALS` and `SERVES`:
 | `ReadHold` | capacity and cargo are known | anywhere with the ☰: port overworld or sea |
 | `LookAtGood` | a good's category and price index are known | market |
 | `ReadEventSchedule` | the trade events are known | world map |
+| `CheckForBoom` | whether a boom is on, and its card, are known | world map |
+| `ReadBoomOffer` | the booming good's unit price and sources are known | world map, Trade tab |
 | `WaitAshore` | a moment has come | port overworld |
 | `EnterBuilding(name)` | standing inside that building | the building itself |
 
