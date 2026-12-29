@@ -1,5 +1,5 @@
 """When a barter round is negotiated (user, 2026-12-29): only at Friendly, only when the round gains
-over 8,000 amity by itself, and after a drop, plain rounds until the amity is back."""
+well over what it costs by itself (`NEGOTIATE_ABOVE`), and after a drop, plain rounds until the amity is back."""
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
