@@ -27,7 +27,7 @@ from loguru import logger
 
 from brain.activities.sea import ClearOfTheVillage, ReadHold
 from brain.activities.village import ReadBarterPanel
-from brain.activities.world_map import RemoteCheck
+from brain.activities.world_map import ReadEventSchedule, RemoteCheck
 from brain.barter_quantity import rounds_today
 from brain.dispatcher import BLOCKED, FINISHED, still_working
 
@@ -40,6 +40,8 @@ NEED_PANEL = "need-panel"        # standing in the village: what does the panel 
 HAVE_PANEL = "have-panel"        # the reading is in hand
 NEED_CLEAR = "need-clear"        # the tail cannot open the world map from inside a village
 HAVE_CLEAR = "have-clear"        # somewhere the map opens from
+NEED_SCHEDULE = "need-schedule"  # which bazaars are listed, and when?
+HAVE_SCHEDULE = "have-schedule"  # the listing is in hand
 FAILED = "failed"                # the mission cannot proceed, with a reason
 
 
@@ -62,6 +64,7 @@ class BarterTaskRunner:
     capacity: Optional[int] = None
     used: Optional[int] = None
     panel: Any = None
+    events: list = field(default_factory=list)
 
     # The work order currently outstanding, so a repeated consult does not re-issue it.
     _pending: Any = None
@@ -110,6 +113,12 @@ class BarterTaskRunner:
                 logger.info(f"[barter_runner] asking the panel about {self.good!r}")
             return self._pending
 
+        if self.status == NEED_SCHEDULE:
+            if self._pending is None:
+                self._pending = ReadEventSchedule()
+                logger.info("[barter_runner] asking for the trade event schedule")
+            return self._pending
+
         if self.status == NEED_HOLD:
             if self._pending is None:
                 self._pending = ReadHold()
@@ -155,6 +164,17 @@ class BarterTaskRunner:
                 # probe exists to decide.
                 self.status = FAILED
                 self.reason = getattr(result, "detail", "") or "the panel did not read here"
+            return
+        if isinstance(self._pending, ReadEventSchedule):
+            if still_working(result):
+                return
+            self._pending = None
+            if getattr(result, "status", None) == FINISHED:
+                self.events = list((getattr(result, "observed", None) or {}).get("events") or [])
+                self.status = HAVE_SCHEDULE
+            else:
+                self.status = FAILED
+                self.reason = getattr(result, "detail", "") or "the event schedule did not read"
             return
         if isinstance(self._pending, ReadHold):
             self._absorb_hold(result)

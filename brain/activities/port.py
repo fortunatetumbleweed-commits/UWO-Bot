@@ -154,6 +154,16 @@ class WaitAshore:
 _LONGEST_WAIT_S = 600.0
 
 
+def wait_until(goal: Any, port: Any = None) -> ActivityResult:
+    """One look at the clock for a goal with an `until`. The dispatcher does the waiting."""
+    left = goal.until - time.time()
+    if left <= 0:
+        return ActivityResult(FINISHED, {"port": port}, detail=f"{goal}: it is time")
+    return ActivityResult(WORKING, {"port": port, "waiting_s": int(left),
+                                    "checkback_s": min(left, _LONGEST_WAIT_S)},
+                          detail=f"{goal} ({left / 60:.0f} min to go)")
+
+
 class PortActivity:
     """The port overworld. Says you have arrived, and reads the hold.
 
@@ -192,12 +202,7 @@ class PortActivity:
             return read_the_hold(where, port)
 
         if isinstance(goal, WaitAshore):
-            left = goal.until - time.time()
-            if left <= 0:
-                return ActivityResult(FINISHED, {"port": port}, detail=f"{goal}: it is time")
-            return ActivityResult(WORKING, {"port": port, "waiting_s": int(left),
-                                            "checkback_s": min(left, _LONGEST_WAIT_S)},
-                                  detail=f"{goal} ({left / 60:.0f} min to go)")
+            return wait_until(goal, port)
 
         # ARRIVAL IS AN OBSERVATION, NOT AN ACTION. Being on this screen IS the answer, so
         # there is nothing to do but say so. `voyage_runner` reads the port out of `observed`

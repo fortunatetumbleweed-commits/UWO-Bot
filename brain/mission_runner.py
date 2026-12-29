@@ -22,6 +22,7 @@ graph and from where the fleet is.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
@@ -241,6 +242,8 @@ class MissionRunner:
     # The days of supply the fleet carries (user, 2026-12-18). A leg the chart puts beyond them
     # is sailed by a route the game resupplies on; None sails every leg straight.
     supply_days: Optional[float] = None
+    # A barter over two days: {"reset", "leave_by", "rounds_a_day"}, see `brain.two_day_barter`.
+    two_days: Optional[dict] = None
 
     status: str = RUNNING
     reason: str = ""
@@ -572,6 +575,9 @@ class MissionRunner:
             self.completed.append(leg.id)
             # THE BARTER IS THE PHASE BOUNDARY. Past it the goods are aboard and nothing
             # upstream may be revisited — which is exactly what the next run needs to know.
+            if leg.kind == "sail_to_village" and self.two_days:
+                from brain import mission_progress
+                mission_progress.note(entered_at=time.time())
             if leg.kind == "barter":
                 self._record_progress("advance", "sailing_route")
             if leg.kind == "gather":
@@ -1221,7 +1227,15 @@ class MissionRunner:
                 to_village = [_VoyageStep(self._port_by(p["village"])), to_village]
             else:
                 to_village = [to_village]
+            if self.two_days:
+                return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"]))]
+        if leg.kind == "barter" and self.two_days:
+            from brain import mission_progress
+            from brain.two_day_barter import TwoDayBarter
+            entered = (mission_progress.current() or {}).get("entered_at") or 0.0
+            return [TwoDayBarter(good=p.get("good", self.good), village=self.village,
+                                 entered=entered, note=mission_progress.note, **self.two_days)]
         if leg.kind == "barter":
             return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village))]
         if leg.kind == "sail_route":

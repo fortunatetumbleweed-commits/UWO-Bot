@@ -27,6 +27,7 @@ This activity never sails, never leaves the village, and never decides where to 
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -69,9 +70,24 @@ class Barter:
     """Barter `good` here until the village will not. No quantity: see the module docstring."""
     good: str
     village: str = ""
+    # A mission over two days (user, 2026-12-29; `brain.two_day_barter`). The rounds of the day after
+    # this one, whose materials are aboard and not to be dumped, and a `time.time()` stamp: no round
+    # that would end after it is begun.
+    rounds_later: int = 0
+    leave_by: Optional[float] = None
 
     def __str__(self) -> str:
         return f"barter {self.good}" + (f" at {self.village}" if self.village else "")
+
+
+@dataclass(frozen=True)
+class WaitInVillage:
+    """Stay in the village until a moment, a `time.time()` stamp. Supplies do not go down here."""
+    until: float
+    why: str = ""
+
+    def __str__(self) -> str:
+        return f"wait in the village for {self.why or 'the time to come'}"
 
 
 # SEVEN, not eight. The strip draws eight slots, but the last is only reachable by PAYING for
@@ -85,6 +101,10 @@ _MAX_DAILY_ROUNDS = 7
 NEGOTIATE_ABOVE = 5_000
 # The lowest amity ever read as Friendly is 91,472, the highest as Trusting 84,307 (December 2026).
 _SURELY_FRIENDLY = 91_500
+# Panel to panel, December 2026: a plain round took 40 s (105 of them, nine in ten within 46), a
+# negotiated one 61 s (5 of them, and 111 for the one that was still being learned).
+PLAIN_ROUND_S = 46
+NEGOTIATED_ROUND_S = 65
 
 
 class VillageActivity:
@@ -111,7 +131,7 @@ class VillageActivity:
     # (2026-09-11). A village is a screen a voyage can END at, and the activity that owns a
     # screen is the one that says you have arrived on it — the same rule the port now states
     # once instead of a second activity serving both worlds at once.
-    GOALS: tuple = (Barter, ReadBarterPanel, ArriveAshore)
+    GOALS: tuple = (Barter, ReadBarterPanel, ArriveAshore, WaitInVillage)
 
     # The screens this activity owns while it is running — its intent filter on SCREENS, the
     # way SERVES filters on states and GOALS on orders. Anything else is a MISS and an exit.
@@ -157,6 +177,8 @@ class VillageActivity:
         self._rounds_after = None
         self._spare = []
         self._next_round_makes = 0
+        # The goal's own two-day fields, and the rounds there is still time for (None: no hurry).
+        self._rounds_later, self._leave_by, self._in_time = 0, None, None
         self._goal_key = None
         self._selects = 0
         self._forget_the_negotiating()
@@ -202,6 +224,10 @@ class VillageActivity:
                                              "state": where},
                                   detail=f"ashore at {getattr(state, 'port', None) or where}")
 
+        if isinstance(goal, WaitInVillage):
+            from brain.activities.port import wait_until
+            return wait_until(goal)
+
         if not isinstance(goal, (Barter, ReadBarterPanel)):
             return ActivityResult(BLOCKED, {}, detail=f"the village cannot serve {goal!r}")
 
@@ -210,9 +236,12 @@ class VillageActivity:
         # goals would report the previous mission's rounds as this one's — the same lifetime
         # mistake as any other datum outliving its owner (Guiding Principle #4). The goal IS
         # the owner here, so the count resets when the goal does.
-        key = (getattr(goal, "good", None), getattr(goal, "village", None))
+        key = _key_of(goal)
+        self._rounds_later = getattr(goal, "rounds_later", 0)
+        self._leave_by = getattr(goal, "leave_by", None)
         if key != self._goal_key:
-            self._goal_key, self._committed, self._selects = key, 0, 0
+            self._goal_key, self._committed, self._selects, self._taps = key, 0, 0, 0
+            self._forget_the_carried_reading()
             self._forget_the_negotiating()
             if self._day_spent_for != key:
                 self._day_spent_for = None
@@ -315,8 +344,7 @@ class VillageActivity:
         if _DAILY_COUNT_SPENT in text:
             logger.info("[village] the game says the daily Trade Count is spent — the "
                         "bartering is finished and the fleet should leave")
-            self._day_spent_for = (getattr(goal, "good", None),
-                                   getattr(goal, "village", None))
+            self._day_spent_for = _key_of(goal)
             return None
 
         # THE OVERFLOW CARD IS NOT THE DISCARD NOTICE, and only one of them can be acted on.
@@ -440,6 +468,10 @@ class VillageActivity:
         the round did — including whether it was the last one the day allows."""
         panel = self._panel()
         _log_shortfall(panel)
+        negotiate = self._may_negotiate()
+        self._in_time = self._rounds_in_time(negotiate)
+        if self._in_time == 0:
+            return self._done(goal, "no time for another round before the fleet has to leave")
         # READ IT NOW, WHILE THE PANEL IS THE FRONT WINDOW. If this exchange fills the hold
         # the game raises "Insufficient Empty Space" OVER the panel, and the one question the
         # overflow handler must answer — is this the last round? — is answered here, not
@@ -450,7 +482,7 @@ class VillageActivity:
         self._spare = self._spare_after_this()
         self._next_round_makes = self._reduced_round_after_this(panel)
         before = _amity(panel)
-        if self._may_negotiate():
+        if negotiate:
             opened = self._open_the_bulk_exchange(goal)
             if opened is not None:
                 return opened
@@ -620,6 +652,13 @@ class VillageActivity:
         self._spare = []
         self._next_round_makes = 0
 
+    def _rounds_in_time(self, negotiate: bool) -> Optional[int]:
+        """Rounds that end before the fleet has to leave, this one included. None: no such moment."""
+        if self._leave_by is None:
+            return None
+        a_round = NEGOTIATED_ROUND_S if negotiate else PLAIN_ROUND_S
+        return max(0, int((self._leave_by - time.time()) // a_round))
+
     def _rounds_after_this(self) -> Optional[int]:
         """Rounds the day still allows once this one is played. None when the strip is unread.
 
@@ -627,11 +666,14 @@ class VillageActivity:
         amity can still open, which at Friendly is none (user, 2026-12-14)."""
         from brain.barter_quantity import slots_amity_can_open
         open_slots = _call_frame_reader(self._open_rounds or _read_open_rounds, self._frame())
+        if self._in_time == 1:                  # a round cut for time is no round (2026-12-29)
+            return 0
         if not open_slots:                      # 0 on a live panel is a misread, not an answer
             return None
         grade = getattr(self._reading(), "amity_grade", None)
         logger.info(f"[village] {open_slots} round(s) open at {grade or 'an unread grade'}")
-        return open_slots - 1 + slots_amity_can_open(grade)
+        after = open_slots - 1 + slots_amity_can_open(grade) + self._rounds_later
+        return after if self._in_time is None else min(after, self._in_time - 1)
 
     def _spare_after_this(self) -> list:
         """[(units left after this round, units no later round can use)], one per material.
@@ -707,7 +749,8 @@ class VillageActivity:
         Holiday Cookie, and with them a sixth round of about 770.
         """
         # Only for an unread strip: with the season pass a day has eight.
-        if self._rounds_after is None and self._committed + 1 >= _MAX_DAILY_ROUNDS:
+        if (self._rounds_after is None and not self._rounds_later
+                and self._committed + 1 >= _MAX_DAILY_ROUNDS):
             return True
         # THE STRIP IS THE DAY'S OWN COUNT. `_committed` cannot say it: a round that raises the
         # overflow card is not counted there. Live 2026-12-14 at Svear the sixth round of six
@@ -799,7 +842,8 @@ class VillageActivity:
         pending = _call_frame_reader(self._overflow or _read_overflow, self._frame())
         jettison = (self._jettison
                     or _default_jettison(goal.good, self._recipe_for(goal.good),
-                                         rounds_done=self._committed,
+                                         rounds_done=(None if self._rounds_later
+                                                      else self._committed),
                                          last_round=self._is_last_round(pending),
                                          spare=self._spare))
         jettison(pending)
@@ -817,8 +861,16 @@ class VillageActivity:
              "good": goal.good,
              "amity": _amity(panel),
              "materials_left": dict(getattr(panel, "materials", {}) or {}),
+             "rounds_funded": self._rounds_still_funded(panel),
              "stopped_because": why},
             detail=str(goal))
+
+    def _rounds_still_funded(self, panel) -> Optional[int]:
+        """Full rounds the materials aboard would fund, None when it was never read. The day's last
+        round closes the panel, so then it is the last reading less the round it was taken for."""
+        if getattr(panel, "materials", None):
+            return getattr(panel, "rounds_remaining", None)
+        return None if self._funded_rounds is None else max(0, self._funded_rounds - 1)
 
     def _wrong_good(self, goal: Barter) -> Optional[str]:
         """The good the panel is showing, when it is not the one we came for — or a marker
@@ -979,6 +1031,14 @@ assert set(VillageActivity._HANDLERS) == set(VillageActivity.CONTEXT_STATES), \
 
 # How many times to re-select before calling it a disagreement between tap and read.
 _MAX_SELECT_ATTEMPTS = 2
+
+
+def _key_of(goal: Any) -> tuple:
+    """Which barter this is. The two days of one mission are two: each has its own count of rounds
+    and its own "the day is spent"."""
+    later = getattr(goal, "rounds_later", 0)
+    key = (getattr(goal, "good", None), getattr(goal, "village", None))
+    return (*key, "rounds later") if later else key
 
 
 def _same_good(a: str, b: str) -> bool:

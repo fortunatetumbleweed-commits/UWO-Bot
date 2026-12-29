@@ -170,6 +170,49 @@ one-way `eta + 2`, but a village has no harbour), and the
 `actions/village_remote_reader.read_barter_ratios` prototype now superseded by
 `village_check.parse_trade_list` (two readers for one concern — consolidate).
 
+## Two days' rounds in one mission (2026-12-29)
+
+`barter Balas Ruby at Qashqai Village over two days, and sail to Edinburgh and sell at the bazaar`.
+Built and tested offline; **not run live yet**. Without "over two days" nothing below applies.
+
+A village's rounds start again at Korean midnight, and one day of them does not fill the hold. So the
+fleet arrives before it, plays what is left of today, waits INSIDE the village (supplies do not go
+down there), goes out to sea and enters again (else the Barter item stays disabled), and plays the
+new day's rounds. `brain/two_day_barter.py` holds all of it.
+
+**The plan** covers today's remaining rounds and the whole of tomorrow's, at 80% of the yield the check
+read: a round can give 400 where 501 was shown, and missing materials cannot be bought there. For a
+free hold of 5,017 that is 13 rounds instead of 11.
+
+**The times are checked before anything is bought**, from `boom_watch.sailing_time` over the gather
+route:
+
+| Found | Then |
+|---|---|
+| it would wait more than 3 hours for the reset | stop, and say when to start |
+| it would arrive less than 20 minutes before the reset, or the way cannot be measured | an ordinary one-day run |
+| `sell at the bazaar`, and no listed bazaar at that port can be reached after 3 rounds of the new day | an ordinary one-day run |
+| otherwise | two days |
+
+**The time to leave by** is the bazaar's end, less the sailing estimate, 6 minutes to sell and 5 to
+spare. No round is begun that would end after it: 46 s for a plain round, 65 for a negotiated one
+(measured on December's recordings). A round cut for time is no round, so the one before it is the
+last, and leftovers may then be discarded for hold space as on any last round.
+
+**Which day it is, is one comparison**: was the last entry before the reset, and is it past it now?
+The entry is kept in `mission_progress` (`entered_at`) with the plan (`two_days`), so a restart picks
+up in the right half; an unknown entry means entering again. The materials of the new day are not
+discarded on day one's last round (`Barter.rounds_later`). If the new day's barter is refused, or the
+village cannot be entered again, the fleet sails with day one's goods.
+
+Starting while already standing in the village works too, but the event schedule cannot be read from
+there, so there is no time to leave by.
+
+`--dry-run` prints the arrival check. It does not read the event schedule, so not the bazaar's.
+
+How the village is entered again is in one place, `TwoDayBarter._way_in`: a course set on the world
+map, like any voyage.
+
 ## Where to gather: the whole trip, not the nearest port (2026-12-14)
 
 User: *"Narvik is nearest, but the bot needs to buy Myrrh, that is close to Antalya, so go to

@@ -316,6 +316,16 @@ def plan_barter_rounds(output_per_round: int,
                             limited_by=limited_by)
 
 
+def plan_two_days(output_per_round: int, needs: Mapping[str, int], rounds_left: int,
+                  rounds_a_day: int, free_space: int, **kw) -> BarterRoundsPlan:
+    """`plan_barter_rounds` over what is left of today and the whole of tomorrow, for a round that
+    gives less than was read (`two_day_barter.LOW_YIELD`): too few materials cannot be mended there,
+    and too many are discarded on the last round (user, 2026-12-29)."""
+    from brain.two_day_barter import LOW_YIELD
+    return plan_barter_rounds(int(output_per_round * LOW_YIELD), needs,
+                              rounds_left + rounds_a_day, free_space, **kw)
+
+
 # ── On-arrival ground truth (the village barter panel) ────────────────────────
 # The plan built before sailing is an estimate; the panel in front of the fleet is fact.
 # `X/Y` per material is fleet-has / per-round requirement as displayed, so the rounds the

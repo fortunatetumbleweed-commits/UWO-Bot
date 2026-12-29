@@ -79,6 +79,16 @@ def advance(phase: str, **extra) -> None:
     logger.info(f"[progress] {cur.get('village')}: {phase}")
 
 
+def note(**extra) -> None:
+    """Keep facts about the mission in flight, whatever its phase: when the fleet entered the
+    village, when the day resets there. Nothing is kept when there is no mission."""
+    cur = current()
+    if cur is None:
+        return
+    cur.pop("age_s", None)
+    remember(_KEY, {**cur, **extra})
+
+
 def current() -> Optional[dict]:
     """The mission in flight, or None when there is none recent enough to trust."""
     seen = recall(_KEY, max_age_s=_MAX_AGE_S)

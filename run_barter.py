@@ -4,6 +4,10 @@
 #   python run_barter.py "barter Box of Nutmeg at Melanesian Village, then take the route jakarta to london"
 #   python run_barter.py "barter Camas at Apache Village, and sail to Edinburgh"
 #   python run_barter.py "barter Pulque at Apache Village" --dry-run
+#   python run_barter.py "barter Balas Ruby at Qashqai Village over two days, and sail to Edinburgh and sell at the bazaar"
+#
+# "over two days" plays today's rounds, waits in the village for the daily reset (Korean
+# midnight), enters again and plays the new day's (docs/barter_command_flow.md).
 #
 # --dry-run stops after the plan.  It STILL performs the remote village check (that is
 # where this window's live quantities and remaining rounds come from) — it just doesn't
@@ -83,7 +87,7 @@ if _task:
 
 if not command:
     print('Usage: python run_barter.py "barter <good> at <village>'
-          '[, then take the route <name> | and sail to <port>]"'
+          '[ over two days][, then take the route <name> | and sail to <port>]"'
           ' [--dry-run] [--no-trace] [--clear-surplus] [--ignore-low-stock] [--from=<port>]'
           ' [--capacity=N --cargo=N] [--cushion=0.15]')
     print('   or: python run_barter.py --task=<name>          # run a saved mission')
@@ -193,6 +197,8 @@ if plan is not None:
           f"buy {plan.total_needs} → expect ~{plan.output_qty} units "
           f"[{plan.reserved_per_round}/round reserved of {plan.free_space} free, "
           f"incl. +{plan.cushion:.0%} cushion]")
+if result.get("two_days"):
+    print(f"Two days: {'yes' if result['two_days']['go'] else 'NO'} — {result['two_days']['why']}")
 print(f"\n{'OK' if result.get('ok') else 'FAILED'} at step "
       f"{result.get('step')}: {result.get('reason', '')}")
 sys.exit(0 if result.get("ok") else 1)

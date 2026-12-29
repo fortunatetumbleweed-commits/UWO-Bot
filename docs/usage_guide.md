@@ -62,6 +62,11 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
 - `... and sail to <port> and sell at the bazaar` — wait in the port (3 hours at most) for the bazaar
   of the goods' category, and sell only at bazaar prices. With no bazaar to use, the goods stay
   aboard and the run says why (`docs/trade_system.md`)
+- `barter <good> at <village> over two days, ...` — play today's rounds, wait in the village for the
+  daily reset (Korean midnight, 09:00 US Central in winter), enter it again and play the new day's.
+  Start it so that the fleet arrives 20 minutes to 3 hours before the reset: earlier than that it stops
+  and says when to start, later it does an ordinary run. With `sell at the bazaar` it leaves in time
+  for it. Details: `docs/barter_command_flow.md`. Not run live yet
 - `, carrying <N> days of supply` (after the rest, optional) — any leg the chart puts beyond N
   days is sailed by a route in the game's route planner, which resupplies at every stop. The first
   run plans each such route and keeps it, under the name the game gave it, for that leg (from
@@ -75,7 +80,7 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
 `qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`, `svear_cookie_bergen`,
-`qashqai_ruby_edinburgh_bazaar`.
+`qashqai_ruby_edinburgh_bazaar`, `qashqai_ruby_two_days`.
 
 ### Run it
 

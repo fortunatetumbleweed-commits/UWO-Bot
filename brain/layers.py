@@ -34,6 +34,7 @@ TASK_MODULES = (
     "brain/canal_runner.py",
     "brain/bazaar_runner.py",
     "brain/boom_runner.py",
+    "brain/two_day_barter.py",
     "brain/boom_catch.py",
     "brain/mission_runner.py",
     "brain/barter_command.py",
