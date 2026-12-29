@@ -151,15 +151,24 @@ def disc_from_its_edge(frame) -> Optional[Tuple[int, int]]:
 
 
 def castle_under(frame, at: Tuple[int, int]) -> float:
-    """How much of the spot a stop's badge covers was castle-white, in the map BEFORE the tap.
+    """How much of the spot a stop's badge covers was castle, in the map BEFORE the tap.
 
     A port's badge is drawn over its castle; a waypoint on the sea covers only water (user,
     2026-12-18). Measured on 13 port stops, 0.17-0.36; the sea point between Santo Domingo and San
-    Juan, 0.00."""
+    Juan, 0.00.
+
+    A PORT WITH A TRADE EVENT HAS A YELLOW CASTLE: Edinburgh was taken back twice as open sea on the
+    way to its own bazaar (2026-12-29). Edinburgh 0.32 yellow and Copenhagen 0.41, with no white;
+    the nations' emblems are a purer yellow, with next to no blue."""
     rgb = np.asarray(frame.convert("RGB")).astype(np.int16)
     x, y = int(at[0]), int(at[1])
     spot = rgb[max(0, y - 15):y + 16, max(0, x - 15):x + 16]
-    return float((spot.min(axis=2) > 200).mean()) if spot.size else 0.0
+    if not spot.size:
+        return 0.0
+    r, g, b = spot[..., 0], spot[..., 1], spot[..., 2]
+    white = spot.min(axis=2) > 200
+    yellow = (r > 200) & (g > 180) & (b > 80) & (r - b > 70)
+    return float((white | yellow).mean())
 
 
 # One level in, a port's number stands under its name, a flag's width to the left of the name's
