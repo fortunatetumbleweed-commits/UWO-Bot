@@ -101,6 +101,15 @@ _BAR_MIN_R, _BAR_MAX_R = 12, 170
 _BAR_MIN_WIDTH_FRAC = 0.12
 _BAR_MIN_H, _BAR_MAX_H = 18, 90
 _BAR_MAX_STD = 8.0
+# A NARROW CARD'S TITLE COVERS ITS BAR (2026-12-28, Portobelo). 'Attempt Negotiation' fills half of a
+# 628px bar, so the rows behind the letters are not wide enough and the bar came back as two strips of
+# 16px, each too low to count. Two strips this close, with the same ends and brightness, are one bar.
+_BAR_TITLE_ROWS = 24
+_BAR_SAME_END = 24
+# A bar under a scrim reads 24-28 and a lit one 48-54 (the sweep above).
+_BAR_LIT = 38.0
+# A button's own brightness: 183 and up when lit, 91-96 behind a scrim.
+_BUTTON_LIT = 140.0
 
 
 @dataclass(frozen=True)
@@ -138,6 +147,25 @@ def _same_depth_spans(cols, lum_rows, brown_rows) -> List[Tuple[int, int]]:
     return spans
 
 
+def _join_strips(strips: Sequence[TitleBarBand]) -> List[TitleBarBand]:
+    """The strips above and below a title's letters, as the one bar they are."""
+    out: List[TitleBarBand] = []
+    for s in strips:                                # top to bottom
+        for i, b in enumerate(out):
+            if (0 < s.bbox[1] - b.bbox[3] <= _BAR_TITLE_ROWS
+                    and abs(s.bbox[0] - b.bbox[0]) <= _BAR_SAME_END
+                    and abs(s.bbox[2] - b.bbox[2]) <= _BAR_SAME_END
+                    and abs(s.luminance - b.luminance) <= _BAR_DEPTH_STEP):
+                out[i] = TitleBarBand(bbox=(min(b.bbox[0], s.bbox[0]), b.bbox[1],
+                                            max(b.bbox[2], s.bbox[2]), s.bbox[3]),
+                                      luminance=b.luminance,
+                                      flatness=max(b.flatness, s.flatness))
+                break
+        else:
+            out.append(s)
+    return out
+
+
 def find_title_bars(frame) -> List[TitleBarBand]:
     """Every brown chrome header on `frame`, brightest (frontmost) FIRST.
 
@@ -156,7 +184,7 @@ def find_title_bars(frame) -> List[TitleBarBand]:
     lum = 0.2126 * R + 0.7152 * G + 0.0722 * B
 
     wide_enough = brown.sum(axis=1) > _BAR_MIN_WIDTH_FRAC * w
-    bars: List[TitleBarBand] = []
+    strips: List[TitleBarBand] = []
     y = 0
     while y < h:
         if not wide_enough[y]:
@@ -165,8 +193,6 @@ def find_title_bars(frame) -> List[TitleBarBand]:
         y0 = y
         while y < h and wide_enough[y]:
             y += 1
-        if not (_BAR_MIN_H <= y - y0 <= _BAR_MAX_H):
-            continue
         cols = np.where(brown[y0:y].sum(axis=0) > 0.5 * (y - y0))[0]
         if cols.size < _BAR_MIN_WIDTH_FRAC * w:
             continue
@@ -176,9 +202,11 @@ def find_title_bars(frame) -> List[TitleBarBand]:
             paint = lum[y0:y, x1:x2][brown[y0:y, x1:x2]]
             if paint.size == 0 or float(paint.std()) > _BAR_MAX_STD:
                 continue
-            bars.append(TitleBarBand(bbox=(x1, y0, x2, y),
-                                     luminance=float(np.median(paint)),
-                                     flatness=float(paint.std())))
+            strips.append(TitleBarBand(bbox=(x1, y0, x2, y),
+                                       luminance=float(np.median(paint)),
+                                       flatness=float(paint.std())))
+    bars = [b for b in _join_strips(strips)
+            if _BAR_MIN_H <= b.bbox[3] - b.bbox[1] <= _BAR_MAX_H]
     bars.sort(key=lambda b: -b.luminance)
     return bars
 
@@ -469,7 +497,7 @@ def detect_dialog(
     # counted the panel's `Receive` button as one of the dialog's actions — then the
     # full-height cluster tripped the side-panel height guard and a plainly-visible modal was
     # reported CLEAN on every frame for two minutes.
-    card_bbox = None
+    card_bbox, every = None, elements
     if frame is not None:
         try:
             card_bbox, elements = _card_cluster(frame, elements)
@@ -493,10 +521,19 @@ def detect_dialog(
 
     # Anchor 2 — action verb buttons in the centre band.
     action_btns = _find_action_buttons(candidates, fw, fh, frame)
+    # The haggle's answers stand BESIDE its card. Lit ones are the dialog's, dimmed ones the page's.
+    beside = [] if action_btns or card_bbox is None else _lit_buttons(every, fw, fh, frame)
+    action_btns = action_btns or beside
 
     fired = []
     if close_btn:     fired.append("close")
     if action_btns:   fired.append("actions")
+    if not fired and card_bbox is not None:
+        # A LIT CARD OVER A DARKENED SCREEN IS A DIALOG, whether or not a button on it was read: the
+        # number keypad's X is sometimes missed, and its keys are pictures.
+        from actions.ui import chrome_is_dimmed
+        if chrome_is_dimmed(frame):
+            fired.append("card")
     if not fired:
         return None
 
@@ -554,6 +591,9 @@ def detect_dialog(
     if action_btns:
         anchor_pts = [a.bbox for a in action_btns]
         band_half_w = int(0.20 * fw)     # tight: a dialog is not much wider than its buttons
+    elif close_btn is None:
+        anchor_pts = [card_bbox]
+        band_half_w = int(0.40 * fw)
     else:
         anchor_pts = [close_btn]
         band_half_w = int(0.40 * fw)
@@ -562,7 +602,7 @@ def detect_dialog(
     rx1 = max(0,  int(anchor_cx - band_half_w))
     rx2 = min(fw, int(anchor_cx + band_half_w))
 
-    cluster = [
+    cluster = candidates if beside else [
         e for e in candidates
         if rx1 <= e.cx <= rx2
     ]
@@ -666,7 +706,8 @@ def _card_cluster(frame, elements: Sequence[DetectedElement]):
     Falls back to (None, elements) whenever the screen does not offer a card, so a caller
     that hands us a frame is never worse off than one that does not.
     """
-    bars = find_title_bars(frame)
+    # What is darkened is not active (user, 2026-12-28): a dimmed bar is the page behind the dialog.
+    bars = [b for b in find_title_bars(frame) if b.luminance >= _BAR_LIT]
     if not bars:
         return None, elements
     card = card_from_bar(frame, bars[0])
@@ -807,6 +848,14 @@ def _find_action_buttons(
     # IS when the caption is missing.
     gold = _find_gold_action(elements, frame, fw, fh)
     return [gold] if gold is not None else []
+
+
+def _lit_buttons(elements, fw: int, fh: int, frame) -> List[DialogAction]:
+    """The worded action buttons on `frame` that no scrim darkens."""
+    import numpy as np
+    lum = np.asarray(frame.convert("L"))
+    return [b for b in _find_action_buttons(elements, fw, fh)
+            if np.median(lum[int(b.bbox[1]):int(b.bbox[3]), int(b.bbox[0]):int(b.bbox[2])]) >= _BUTTON_LIT]
 
 
 def _find_gold_action(elements, frame, fw: int, fh: int) -> Optional[DialogAction]:

@@ -43,3 +43,18 @@ class TheHaggleIsNotTheConsults(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_the_prompt_is_a_haggle_when_no_dialog_is_modelled():
+    """Portobelo, 2026-12-28: the detector's box sat too far right to pass as a dialog, none was
+    found, and the prompt was worked as the Sell page behind it."""
+    from types import SimpleNamespace as NS
+    from unittest import mock
+    from brain import market_context as ctx
+    labels = ["Sell", "Purchase", "Attempt Negotiation", "Remaining negotiation attempts", "73,066",
+              "89,148", "Negotiation Success Rate", "No", "Use 1 chance", "Use all", "remaining chances"]
+    els = [NS(label=t, x1=0, y1=0, x2=9, y2=9) for t in labels]
+    with mock.patch.object(ctx, "_detect_dialog", return_value=None):
+        assert ctx.classify(None, elements=els, tab="sell") == ctx.NEGOTIATION
+        page = [e for e in els if "egotiation" not in e.label] + [NS(label="Nego. Chance", x1=0, y1=0, x2=9, y2=9)]
+        assert ctx.classify(None, elements=page, tab="sell") == ctx.SELL_PAGE

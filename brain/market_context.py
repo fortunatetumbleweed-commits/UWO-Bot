@@ -347,7 +347,9 @@ def _looks_like_a_card(text: str) -> bool:
     is then decided the same way as always.
     """
     from vision.region_detectors.overflow_cards import is_discard_notice, is_overflow_card
-    return is_discard_notice(text) or is_overflow_card(text)
+    # And the haggle: `detect_dialog` took the darkened side panel for the card, and the prompt was worked
+    # as the Sell page (Portobelo, 2026-12-28). It finds the card now; the title still settles it.
+    return is_discard_notice(text) or is_overflow_card(text) or "attempt negotiation" in text
 
 
 def _is_result(card: str, dialog) -> bool:

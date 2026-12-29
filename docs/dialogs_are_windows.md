@@ -15,6 +15,11 @@ we reverse-engineered one of its window flags without knowing it:
 | input goes to the **topmost focusable window** | a tap aimed at the covered screen does nothing |
 | dismissal is a **button the dialog registered** | `DialogModel.actions` — though WHICH one we press parts company with Android; see below |
 
+**What is darkened is not active** (user, 2026-12-28). `detect_dialog` takes the LIT card: a
+darkened title bar is the page behind and never the dialog, a lit button beside the card (the haggle's
+`No`) is the dialog's and a darkened one is not, and a lit card on a darkened screen is a dialog even
+when no button on it could be read (the number keypad).
+
 The scrim stacks multiplicatively, so depth is readable: an undimmed white glyph saturates at
 255, one dialog over it reads ~128, two ~64, three ~32.
 
