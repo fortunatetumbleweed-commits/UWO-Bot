@@ -357,15 +357,30 @@ def route_rows_read_closely(frame, els) -> list:
     half = min(31, (first.y2 - first.y1) // 2)
 
     def read(cy) -> str:
+        # A NUMBER THE READER DROPPED IS READ AGAIN, A LITTLE HIGHER AND LOWER, never taken from the
+        # orange count of stops beside it. Live 2026-12-29 "Sailing Route 4" with 3 stops came back
+        # as "Sailing Route", "3": the route was not found and the run stopped at Hangzhou.
+        name = ""
+        for at in (cy, cy - 4, cy + 4):
+            name = read_at(at)
+            if name != "Sailing Route":
+                break
+        return name
+
+    def read_at(cy) -> str:
         box = (first.x1, max(0, cy - half), first.x2, cy + half)
-        words = sorted(_ocr_frame(frame.crop(box), min_conf=0.3), key=lambda w: w[2])
-        level = [str(text).strip() for text, _, _, y in words if abs(y - half) < 12]
-        said = " ".join(level)
+        crop = frame.convert("RGB").crop(box)
+        words = sorted(_ocr_frame(crop, min_conf=0.3), key=lambda w: w[2])
+        words = [w for w in words if abs(w[3] - half) < 12]
+        level = [str(text).strip() for text, _, _, y in words]
+        said = " ".join(str(w[0]).strip() for w in words if not _on_the_count(crop, w[2], w[3]))
         if "empty slot" in said.lower():
             return "Empty Slot"
         game_named = re.search(r"Sailing\b.*?\bRoute (\d+)", said)
         if game_named:
             return f"Sailing Route {game_named.group(1)}"
+        if re.fullmatch(r"Sailing Route", said.strip()):
+            return "Sailing Route"
         # The name is on the left, up to its count of stops; labels behind follow that.
         end = next((i for i, w in enumerate(level) if w.isdigit()), None)
         return " ".join(level[:end]).strip(" ().,'\"") if end else ""
@@ -393,6 +408,13 @@ def route_rows_read_closely(frame, els) -> list:
                 label=name, x1=first.x1, y1=max(0, cy - half), x2=first.x2, y2=cy + half,
                 cx=(first.x1 + first.x2) // 2, cy=cy, element_type="text")))
     return sorted(read_well, key=lambda r: r[1].cy)
+
+
+def _on_the_count(crop, x, y) -> bool:
+    """Is this word the count of stops? It stands on an orange patch; the route's name never does."""
+    spot = np.asarray(crop.crop((x - 14, y - 12, x + 14, y + 12))).astype(np.int16)
+    r, g, b = spot[..., 0], spot[..., 1], spot[..., 2]
+    return float(((r > 200) & (g > 110) & (b < 110)).mean()) > 0.4
 
 
 def _has_a_bin(frame, row) -> bool:
