@@ -247,7 +247,7 @@ class OmniParser:
         try:
             icons = self._detect_icons_yolo_only(frame)
             texts = self._detect_text(frame)
-            elements = _merge_icons_and_text(icons, texts, frame_dims=(frame.width, frame.height))
+            elements = _put_together(icons, texts, frame_dims=(frame.width, frame.height))
             elements.sort(key=lambda e: (e.y1, e.x1))
             _announce_parse(frame, elements)
             return elements
@@ -268,7 +268,7 @@ class OmniParser:
             icons = self._detect_icons_with_caption(frame)
             if include_text:
                 texts = self._detect_text(frame)
-                elements = _merge_icons_and_text(icons, texts, frame_dims=(frame.width, frame.height))
+                elements = _put_together(icons, texts, frame_dims=(frame.width, frame.height))
             else:
                 elements = icons
             elements.sort(key=lambda e: (e.y1, e.x1))
@@ -427,7 +427,7 @@ class OmniParser:
             raw = _get_reader().readtext(np.array(frame), detail=1)
             elements = []
             for bbox, text, conf in raw:
-                if conf < 0.4 or len(text.strip()) < 2:
+                if conf < _FAINT_TEXT or len(text.strip()) < 2:
                     continue
                 xs = [p[0] for p in bbox]
                 ys = [p[1] for p in bbox]
@@ -461,6 +461,35 @@ _MERGE_CONTAINMENT_MIN = 0.7
 # still rejects the ship-list panel (~24%) and similar panel-sized
 # YOLO bboxes.
 _MERGE_PANEL_AREA_FRAC = 0.15
+
+
+# Text is believed from here up. Fainter text is good for one thing only: naming a button.
+_SURE_TEXT = 0.4
+_FAINT_TEXT = 0.2
+
+
+def _put_together(icons: List[DetectedElement], texts: List[DetectedElement],
+                  frame_dims: Tuple[int, int]) -> List[DetectedElement]:
+    """Merge the text that is sure, then let faint text name a button that is still unnamed.
+
+    A pressed button is drawn paler, and its word is read with less confidence. Live 2026-12-29 a
+    sale's result card did not answer the first press: its OK went from 0.47 to 0.39, was thrown
+    away, and the market saw a card with no OK to press again.
+
+    Only a WORD, only when it is the one text inside, and never as text by itself.
+    """
+    faint = [t for t in texts if t.confidence < _SURE_TEXT]
+    elements = _merge_icons_and_text(
+        icons, [t for t in texts if t.confidence >= _SURE_TEXT], frame_dims=frame_dims)
+    cap = _MERGE_PANEL_AREA_FRAC * frame_dims[0] * frame_dims[1]
+    for icon in elements:
+        if icon.element_type != "icon" or icon.width * icon.height > cap:
+            continue
+        inside = [t for t in texts if _containment_score(t, icon) >= _MERGE_CONTAINMENT_MIN]
+        if len(inside) == 1 and inside[0] in faint \
+                and inside[0].label.replace(" ", "").isalpha():
+            icon.label, icon.element_type = inside[0].label, "button"
+    return elements
 
 
 def _merge_icons_and_text(
