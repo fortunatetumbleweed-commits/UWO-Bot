@@ -74,7 +74,7 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   `memory/knowledge/world_map/bot_routes.json`.
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
-`qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`.
+`qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`, `svear_cookie_bergen`.
 
 ### Run it
 
