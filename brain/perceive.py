@@ -2954,6 +2954,21 @@ def _has_village_menu(frame) -> bool:
 _VILLAGE_MENU_MARKERS = {"barter", "gifting"}
 
 
+def _title_says_world_map(frame) -> bool:
+    """The screen's title, as the full parse reads it.
+
+    The quick title reader comes back empty when the map draws castles behind the title. Live
+    2026-12-29, with the map over Arabia, the CNN then called it port_overworld@0.94, the screen
+    became a `building`, and the bot kept asking to open the map it was on."""
+    try:
+        from vision.omniparser import parse_fast_cached
+        return any("world map" in (e.label or "").lower() and e.y1 < frame.height * 0.1
+                   and e.x2 < frame.width * 0.35 for e in parse_fast_cached(frame))
+    except Exception as exc:                             # noqa: BLE001 — then it is not known
+        logger.debug(f"[classify] the title could not be read: {exc}")
+        return False
+
+
 def _classify_nav_state(frame) -> dict:
     """Classify a frame, with the family CNN's coarse structure as a HARD gate.
 
@@ -3116,7 +3131,15 @@ def _classify_nav_state(frame) -> dict:
         try:
             from vision.chrome_detector import get_chrome_detector
             ch = get_chrome_detector().detect(frame)
-            if getattr(ch, "has_home", False) and not getattr(ch, "has_hamburger", False):
+            chromed_after_all = (getattr(ch, "has_home", False)
+                                 and not getattr(ch, "has_hamburger", False))
+            if chromed_after_all and _title_says_world_map(frame):
+                logger.info(f"[classify] chrome GATE: HOME button + no hamburger, and the title "
+                            f"reads World Map — not {loc!r}")
+                result = {"location": "world_map", "port": None,
+                          "detail": f"world_map (its title; cascade said {loc})"}
+                loc = "world_map"
+            elif chromed_after_all:
                 logger.info(f"[classify] chrome GATE: HOME button + no hamburger — {loc!r} is a "
                             "chromed sub-screen, not an overworld → building")
                 result = {"location": "building", "port": None,
