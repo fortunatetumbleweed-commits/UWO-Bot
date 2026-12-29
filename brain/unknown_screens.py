@@ -30,7 +30,7 @@ import json
 import re
 import statistics
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -123,7 +123,22 @@ def _lines(frame) -> list:
 
 def _controls(frame) -> list:
     from vision.omniparser import parse_fast_cached
-    return [e for e in parse_fast_cached(frame) if e.element_type in ("button", "icon")]
+    return named([e for e in parse_fast_cached(frame) if e.element_type in ("button", "icon")],
+                 _lines(frame))
+
+
+def named(controls: list, lines: list) -> list:
+    """A control the parse could only call `icon`, called by the one line of text inside it.
+
+    Live 2026-12-29 the OK of a sale's result card came back as an `icon` on gold while the text
+    reader had its "OK". So the right answer from Claude was refused as a button that might commit
+    something, and nothing was learned."""
+    out = []
+    for e in controls:
+        inside = [t for t, x, y in lines if e.x1 <= x <= e.x2 and e.y1 <= y <= e.y2]
+        plain = _norm(e.label) in ("", "icon") and len(inside) == 1
+        out.append(replace(e, label=inside[0]) if plain else e)
+    return out
 
 
 def _listed_lines(lines: list) -> str:
@@ -173,7 +188,8 @@ def find_control(lesson: dict, lines: list, controls: list) -> Any:
     label = _norm(lesson.get("label") or "")
     near = [(abs(e.cx - x) + abs(e.cy - y), e) for e in controls
             if abs(e.cx - x) <= _NEAR_PX and abs(e.cy - y) <= _NEAR_PX
-            and (label in ("", "icon") or _norm(e.label) == label)]
+            and (label in ("", "icon") or not re.search("[a-z]", label)    # a price is no name
+                 or _norm(e.label) == label)]
     return min(near, key=lambda n: n[0])[1] if near else None
 
 

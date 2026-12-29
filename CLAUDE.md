@@ -408,6 +408,9 @@ appear to disagree, the principle wins and the rule is out of date.*
   once the next screen shows it worked (`docs/unknown_screens.md`).  Code for one dialog is written
   only when that path was tried and FAILED, and the user has confirmed it.
   - Improving the learning itself is not dialog code, as long as it names no dialog.
+  - A dialog that is PART OF THE WORK is learned by `brain/work_dialogs.py`: the activity says what
+    must come of it (`work_in_hand`) and judges the outcome.  First used to negotiate village barters
+    (built 2026-12-29, not met live yet).
   - The general refusals stay in code and outrank any answer: red gems are never spent.
   - The rules already written for known dialogs stay; this is about new ones.
 - **Surgical changes** — touch only what the task requires.  Don't refactor

@@ -348,10 +348,12 @@ class Dispatcher:
                  refresh: Optional[Callable[[Any], Any]] = None,
                  unblock: Optional[Callable[[Any], bool]] = None,
                  dialog: Optional[Callable[[Any], Any]] = None,
-                 unknown: Any = None, stuck: Any = None) -> None:
+                 unknown: Any = None, stuck: Any = None,
+                 work_dialogs: Any = None) -> None:
         self._perceive = perceive
         self._unknown = unknown          # screens nobody taught us (`brain.unknown_screens`)
         self._unknown_looks = 0          # consecutive steps on a screen nobody can name
+        self._work_dialogs = work_dialogs   # screens our own work opened (`brain.work_dialogs`)
         self.stuck = stuck               # going round in circles (`brain.stuck`)
         self.acted_on: tuple = (None, None, None)   # this step's activity, state name and frame
         self._undrawn_looks = 0          # consecutive looks at a port whose UI has not landed
@@ -980,8 +982,19 @@ class Dispatcher:
             # Only a screen we could NAME establishes where we are standing. Remembering an
             # unknown would let the memory bootstrap itself off its own guess.
             self._standing_in, self._standing_looks = where, 0
+        # A screen our own work opened, that the dialog detector did not call a dialog.
+        if getattr(activity, "work_in_hand", None) is not None and self._dimmed(state):
+            worked = self._on_with_the_work(activity, state)
+            if worked is not None:
+                return worked
         result = activity.work(self.goal, state)
         logger.info(f"[dispatch] {activity.name} -> {result.status} {dict(result.observed)}")
+        if self._work_dialogs is not None:
+            self._work_dialogs.settle()
+            if result.status == UNRECOGNISED:
+                worked = self._on_with_the_work(activity, state)
+                if worked is not None:
+                    return worked
 
         # A STATE-CLEARING ACTIVITY FINISHES ITS ACTION, NOT THE ORDER. The lock's swipe, the
         # notice's tap and the chromed screen's exit all report FINISHED when they have done
@@ -1160,6 +1173,31 @@ class Dispatcher:
                  and _serves_goal(owner, self.goal) and self._dialog_on(state) is not None)
         return self._at_an_unknown_screen("known", state, **({"owned": True} if owned else {}))
 
+    def _on_with_the_work(self, activity: Any, state: Any, dialog: Any = None) -> Optional[dict]:
+        """A step on a screen the activity's own work opened and nobody has taught us, or None when
+        there is no such work. The default answer to a dialog is not for these: it presses the
+        positive button without reading what that costs."""
+        work = getattr(activity, "work_in_hand", None)
+        if self._work_dialogs is None or work is None:
+            return None
+        if dialog is not None:
+            from brain.game_rules import rule_answer
+            if rule_answer(self._words_inside(dialog, state)) is not None:
+                return None                       # a written rule already answers this one
+        did = self._work_dialogs.step(state, work)
+        close = getattr(dialog, "close_button", None)
+        if did is None and close is not None and self._dialog_looks <= self._MAX_DIALOG_LOOKS:
+            from actions import ui
+            work.given_up = True
+            did = f"closed a dialog with {work.name} not done"
+            ui.tap_at((close[0] + close[2]) // 2, (close[1] + close[3]) // 2, why=did)
+        if did is None:
+            result = ActivityResult(BLOCKED, {"work": work.name},
+                                    detail=f"no safe way on or out while doing: {work.name}")
+            return self._advance(result, state)
+        self.forget_what_is_in_flight()
+        return {"state": "work dialog", "goal": self.goal, "intent": did, "did": did}
+
     def _at_an_unknown_screen(self, how: str, state: Any, *why, **kw) -> Optional[dict]:
         """`known` or `ask` of `brain.unknown_screens`, as a step record. None: nothing done.
 
@@ -1206,6 +1244,9 @@ class Dispatcher:
                     self._unknown.was_somebodys()
                 return self._advance(result, state)
             logger.info(f"[dispatch] {who} does not own this {kind} dialog")
+            worked = self._on_with_the_work(activity, state, dialog)
+            if worked is not None:
+                return worked
             learned = self._at_an_unknown_screen("known", state)
             if learned is not None:
                 return learned

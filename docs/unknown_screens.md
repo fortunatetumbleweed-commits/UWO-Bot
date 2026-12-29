@@ -125,3 +125,28 @@ per page`, not by its name.
   looks. Its records, `interruptors.json`, have another format and were not converted.
 - The hand-written phrases in `brain/unexpected_dialog.py` still run. Lessons could replace them.
 - Nothing removes a lesson that stops working: it is distrusted for the rest of that run only.
+
+## A dialog that is part of the work
+
+**BUILT 2026-12-29, not met live yet.** Code: `brain/work_dialogs.py`. Lessons:
+`memory/knowledge/learned_work/<work>.json`. Tests: `tests/test_a_work_dialog_is_learned.py`.
+
+Everything above gets the bot PAST a screen. A dialog the bot opened itself, to get something done in
+it, is learned here instead (user, 2026-12-29: no more code for specific dialogs).
+
+- The **activity** opens it and sets `work_in_hand`: what must come of it, in words and with today's
+  numbers, and what it may use up. It names no button.
+- **Claude** picks one control per step, by id, and says what pressing it uses up. Anything beyond
+  what the work may use, red gems above all, is refused and the dialog is left by Cancel or its X.
+- While work is in hand the default answer (the positive button) is off for that dialog. A written
+  rule in `brain/game_rules.py` still comes first.
+- The activity **judges the outcome** from its own screen. The steps are kept only if the work got
+  done, and are repeated without asking the next time. Where the screen is not the learned one,
+  Claude is asked again.
+
+The first user is the village: it opens `Bulk Exch.` to negotiate a round when the amity is Friendly
+and the round gains more than 8,000 by itself (`NEGOTIATE_ABOVE`), and plays plain rounds after a
+drop until the amity is back.
+
+**A learned step is repeated without weighing today's numbers.** So a lesson is as safe as the
+activity's own rule for when to start.

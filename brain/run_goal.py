@@ -317,8 +317,9 @@ def _build_dispatcher(next_goal, perceive, activities, unblock):
     """The one place a Dispatcher is wired. Shared by `run_goal` and `run_task`."""
     from brain.stuck import StuckWatch
     from brain.unknown_screens import UnknownScreens
+    from brain.work_dialogs import WorkDialogs
     return Dispatcher(perceive=perceive or _refined_state, unknown=UnknownScreens(),
-                      stuck=StuckWatch(),
+                      stuck=StuckWatch(), work_dialogs=WorkDialogs(),
                       activities=dict(activities or default_activities()),
                       next_goal=next_goal, to_intent=to_intent, dispatch=dispatch,
                       unblock=unblock)

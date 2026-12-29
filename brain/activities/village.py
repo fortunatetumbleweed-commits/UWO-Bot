@@ -35,7 +35,7 @@ from loguru import logger
 from brain import owned_state
 from brain import village_context as _ctx
 from brain.village_context import (BARTER_PANEL_BLOCKED, BARTER_PANEL_NO_GOOD,
-                                   BARTER_PANEL_READY)
+                                   BARTER_PANEL_READY, VILLAGE_TOP_MENU)
 from brain.activities.sea import ArriveAshore
 from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNRECOGNISED, WORKING
 
@@ -79,6 +79,11 @@ class Barter:
 # that is a loop, not a barter — and this is only a loop guard: what decides whether there is
 # another round is the Exchange button, which the game greys when there is not.
 _MAX_DAILY_ROUNDS = 7
+# Negotiating costs amity, so a round is negotiated only when it gains more than this by itself
+# (user, 2026-12-29: "say above 8000 … if it is not enough we can increase it").
+NEGOTIATE_ABOVE = 8_000
+# The lowest amity ever read as Friendly is 91,472, the highest as Trusting 84,307 (December 2026).
+_SURELY_FRIENDLY = 91_500
 
 
 class VillageActivity:
@@ -153,6 +158,7 @@ class VillageActivity:
         self._next_round_makes = 0
         self._goal_key = None
         self._selects = 0
+        self._forget_the_negotiating()
         # The game's own "daily Trade Count is spent" Notice, heard by `on_dialog` on one
         # tick and acted on by the next. It holds the GOAL it was heard for, not a bare
         # flag: `on_dialog` runs before `work` has registered the goal, so a bool would be
@@ -206,10 +212,14 @@ class VillageActivity:
         key = (getattr(goal, "good", None), getattr(goal, "village", None))
         if key != self._goal_key:
             self._goal_key, self._committed, self._selects = key, 0, 0
+            self._forget_the_negotiating()
             if self._day_spent_for != key:
                 self._day_spent_for = None
 
         local = self._classify(state)
+        if self.work_in_hand is not None and local in (
+                BARTER_PANEL_READY, BARTER_PANEL_BLOCKED, BARTER_PANEL_NO_GOOD, VILLAGE_TOP_MENU):
+            self._judge_the_negotiating(at_the_panel=local != VILLAGE_TOP_MENU)
 
         # AN OPEN PANEL IS NOT *OUR* GOOD. The context reads SCREENS; which good is selected
         # is a GOAL question, so it is answered here — the division the whole design rests
@@ -439,6 +449,10 @@ class VillageActivity:
         self._spare = self._spare_after_this()
         self._next_round_makes = self._reduced_round_after_this(panel)
         before = _amity(panel)
+        if self._may_negotiate():
+            opened = self._open_the_bulk_exchange(goal)
+            if opened is not None:
+                return opened
         # HAND THE COMMIT WHAT WE ALREADY SAW. The previous round's `after` is this round's
         # `before` — between them only a dispatcher tick passed, and a tick that ACTED would
         # have moved the context off "panel ready". Re-reading it cost a capture, a panel
@@ -498,6 +512,93 @@ class VillageActivity:
         return ActivityResult(WORKING, {"rounds_committed": self._committed, "did": "committed a round",
                                         "rounds_committed": self._committed},
                               detail=str(goal))
+
+    # ── negotiating a round ──────────────────────────────────────────────────
+    #
+    # WHETHER to negotiate is decided here, because it is about the bartering. WHAT TO PRESS in the
+    # dialogs that follow is not here and must not be: the bot learns those (`brain.work_dialogs`).
+
+    def _forget_the_negotiating(self) -> None:
+        self.work_in_hand = None        # read by the dispatcher
+        self._at_the_start = None       # (rounds open, amity, materials held) when the bulk exchange was opened
+        self._amity_to_regain = 0
+        self._no_negotiating = False
+
+    def _may_negotiate(self) -> bool:
+        """The user's rule (2026-12-29): only at Friendly, only when the round gains well over what a
+        negotiation costs, and after one that lowered the amity, plain rounds until it is back."""
+        reading = self._reading()
+        points = (_amity(reading) or (None,))[0]
+        gain = getattr(reading, "total_amity_change", None)
+        if self._no_negotiating or points is None or gain is None:
+            return False
+        if (getattr(reading, "amity_grade", None) or "").strip().lower() != "friendly":
+            return False
+        if points < self._amity_to_regain:
+            logger.info(f"[village] amity {points:,}, and it was {self._amity_to_regain:,} before "
+                        "the last negotiation: a plain round, to win it back")
+            return False
+        return gain > NEGOTIATE_ABOVE
+
+    def _open_the_bulk_exchange(self, goal) -> Optional[ActivityResult]:
+        from actions import ui
+        from brain.work_dialogs import WorkInHand
+        button = self._bulk_button()
+        if button is None:
+            logger.info("[village] no Bulk Exch. in view — a plain round")
+            return None
+        reading = self._reading()
+        points, most = _amity(reading)
+        gain = reading.total_amity_change
+        self._at_the_start = (self._rounds_open(), points, _held(reading))
+        self.work_in_hand = WorkInHand(
+            name="negotiate a barter round",
+            need=(f"exchange ONE round of {goal.good} at a village, with every negotiation try it "
+                  "allows made in bulk first, quantity before price, so that the round gives more. "
+                  f"The amity is Friendly now, {points:,} of {most:,}, and the round gains "
+                  f"{gain:,} by itself. Negotiating uses amity, and the final amity must still be "
+                  f"Friendly, which is sure from {_SURELY_FRIENDLY:,} up. If the screen shows it "
+                  "would end below that, make fewer tries or back out. The work is done when the exchange is confirmed and its result "
+                  "is closed."),
+            may_spend="village amity, and the materials of this one round")
+        logger.info(f"[village] negotiating this round: amity {points:,}, {gain:,} to gain")
+        ui.tap_element(button, why="open the bulk exchange, to negotiate this round")
+        self._panel_changed()
+        self._last_after = None
+        owned_state.changed(owned_state.FLEET, owned_state.PLACE)
+        return ActivityResult(WORKING, {"rounds_committed": self._committed,
+                                        "did": "opened the bulk exchange to negotiate"},
+                              detail=str(goal))
+
+    def _bulk_button(self):
+        from vision.omniparser import parse_fast_cached
+        return next((e for e in parse_fast_cached(self._frame())
+                     if (e.label or "").strip().lower().startswith("bulk exch")), None)
+
+    def _rounds_open(self) -> Optional[int]:
+        return _call_frame_reader(self._open_rounds or _read_open_rounds, self._frame())
+
+    def _judge_the_negotiating(self, *, at_the_panel: bool) -> None:
+        """Back on the village's own screen: was a round played, and what did the amity do?"""
+        was_open, was_amity, was_held = self._at_the_start
+        if at_the_panel:
+            now_open = self._rounds_open()
+            played = was_open - now_open if was_open and now_open is not None else 0
+            if played <= 0:             # unread, or the day turned over: the materials say it too
+                played = int(_held(self._reading()) < was_held)
+        else:                           # the panel closes by itself on the day's last round
+            played = int(was_open == 1)
+        self.work_in_hand.done, self.work_in_hand = played > 0, None
+        if not played:
+            self._no_negotiating = True
+            logger.warning("[village] the bulk exchange played no round — plain rounds from here")
+            return
+        self._committed += played
+        self._taps += played
+        amity = (_amity(self._reading()) or (None,))[0] if at_the_panel else None
+        if amity is not None:
+            self._amity_to_regain = was_amity if amity < was_amity else 0
+        logger.info(f"[village] {played} negotiated round(s) played, amity {was_amity} -> {amity}")
 
     def _forget_the_carried_reading(self) -> None:
         """Only a round that just happened may hand its `after` to the next one. Any other
@@ -928,6 +1029,11 @@ def _amity(panel) -> Optional[tuple]:
     if isinstance(panel, dict):
         return panel.get("amity")
     return getattr(panel, "amity_points", None)
+
+
+def _held(reading) -> int:
+    """Units of the round's materials aboard, all together."""
+    return sum(m.have for m in getattr(reading, "materials", None) or [])
 
 
 def _read_overflow(frame=None) -> int:
