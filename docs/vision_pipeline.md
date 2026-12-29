@@ -159,6 +159,11 @@ Layers added since the original pipeline:
   `chromed`, `transient` at very high confidence.  When confidence is
   high we skip the heavier L0.1–L2 stages.  Trained on labelled corpus
   from the supervisor labeler.  See `vision/family_classifier.py`.
+  Retrained 2026-12-29, after it took the map over Arabia and the Baltic for a port:
+  `python -m tools.finetune_family_classifier` starts from the model in use, compares the two on
+  whole runs held back, and writes the new one beside it, to be put in place by hand.  The
+  pictures (`family_classifier_set.npz`) and the previous model are in `data/models/`, which is
+  not in the repo.
 - **Typed detectors over keyword matching** — `DialogModel` (typed dialog
   detection), `BuildingNpcOverlay`, structural `obstruction classifier`
   replace the older substring-matching interruptor loop.  See

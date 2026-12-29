@@ -24,7 +24,7 @@ Usage:
     python tools/train_family_classifier.py
 
 Outputs:
-    data/models/family_classifier.pt    state dict + class names + meta
+    data/models/family_classifier.new.pt  state dict + class names + meta
     data/models/family_classifier_log.txt  training log + per-class metrics
 """
 
@@ -108,7 +108,8 @@ CLASS_TO_IDX = {c: i for i, c in enumerate(CLASSES)}
 
 LABELS_PATH = Path("data/labels.jsonl")
 SESSIONS_ROOT = Path("data/sessions")
-MODEL_OUTPUT = Path("data/models/family_classifier.pt")
+# Beside the model in use, never over it: compare first, then put it in place by hand.
+MODEL_OUTPUT = Path("data/models/family_classifier.new.pt")
 LOG_OUTPUT = Path("data/models/family_classifier_log.txt")
 
 
