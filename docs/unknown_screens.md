@@ -145,7 +145,7 @@ it, is learned here instead (user, 2026-12-29: no more code for specific dialogs
   Claude is asked again.
 
 The first user is the village: it opens `Bulk Exch.` to negotiate a round when the amity is Friendly
-and the round gains more than 5,000 by itself (`NEGOTIATE_ABOVE`), and plays plain rounds after a
+and the round gains more than 2,000 by itself (`NEGOTIATE_ABOVE`, low while this is being tested), and plays plain rounds after a
 drop until the amity is back.
 
 **A learned step is repeated without weighing today's numbers.** So a lesson is as safe as the

@@ -59,7 +59,7 @@ class TestWhenARoundIsNegotiated(unittest.TestCase):
         self.assertIn("sure from 91,500", v.activity.work_in_hand.need)
 
     def test_not_below_friendly_and_not_on_a_small_gain(self):
-        for kw in (dict(grade="Trusting", points=84_000), dict(gain=4_616),
+        for kw in (dict(grade="Trusting", points=84_000), dict(gain=1_900),
                    dict(gain=NEGOTIATE_ABOVE), dict(gain=None)):
             v = _Village(**kw)
             if kw.get("gain", 1) is None:

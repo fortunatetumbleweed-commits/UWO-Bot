@@ -80,8 +80,8 @@ class Barter:
 # another round is the Exchange button, which the game greys when there is not.
 _MAX_DAILY_ROUNDS = 7
 # Negotiating costs amity, so a round is negotiated only when it gains more than this by itself
-# (user, 2026-12-29: first 8,000, then "lower it to 5000 so it is easier to test").
-NEGOTIATE_ABOVE = 5_000
+# (user, 2026-12-29: first 8,000, then 5,000, then "lower it to 2000 for testing").
+NEGOTIATE_ABOVE = 2_000
 # The lowest amity ever read as Friendly is 91,472, the highest as Trusting 84,307 (December 2026).
 _SURELY_FRIENDLY = 91_500
 
