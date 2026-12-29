@@ -532,13 +532,16 @@ class VillageActivity:
         gain = getattr(reading, "total_amity_change", None)
         if self._no_negotiating or points is None or gain is None:
             return False
-        if (getattr(reading, "amity_grade", None) or "").strip().lower() != "friendly":
+        grade = (getattr(reading, "amity_grade", None) or "").strip()
+        if grade.lower() != "friendly" or gain <= NEGOTIATE_ABOVE:
+            logger.info(f"[village] a plain round: the amity is {grade or 'unread'} and the round "
+                        f"gains {gain:,}; negotiating takes Friendly and over {NEGOTIATE_ABOVE:,}")
             return False
         if points < self._amity_to_regain:
             logger.info(f"[village] amity {points:,}, and it was {self._amity_to_regain:,} before "
                         "the last negotiation: a plain round, to win it back")
             return False
-        return gain > NEGOTIATE_ABOVE
+        return True
 
     def _open_the_bulk_exchange(self, goal) -> Optional[ActivityResult]:
         from actions import ui
