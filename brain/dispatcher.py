@@ -983,7 +983,8 @@ class Dispatcher:
             # unknown would let the memory bootstrap itself off its own guess.
             self._standing_in, self._standing_looks = where, 0
         # A screen our own work opened, that the dialog detector did not call a dialog.
-        if getattr(activity, "work_in_hand", None) is not None and self._dimmed(state):
+        if getattr(activity, "work_in_hand", None) is not None and self._dimmed(state) \
+                and not activity.back_from_the_work(state):
             worked = self._on_with_the_work(activity, state)
             if worked is not None:
                 return worked

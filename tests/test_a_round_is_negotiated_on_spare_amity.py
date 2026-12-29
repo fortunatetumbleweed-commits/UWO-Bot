@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from brain.activities.village import NEGOTIATE_ABOVE, Barter, VillageActivity
-from brain.dispatcher import Dispatcher
-from brain.village_context import BARTER_PANEL_READY
+from brain.dispatcher import FINISHED, ActivityResult, Dispatcher
+from brain.village_context import BARTER_PANEL_READY, VILLAGE_TOP_MENU
 
 _GOAL = Barter(good="Balas Ruby", village="Qashqai Village")
 _STATE = SimpleNamespace(state="village", frame=None, port=None)
@@ -130,6 +130,19 @@ class TestTheDialogGoesToTheLearner(unittest.TestCase):
             d.step()
         self.assertEqual(tapped.call_args.args[:2], (110, 110))
         self.assertTrue(v.activity.work_in_hand.given_up)
+
+    def test_the_last_round_closes_the_panel_and_the_dark_menu_is_not_a_dialog(self):
+        v, learner = _Village(), MagicMock()
+        v.open = 1
+        v.step()
+        v.context, work = VILLAGE_TOP_MENU, v.activity.work_in_hand
+        v.activity._open_panel = lambda *a: "unavailable"
+        v.activity._done = lambda goal, why, **k: ActivityResult(FINISHED, {}, detail=why)
+        d = self._dispatcher(v.activity, learner, None)
+        d.goal, d._dimmed = _GOAL, lambda s: True
+        d.step()
+        learner.step.assert_not_called()
+        self.assertTrue(work.done)
 
     def test_without_work_in_hand_the_default_is_as_it_was(self):
         v, learner = _Village(), MagicMock()

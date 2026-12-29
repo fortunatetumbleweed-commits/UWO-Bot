@@ -581,6 +581,12 @@ class VillageActivity:
     def _rounds_open(self) -> Optional[int]:
         return _call_frame_reader(self._open_rounds or _read_open_rounds, self._frame())
 
+    def back_from_the_work(self, state) -> bool:
+        """Is this the village's own menu? The day's last round closes the panel, and at night the
+        menu is as dark as a screen behind a dialog (live 2026-12-29, Qashqai)."""
+        self._tick_frame = getattr(state, "frame", None)
+        return self._classify(state) == VILLAGE_TOP_MENU
+
     def _judge_the_negotiating(self, *, at_the_panel: bool) -> None:
         """Back on the village's own screen: was a round played, and what did the amity do?"""
         was_open, was_amity, was_held = self._at_the_start
