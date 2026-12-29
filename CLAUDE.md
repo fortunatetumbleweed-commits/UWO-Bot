@@ -403,6 +403,13 @@ appear to disagree, the principle wins and the rule is out of date.*
       **close X** (an X-shaped icon in or near the **top-right** of the popup).
       Never the screen-corner (at sea/port_overworld that is the ☰ hamburger —
       see `memory/project_home_button_is_chromed_only_escape`).
+- **NO NEW CODE FOR A SPECIFIC DIALOG — the bot learns it** (user, 2026-12-29).  A dialog the bot
+  does not know is learned: it consults Claude with the goal in hand, acts, and keeps the answer
+  once the next screen shows it worked (`docs/unknown_screens.md`).  Code for one dialog is written
+  only when that path was tried and FAILED, and the user has confirmed it.
+  - Improving the learning itself is not dialog code, as long as it names no dialog.
+  - The general refusals stay in code and outrank any answer: red gems are never spent.
+  - The rules already written for known dialogs stay; this is about new ones.
 - **Surgical changes** — touch only what the task requires.  Don't refactor
   adjacent code, don't add unrequested features, don't introduce
   abstractions for hypothetical use.
