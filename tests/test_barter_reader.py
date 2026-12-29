@@ -7,6 +7,7 @@ The parser is pure over (text, conf, cx, cy) so these run without OCR.
 """
 import unittest
 
+from actions import barter_reader
 from actions.barter_reader import _parse_barter_panel, BarterMaterial
 
 
@@ -61,6 +62,11 @@ class BarterPanelParseTests(unittest.TestCase):
         self.assertEqual(r.amity_points, (100000, 100000))
         self.assertEqual(r.selected_good, "Wampum")
         self.assertEqual(r.output_quantity, 2)
+
+    def test_a_comma_read_as_a_dot_is_still_a_comma(self):
+        for said, want in (("98.947/100,000", (98947, 100000)), ("100.000/100.000", (100000,) * 2)):
+            m = barter_reader._PAIR_RE.search(said)
+            self.assertEqual(tuple(barter_reader._to_int(g) for g in m.groups()), want)
 
     def test_none_when_not_barter_panel(self):
         self.assertIsNone(_parse_barter_panel([("City", 1.0, 500, 100),

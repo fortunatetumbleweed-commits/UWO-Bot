@@ -22,13 +22,14 @@ from loguru import logger
 from PIL import Image
 
 _AMITY_RE = re.compile(r"Amity\s*\(([A-Za-z]+)\)")
-_PAIR_RE = re.compile(r"(\d[\d,]*)\s*/\s*(\d[\d,]*)")
+_PAIR_RE = re.compile(r"(\d[\d,.]*)\s*/\s*(\d[\d,.]*)")
 # THOUSANDS SEPARATORS. `\d+` stopped at the comma, so every yield of 1,000 or more was read
 # as its leading digit: San Village 2026-09-04 reported `out=1` for a panel showing "Trade
 # Quantity 1,122(+522)". Its neighbours here already allowed commas, which is what made the
-# odd one out easy to miss.
-_TRADE_QTY_RE = re.compile(r"Trade Quantity\s*(\d[\d,]*)")
-_AMITY_CHANGE_RE = re.compile(r"Total Amity Change\s*([+-][\d,]*\d)")
+# odd one out easy to miss. AND THE COMMA IS SOMETIMES READ AS A DOT: '98.947/100,000' came back as
+# an amity of 947 (2026-12-28). Every number here is a count, so a dot is a comma.
+_TRADE_QTY_RE = re.compile(r"Trade Quantity\s*(\d[\d,.]*)")
+_AMITY_CHANGE_RE = re.compile(r"Total Amity Change\s*([+-][\d,.]*\d)")
 
 # Category words that appear as material tile labels but aren't a good name.
 _BARTER_CHROME = {"food", "crafts", "liquor", "luxuries", "metal", "trade",
@@ -36,7 +37,7 @@ _BARTER_CHROME = {"food", "crafts", "liquor", "luxuries", "metal", "trade",
 
 
 def _to_int(s: str) -> Optional[int]:
-    s = (s or "").replace(",", "").replace(" ", "")
+    s = (s or "").replace(",", "").replace(".", "").replace(" ", "")
     return int(s) if s.lstrip("+-").isdigit() else None
 
 
