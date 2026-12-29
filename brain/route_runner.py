@@ -4,7 +4,7 @@ User, 2026-12-17: the game can plan a voyage with a resupply at every stop, up t
 voyage longer than the supplies is one route, not a chain of legs the bot sails one by one. The
 resupplies happen at sea as the fleet passes each port; it does not put in.
 
-    where is the fleet?   -> ArriveAshore     (once, when no screen has named the port)
+    where is the fleet?   -> ArriveAshore     (until a screen names the port)
     shorter by a canal?   -> CanalRunner      through it first, then the rest from the far end
     which way?            -> PlanRoute        the world map, Route tab
     sail it               -> SailRunner       the saved route, or the port itself when one leg will do
@@ -28,6 +28,9 @@ FAILED = "failed"
 _AT_SEA = ("sea", "sea_cinematic")
 # How many looks IN A ROW at the port screen, with no name read, before it is called unreadable.
 _ARRIVAL_LOOKS = 3
+# How many looks for the name of the port a route starts from. The arrival's loading picture, its
+# banner and the daily news each cover it, one after the other (Doha, 2026-12-29).
+_WHERE_LOOKS = 8
 
 
 @dataclass
@@ -50,7 +53,7 @@ class RouteRunner:
     _canal: Any = None
     _crossed: bool = False
     _here: Optional[str] = None
-    _asked_where: bool = False
+    _where_looks: int = 0
     _arrival_unread: bool = False     # arrived with no port name read; reading it first
     _arrival_looks: int = 0
     _replanned: bool = False          # a saved route ended elsewhere, and the way was planned again
@@ -108,8 +111,8 @@ class RouteRunner:
         if self.status != UNDER_WAY:
             return None
         if self._pending is None:
-            if not self._here and not self._asked_where:
-                self._asked_where = True
+            if not self._here and self._where_looks < _WHERE_LOOKS:
+                self._where_looks += 1
                 self._pending = ArriveAshore("finding out which port this is")
                 return self._pending
             if not self._here:
