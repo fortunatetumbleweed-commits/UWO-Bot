@@ -85,6 +85,9 @@ class MarketState:
     exact_bulk_off: bool = False
     exact_refused: set = field(default_factory=set)
 
+    # We ticked Apply Load Ratio to fill the hold, so we untick it on the way out.
+    load_ratio_set: bool = False
+
     # The Trade Point award is claimed at most once per visit — tapping the chest opens a
     # dialog that hides the very counter a second attempt would consult.
     award_claimed: bool = False

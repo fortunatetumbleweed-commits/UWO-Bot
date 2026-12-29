@@ -20,18 +20,20 @@ from memory.places import fold_name
 
 MIN_PROFIT = 300_000_000
 # What a barter's materials cost, blue gems aside: cookies 56M, Balas Ruby 73M (2026-12-27).
+LOAD_RATIO = 0.84          # the trade goods' share of the hold: 4,536 of 5,401 went in at Portobelo
 BARTER_COST = 75_000_000
-# A shelf holds a few hundred and a refresh takes most of a minute, so this is about ten of them. The
-# whole hold would take longer than the boom lasts.
-MOST_FROM_A_PORT = 2500
 SUPPLY_DAYS = 12                        # a longer leg is sailed by a route, as the saved missions do
 
 
-def _days(*places) -> Optional[float]:
-    """Days by sea through these positions, canals included, or None if a leg is not known."""
-    from brain.canals import voyage_days
-    legs = [voyage_days(a, b) if a and b else None for a, b in zip(places, places[1:])]
-    return None if None in legs else sum(legs)
+def _way(*places) -> Optional[tuple]:
+    """(days by sea, legs) through these positions, or None if a part of it is not known. A canal
+    splits a voyage in two: the fleet puts in at one end and sets a new course from the other."""
+    from brain.canals import crossing, voyage_days
+    hops = list(zip(places, places[1:]))
+    days = [voyage_days(a, b) if a and b else None for a, b in hops]
+    if None in days:
+        return None
+    return sum(days), len(hops) + sum(crossing(a, b) is not None for a, b in hops)
 
 
 def _aboard() -> dict:
@@ -66,9 +68,10 @@ def catch(boom: dict, offer: dict, fleet_at: Optional[str], *, dry_run: bool = F
         return no("nobody knows when it started")
 
     def soonest(names, position):
-        ways = [(_days(here, position(n), there), n) for n in names
+        ways = [(_way(here, position(n), there), n) for n in names
                 if fold_name(n) != fold_name(boom["port"])]
-        return min((w for w in ways if w[0] is not None), default=None)
+        return min((w for w in ways if w[0] is not None),
+                   key=lambda w: boom_watch.sailing_time(*w[0]), default=None)
 
     port, village = soonest(offer["ports"], port_position), soonest(offer["villages"], village_position)
     if port is None and village is None:
@@ -76,19 +79,20 @@ def catch(boom: dict, offer: dict, fleet_at: Optional[str], *, dry_run: bool = F
                   f"({offer['ports'] + offer['villages'] or 'none was read'})")
     late = "no port sells it"
     if port is not None:
-        late = boom_watch.too_late(started, clock(), boom["left"], port[0], legs=2)
+        late = boom_watch.too_late(started, clock(), boom["left"], *port[0])
         if late is None:
-            return _from_a_port(boom, offer, port[1], dry_run, no)
+            return _from_a_port(boom, offer, port[1], started, dry_run, no)
     if village is not None:
         # The village's own materials are fetched first, so this is the least it can take.
-        late = boom_watch.too_late(started, clock(), boom["left"], village[0], legs=3)
+        days, legs = village[0]
+        late = boom_watch.too_late(started, clock(), boom["left"], days, legs + 1)
         if late is None:
             return _from_a_village(boom, offer, village[1], here, started, dry_run, clock, no)
     return no(late)
 
 
-def _from_a_port(boom, offer, source, dry_run, no) -> dict:
-    from brain.barter_quantity import free_space_for_barter
+def _from_a_port(boom, offer, source, started, dry_run, no) -> dict:
+    """Fill the hold with it (user, 2026-12-28): the port takes the whole cargo while the boom is on."""
     from brain.canals import voyage_days
     from brain.barter_mission_live import catalogue_coords
     from brain.mission import SubTask
@@ -101,18 +105,19 @@ def _from_a_port(boom, offer, source, dry_run, no) -> dict:
         return no("the fleet's capacity has never been read")
     aboard = _aboard()
     good, port = boom["good"], boom["port"]
-    quantity = min(MOST_FROM_A_PORT, free_space_for_barter(seen[0], sum(aboard.values())))
+    quantity = max(0, int(seen[0] * LOAD_RATIO) - sum(aboard.values()))
+    until = boom_watch.leave_by(started, *_way(port_position(source), port_position(port)))
     # What it costs is not on any screen yet: about its ordinary price, which is the boom's over its
     # index. The low index makes that the dearest it can be.
     why = _not_enough(quantity, offer["low"], quantity * offer["low"] * 100 / boom["low"])
     if why:
         return no(why)
-    logger.info(f"[boom] {good} from {source}, up to {quantity}, to {port}")
+    logger.info(f"[boom] {good} from {source}, about {quantity}, to {port}, leaving by {until.astimezone():%H:%M}")
     if dry_run:
-        return {"ok": True, "sailed": False, "reason": f"would buy up to {quantity} {good} in "
+        return {"ok": True, "sailed": False, "reason": f"would fill the hold (about {quantity}) with {good} in "
                                                        f"{source} and sell in {port}"}
     legs = [SubTask(f"gather:{source}", "gather", source,
-                    params={"port": source, "orders": {good: quantity}, "keep_qty": {good: quantity}}),
+                    params={"port": source, "orders": {good: seen[0]}, "fill": True, "until": until}),
             SubTask("sail_to_sell", "sail_to_sell", port,
                     params={"sell_port": port, "good": good, "boom": True},
                     deps=(f"gather:{source}",))]
@@ -134,12 +139,11 @@ def _from_a_village(boom, offer, village, here, started, dry_run, clock, no) -> 
         others = [g for g in _aboard() if fold_name(g) not in needed]
         if others:
             return f"{', '.join(others)} is aboard, and a barter mission sells what it does not need"
-        days = _days(here, *(port_position(p) for p in task.gather_route), village_position(village),
-                     port_position(boom["port"]))
-        if days is None:
+        way = _way(here, *(port_position(p) for p in task.gather_route), village_position(village),
+                   port_position(boom["port"]))
+        if way is None:
             return "the way through the materials' ports cannot be measured"
-        why = boom_watch.too_late(started, clock(), boom["left"], days,
-                                  legs=len(task.gather_route) + 3) \
+        why = boom_watch.too_late(started, clock(), boom["left"], way[0], way[1] + 1) \
             or _not_enough(plan.output_qty, offer["low"], BARTER_COST)
         return why or ("this is a dry run, and it would have sailed" if dry_run else None)
 

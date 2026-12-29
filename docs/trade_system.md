@@ -127,12 +127,17 @@ goes. Every look is a line in `memory/knowledge/booms.jsonl`. `brain/boom_catch.
   and its barter cannot be read until the player goes in once (user, 2026-12-27). Any barter mission
   stops there, before buying;
 - a barter mission is unfinished, or (for a village good) other goods are aboard, which it would sell;
-- the fleet would arrive over 90 minutes after the start, or with under 10% left at the pace others
-  are selling. A day at sea is 80 s and a leg 5 min, fitted to eight real legs;
-- the profit is under 300M. A port good is bought up to 2,500, at its ordinary price at the dearest;
+- the fleet would arrive over 90 minutes after the start (150 for the 4 o'clock one, which sells
+  slower; user, 2026-12-28), or once the port has bought its
+  fill, at the pace others are selling: while any is left it takes the whole cargo (user, 2026-12-28). A chart day is
+  56 s and a leg 7 min, fitted to 81 voyages of December 2026; the game's own days are about 0.77 of
+  the chart's; a voyage through a canal is two legs;
+- the profit is under 300M. A port good fills the hold, at its ordinary price at the dearest;
   a barter's materials are put at 75M.
 
-A port good is bought at the nearest source; a village good is an ordinary barter mission ending
+A port good is bought at the nearest source until the hold takes no more, with *Apply Load Ratio* on
+(the game keeps the supplies' share free: 4,536 of 5,401 went in at Portobelo, 2026-12-28),
+or until it is time to sail (`Hold(fill=True, until=…)`); a village good is an ordinary barter mission ending
 "and sell at the boom". Before the last voyage the notice is read again (`BoomStillOn`), and the sale
 wants an index of 500% or more on the tile. When it is over the goods stay aboard, in a harbour: a
 fleet at a village sails to the nearest port first.

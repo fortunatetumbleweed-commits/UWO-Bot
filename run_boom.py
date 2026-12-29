@@ -3,7 +3,7 @@
 
     python run_boom.py            # look now
     python run_boom.py --timed    # for a timer: only at the boom hours, at a varied minute, and
-                                  # once more later if nothing was there
+                                  # twice more later if nothing was there
     python run_boom.py --list     # what was seen so far
     python run_boom.py --plan     # look, then price it and say whether it is worth sailing for
     python run_boom.py --catch    # the same, and if it is worth it, SPEND: buy or barter, sail, sell
@@ -32,8 +32,9 @@ _LAST_TOUCH = re.compile(r"lastUserActivityTime=\d+ \((\d+) ms ago\)")
 _OTHER_RUNS = r"run_(barter|event_sell|invest|investment|learn|route|step|task|boom)\.py|pytest"
 
 
-def why_not(timed: bool) -> Optional[str]:
-    """Why the phone is not free, or None. What cannot be read counts as not free."""
+def why_not(timed: bool, quiet_s: float = _IN_USE_S) -> Optional[str]:
+    """Why the phone is not free, or None. What cannot be read counts as not free. `quiet_s`: a touch
+    longer ago than this is nobody's, or the bot's own from its last look."""
     import os
     from actions.adb_actions import focused_window, shell_out
     from config.settings import GAME_PACKAGE
@@ -47,23 +48,28 @@ def why_not(timed: bool) -> Optional[str]:
         return "the game is not in front"
     if timed:
         m = _LAST_TOUCH.search(shell_out(["shell", "dumpsys", "power"]) or "")
-        if m is None or int(m[1]) < _IN_USE_S * 1000:
+        if m is None or int(m[1]) < quiet_s * 1000:
             return "somebody is using the phone"
     return None
 
 
-def look(timed: bool, catch: bool = False, plan: bool = False) -> Optional[bool]:
+def look(timed: bool, catch: bool = False, plan: bool = False,
+         quiet_s: float = _IN_USE_S) -> Optional[bool]:
     """True if a boom was there, False if not, None if nobody could look."""
     from actions import action_trace
+    from brain.activities.sea import ArriveAshore
     from brain.activities.world_map import CheckForBoom
     from brain.dispatcher import FINISHED
     from brain.run_goal import run_goal
     now = datetime.now(timezone.utc)
     entry = {"at": now.astimezone(boom_watch.KST).isoformat(timespec="seconds")}
-    reason = why_not(timed)
+    reason = why_not(timed, quiet_s)
     if reason is None:
         trace = action_trace.start("boom")
         try:
+            # This closes the map: one left open may not show a boom that came since. Two steps, for
+            # it need not finish: at sea it would wait out the voyage.
+            run_goal(ArriveAshore("a fresh map for the boom"), max_ticks=2)
             res = run_goal(CheckForBoom(), max_ticks=12)
             boom = (getattr(res, "observed", None) or {}).get("boom")
             if boom and (catch or plan):
@@ -88,7 +94,7 @@ def _catch(boom: dict, dry_run: bool) -> dict:
     from brain.activities.world_map import ReadBoomOffer
     from brain.boom_catch import catch
     from brain.dispatcher import FINISHED
-    from brain.observation import _SETTLEMENT_PATH
+    from brain.observation import _SETTLEMENT_PATH, current
     from brain.run_goal import run_goal
     res = run_goal(ReadBoomOffer(boom["good"]), max_ticks=14)
     if res is None or res.status != FINISHED:
@@ -96,18 +102,25 @@ def _catch(boom: dict, dry_run: bool) -> dict:
                 "reason": f"its price could not be read: {getattr(res, 'detail', 'stalled')}"}
     offer = res.observed["offer"]
     at = json.loads(_SETTLEMENT_PATH.read_text()).get("name") if _SETTLEMENT_PATH.exists() else None
+    if current() is not None and current().departed_from:
+        at = None               # at sea: the file still names the port the fleet has left
     return {**catch(boom, offer, at, dry_run=dry_run), "offer": offer, "fleet_at": at}
 
 
-def timed(catch: bool = False) -> int:
+def timed(catch: bool = False, plan: bool = False) -> int:
     slot = boom_watch.slot_of(datetime.now(timezone.utc))
     if slot is None:
         return 0
-    for low, high in ((3, 9), (17, 24)):            # minutes past the hour
+    ended = None                                    # when the bot itself last touched the phone
+    for low, high in ((3, 8), (11, 14), (17, 24)):  # minutes past the hour
         at = slot + timedelta(minutes=random.uniform(low, high))
         time.sleep(max(0.0, (at - datetime.now(timezone.utc)).total_seconds()))
-        if look(timed=True, catch=catch):
+        quiet_s = _IN_USE_S if ended is None else min(_IN_USE_S, time.monotonic() - ended)
+        found = look(timed=True, catch=catch, plan=plan, quiet_s=quiet_s)
+        if found:
             break
+        if found is False:
+            ended = time.monotonic()
     return 0
 
 
@@ -122,7 +135,7 @@ def main() -> int:
         print(boom_watch.RECORD.read_text() if boom_watch.RECORD.exists() else "nothing seen yet")
         return 0
     if a.timed:
-        return timed(a.catch)
+        return timed(a.catch, a.plan)
     return 1 if look(timed=False, catch=a.catch, plan=a.plan) is None else 0
 
 

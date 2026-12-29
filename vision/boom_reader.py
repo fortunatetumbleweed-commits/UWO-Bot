@@ -72,6 +72,21 @@ def read_boom(elements) -> Optional[Boom]:
     return None
 
 
+def read_left(frame, elements) -> Optional[int]:
+    """What is left, read up close: the whole-frame read lost "100%" (live 2026-12-28).
+
+    Only the right end of the row under the price range: with the "?" beside it in the crop, the
+    number comes back as "?/100"."""
+    from vision.region_read import read_region
+    e = next((x for x in elements if _RANGE.match(_label(x))), None)
+    if e is None:
+        return None
+    w, h = e.x2 - e.x1, e.y2 - e.y1
+    box = tuple(int(v) for v in (e.x2 - 0.4 * w, e.y2 + 0.35 * h, e.x2 + 0.17 * w, e.y2 + 2.25 * h))
+    found = [int(m[1]) for m in map(_LEFT.match, map(_label, read_region(frame, box))) if m]
+    return found[0] if len(found) == 1 and found[0] <= 100 else None
+
+
 def _icon_right_of(elements, e, within: int = 10_000):
     icons = [x for x in elements if _label(x).lower() == "icon" and abs(x.cy - e.cy) < 25
              and 0 < x.cx - e.cx < within]

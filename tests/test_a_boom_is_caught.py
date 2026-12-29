@@ -8,13 +8,15 @@ from unittest import mock
 import pytest
 
 from brain import boom_catch as bc
-from brain.activities.market import Hold, SellHold
+from brain.activities.market import SellHold
 from brain.activities.world_map import CheckForBoom, ReadBoomOffer, WorldMapActivity
 from brain.barter_command import parse_barter_command
 from brain.boom_runner import DONE, FAILED, MIN_INDEX, BoomSale, BoomStillOn
 from brain.boom_watch import KST
 from brain.dispatcher import BLOCKED, FINISHED, UNREAD, WORKING, ActivityResult
-from brain.mission import MissionTail, Opportunity, build_barter_graph
+from brain.mission import MissionTail, Opportunity, SubTask, build_barter_graph
+from brain.mission_runner import MissionRunner
+from brain.sea_distance import port_position
 from vision import boom_reader as br
 
 NOON = datetime(2026, 12, 28, 12, 0, tzinfo=KST)
@@ -109,7 +111,7 @@ class TestLookingAgainBeforeTheLastVoyage:
         assert r.next_goal(finished(boom=self.BOOM), None) is None and r.status == DONE
 
     @pytest.mark.parametrize("boom", [None, {**BOOM, "good": "Ginger"}, {**BOOM, "port": "Riga"},
-                                      {**BOOM, "left": 12}])
+                                      {**BOOM, "left": 8}])
     def test_over_or_nearly_so_keeps_the_goods(self, boom):
         r = self._runner(days=10)
         r.next_goal(None, None)
@@ -172,14 +174,14 @@ class TestTheDecision:
     def test_a_good_sold_close_by_is_worth_it_and_a_dry_run_only_says_so(self):
         with mock.patch("brain.run_goal.run_task") as run:
             r = self._catch()
-        assert r["ok"] and not r["sailed"] and "2500 Ginger in Visby" in r["reason"]
+        assert r["ok"] and not r["sailed"] and "fill the hold (about 4536)" in r["reason"]
         assert not run.called
 
     @pytest.mark.parametrize("change, why", [
         (dict(offer={"low": 9_000}), "profit would be about"),
         (dict(minutes=85), "past the 90"),
-        (dict(boom={"left": 14}, minutes=62), "14% is left"),
-        (dict(at="Nagasaki", minutes=30), "past the 90"),
+        (dict(boom={"left": 5}, minutes=62), "5% is left"),
+        (dict(at="Nagasaki", minutes=55), "past the 90"),
         (dict(at=None), "cannot measure"),
         (dict(offer={"ports": []}), "no source"),
         (dict(offer={"ports": ["Riga"]}), "no source"),
@@ -190,6 +192,14 @@ class TestTheDecision:
         with mock.patch("brain.run_goal.run_task") as run:
             r = self._catch(dry_run=False, **change)
         assert not r["ok"] and not r["sailed"] and why in r["reason"] and not run.called
+
+    def test_a_canal_splits_a_voyage_in_two(self):
+        # Pearl for Stockholm, live 2026-12-28: Panama out and back is four legs, not two.
+        gdansk, atuona, stockholm = map(port_position, ("Gdansk", "Atuona", "Stockholm"))
+        days, legs = bc._way(gdansk, atuona, stockholm)
+        assert legs == 4 and 60 < days < 75
+        assert bc._way(gdansk, port_position("Riga"), stockholm)[1] == 2
+        assert bc._way(gdansk, None, stockholm) is None
 
     def test_the_port_mission_buys_looks_again_sails_and_sells(self):
         seen = {}
@@ -204,11 +214,22 @@ class TestTheDecision:
         assert "iron" in m.keep                                  # making room must not sell it
         buy, sell = m.subtasks
         steps = m._runner_for(buy)
-        assert steps[0].destination == "Visby" and steps[1].goal == Hold(orders={"Ginger": 2500})
+        hold = steps[1].goal
+        assert steps[0].destination == "Visby" and hold.fill and hold.orders == {"Ginger": 5401}
+        # Time to sail: the 90 minutes less the voyage to Riga, a leg of 7 and a few days.
+        assert timedelta(minutes=70) < hold.until - NOON < timedelta(minutes=83)
         buy.done, m._from = True, "Visby"
         look, sail, sale = m._runner_for(sell)
         assert isinstance(look, BoomStillOn) and look.harbour is None and 0 < look.days < 5
         assert sail.destination == "Riga" and isinstance(sale, BoomSale)
+
+    def test_a_mission_that_filled_nothing_does_not_sail(self):
+        for aboard, status in (({}, "failed"), ({"ginger": 970}, "running")):
+            leg = SubTask("gather:Visby", "gather", "Visby", params={"orders": {"Ginger": 5401}, "fill": True})
+            m = MissionRunner(subtasks=[leg], coords={}, good="Ginger", village="")
+            m._leg, m._runner, m._materials_aboard = leg, NS(status=DONE, reason=""), aboard
+            m._finish_leg()
+            assert m.status == status
 
     def _village(self, dry_run=False, hold=None, output=4606, route=("Colombo",), low=526_308,
                  result=None):

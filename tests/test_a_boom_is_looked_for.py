@@ -64,6 +64,12 @@ class TestTheMap:
         assert res.observed["boom"] == {"port": "Jeju", "good": "Valhomas", "low": 1450,
                                         "high": 1900, "left": 53}
 
+    def test_an_amount_the_whole_frame_lost_is_read_up_close(self):
+        act, _ = self._map()
+        with mock.patch("vision.boom_reader.read_left", return_value=100):
+            res = self._step(act, [NOTICE] + PRICES[:-1], port="Jeju")
+        assert res.status == FINISHED and res.observed["boom"]["left"] == 100
+
     def test_another_ports_card_is_not_the_answer(self):
         act, taps = self._map()
         assert self._step(act, [NOTICE] + PRICES, port="Riga").status == WORKING and len(taps) == 1
@@ -99,9 +105,21 @@ class TestWhen:
         noon = datetime(2026, 12, 28, 12, 0, tzinfo=bw.KST)
         now = noon + timedelta(minutes=5)
         assert bw.too_late(noon, now, 98, days=20, legs=2) is None
-        assert "past the 90" in bw.too_late(noon, now, 98, days=60, legs=2)
-        assert "50% is left" in bw.too_late(noon, noon + timedelta(minutes=30), 50, days=20, legs=2)
+        assert "past the 90" in bw.too_late(noon, now, 98, days=80, legs=2)
+        half_past = noon + timedelta(minutes=30)
+        assert "30% is left" in bw.too_late(noon, half_past, 30, days=20, legs=2)
+        # The port takes the whole cargo while any is left (user, 2026-12-28).
+        assert 0 < bw.left_on_arrival(noon, half_past, 55, half_past + bw.sailing_time(20, 2)) < 10
+        assert bw.too_late(noon, half_past, 55, days=20, legs=2) is None
         assert bw.too_late(noon, now, None, days=20) is None
+
+    def test_the_four_oclock_boom_is_given_longer(self):
+        # Pearl for Stockholm by Panama, live 2026-12-28: turned down, with 43% still left at 06:15.
+        def why(hour):
+            start = datetime(2026, 12, 29, hour, 0, tzinfo=bw.KST)
+            return bw.too_late(start, start + timedelta(minutes=11), 100, days=68, legs=4)
+        assert why(4) is None
+        assert "52 days" in why(12) and "past the 90" in why(12) and "past the 90" in why(20)
 
 
 class TestStayingOffThePhone:
@@ -124,12 +142,35 @@ class TestStayingOffThePhone:
         assert "using the phone" in self._why(touched=None)
         assert self._why(timed=False, touched=52_000) is None
 
-    @pytest.mark.parametrize("answers, looks", [([True], 1), ([False, False], 2), ([None, True], 2)])
-    def test_the_second_look_is_only_for_a_boom_not_seen(self, answers, looks):
+    @pytest.mark.parametrize("answers, looks", [([True], 1), ([False] * 3, 3), ([None, True], 2)])
+    def test_a_later_look_is_only_for_a_boom_not_seen(self, answers, looks):
         with mock.patch("run_boom.boom_watch.slot_of", return_value=datetime.now(bw.KST)), \
              mock.patch("run_boom.time.sleep"), \
              mock.patch("run_boom.look", side_effect=answers) as look:
             assert run_boom.timed() == 0 and look.call_count == looks
+
+    def test_the_bots_own_taps_do_not_stop_its_next_look(self):
+        with mock.patch("run_boom.boom_watch.slot_of", return_value=datetime.now(bw.KST)), \
+             mock.patch("run_boom.time") as clock, \
+             mock.patch("run_boom.look", side_effect=[None, False, False]) as look:
+            clock.monotonic.side_effect = [1000.0, 1240.0, 1300.0]
+            run_boom.timed()
+        # A look nobody could make touched nothing, so the full ten minutes still stand after it.
+        assert [c.kwargs["quiet_s"] for c in look.call_args_list] == [600, 600, 240.0]
+
+    @pytest.mark.parametrize("left, at", [(None, "Portobelo"), ("Portobelo", None)])
+    def test_a_fleet_at_sea_is_not_in_the_port_it_left(self, left, at, tmp_path):
+        saved = tmp_path / "s.json"
+        saved.write_text('{"name": "Portobelo"}')
+        # The map is open by now, and `is_departed` is true of any open map.
+        seen = NS(departed_from=left, is_departed=True)
+        with mock.patch("brain.observation._SETTLEMENT_PATH", saved), \
+             mock.patch("brain.observation.current", return_value=seen), \
+             mock.patch("brain.run_goal.run_goal",
+                        return_value=NS(status=FINISHED, observed={"offer": {}})), \
+             mock.patch("brain.boom_catch.catch", return_value={}) as catch:
+            run_boom._catch({"good": "Pearl"}, dry_run=True)
+        assert catch.call_args.args[2] == at
 
     def test_outside_the_hours_the_timer_does_nothing(self):
         with mock.patch("run_boom.boom_watch.slot_of", return_value=None), \
@@ -155,3 +196,16 @@ def test_the_real_screens():
     b = read_boom(parse_fast_cached(card))
     assert (b.good, b.low, b.high, b.left) == ("Valhomas", 1450, 1900, 53)
     assert read_city_info(card, parse_fast_cached(card)).port == "Jeju"
+
+
+STOCKHOLM = FRAMES / "map_city_info_booming_stockholm.png"
+
+
+@pytest.mark.skipif(not (CARD.exists() and STOCKHOLM.exists()), reason="captured frames not present")
+@pytest.mark.parametrize("path, left", [(STOCKHOLM, 100), (CARD, 53)])
+def test_the_amount_left_is_read_up_close_on_the_real_cards(path, left):
+    from PIL import Image
+    from vision.boom_reader import read_left
+    from vision.omniparser import parse_fast_cached
+    frame = Image.open(path).convert("RGB")
+    assert read_left(frame, parse_fast_cached(frame)) == left

@@ -31,6 +31,7 @@ class BoomStillOn:
     port: str
     good: str
     days: Optional[float] = None
+    legs: int = 1               # two when the voyage goes through a canal
     harbour: Any = None
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
@@ -71,9 +72,10 @@ class BoomStillOn:
         started = boom_watch.start_of(now)
         if left is None or started is None or self.days is None:
             return None
-        then = boom_watch.left_on_arrival(started, now, left, now + boom_watch.sailing_time(self.days))
+        arrive = now + boom_watch.sailing_time(self.days, self.legs)
+        then = boom_watch.left_on_arrival(started, now, left, arrive)
         logger.info(f"[boom] {left}% is left in {self.port}, about {max(0, then):.0f}% on arrival")
-        return None if then >= boom_watch.MIN_LEFT else \
+        return None if then > 0 else \
             f"{self.port} has {left}% left and will have bought its fill before the fleet arrives"
 
     def _to_the_harbour(self, result, state) -> Optional[Any]:

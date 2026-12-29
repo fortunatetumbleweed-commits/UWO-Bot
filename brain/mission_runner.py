@@ -318,7 +318,8 @@ class MissionRunner:
             for material, have in (_obs.get("owned") or {}).items():
                 if str(material).lower() in self._materials_aboard:   # a trim just changed it
                     self._materials_aboard[str(material).lower()] = int(have)
-            if _obs.get("cargo_full") and self._make_room():
+            if (_obs.get("cargo_full") and not self._leg.params.get("fill")
+                    and self._make_room()):
                 result = None                    # the trim is a fresh step
 
         for _ in range(len(self.subtasks) * 4 + 8):     # a leg cannot need more turns
@@ -563,6 +564,9 @@ class MissionRunner:
     def _finish_leg(self) -> None:
         leg, runner = self._leg, self._runner
         self._leg, self._runner = None, None
+        if (runner.status == DONE and leg.params.get("fill")
+                and not any(self._materials_aboard.get(str(m).lower()) for m in leg.params["orders"])):
+            runner.status, runner.reason = FAILED, "nothing came aboard to sail with"
         if runner.status == DONE:
             leg.done = True
             self.completed.append(leg.id)
@@ -1093,10 +1097,12 @@ class MissionRunner:
 
     def _boom_still_on(self, p: dict):
         from brain.boom_runner import BoomStillOn
+        from brain.canals import crossing
         start, there = self._start_of_leg(), self._position(p["sell_port"])
         days = self.days_fn(start, there) if self.days_fn and start and there else None
         harbour = None if self._from else self._port_by(self.village)
         return BoomStillOn(port=p["sell_port"], good=p.get("good") or self.good, days=days,
+                           legs=2 if days is not None and crossing(start, there) else 1,
                            harbour=_VoyageStep(harbour) if harbour else None)
 
     def _sale(self, p: dict):
@@ -1202,7 +1208,8 @@ class MissionRunner:
             # a known Iron source, with Iron on the shelf — it bought only the Matchlock Gun
             # it had been assigned and left the Iron behind.
             return [self._voyage_to(p["port"]),
-                    _OneGoalLeg(Hold(orders=self._everything_still_wanted()))]
+                    _OneGoalLeg(Hold(orders=self._everything_still_wanted(),
+                                     fill=p.get("fill", False), until=p.get("until")))]
         if leg.kind == "sail_to_village":
             to_village = _VoyageStep(p["village"], kind="village",
                                      min_supply_days=self.min_supply_days)

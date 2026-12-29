@@ -993,7 +993,7 @@ class WorldMapActivity:
     def _look_for_a_boom(self, goal) -> ActivityResult:
         """Tap the notice, then read the card it opens. No notice, twice, is no boom."""
         from memory.places import fold_name
-        from vision.boom_reader import read_boom, read_notice
+        from vision.boom_reader import read_boom, read_left, read_notice
         from vision.omniparser import parse_fast_cached
         from vision.region_detectors.city_info import read_city_info
         frame = self._frame()
@@ -1011,7 +1011,8 @@ class WorldMapActivity:
         if boom and card and fold_name(card.port) == fold_name(notice.port):
             return ActivityResult(FINISHED, {"boom": {
                 "port": card.port, "good": boom.good, "low": boom.low, "high": boom.high,
-                "left": boom.left}}, detail=str(goal))
+                "left": boom.left if boom.left is not None else read_left(frame, els)}},
+                detail=str(goal))
         self._tap_at(notice.cx, notice.cy)
         return ActivityResult(WORKING, {"did": "tapped the boom notice"}, detail=str(goal))
 

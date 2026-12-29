@@ -27,6 +27,7 @@ same mechanism the sell page uses to spot a swallowed tap.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
 from loguru import logger
@@ -40,6 +41,7 @@ _MAX_BUTTON_LOOKS = 3
 # re-perceive fixes; a shelf with no control at all is a fact, and three looks is
 # enough to tell them apart without grinding.
 _MAX_RESTOCK_LOOKS = 3
+_MAX_RATIO_TAPS = 3
 # Refreshes paid for a good that is not on the list at all. Each brings the whole shelf back, so a
 # good still missing after two is being read wrongly, and a third gem would not change that.
 _MAX_MISSING_REFRESHES = 2
@@ -404,13 +406,17 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         if states and all(s["state"] == "met" for s in states.values()):
             return {"do": "finished", "why": "goal met", "materials": states}
 
+    fill = getattr(goal, "fill", False)
+    if fill and goal.until and datetime.now(timezone.utc) >= goal.until and state.bought_here:
+        return {"do": "finished", "why": "it is time to sail"}
+
     waiting = market_buy_exact.loaded_but_unpriced(
         state, moved=shelf_signature(goods) != state.shelf_before_cart)
     if waiting:
         return waiting
 
     buyable = buyable_now(orders, goods, state.ledger, True)
-    exact = market_buy_exact.amounts_under_the_shelf(state, orders, goods, buyable)
+    exact = {} if fill else market_buy_exact.amounts_under_the_shelf(state, orders, goods, buyable)
     if exact and len(exact) == len(buyable):
         # Every good left here needs less than its shelf holds. Whole shelves go first, so the
         # box is turned off once.
@@ -442,11 +448,21 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
                                                "the goods card instead of loading the shelf"}
         except Exception as exc:              # noqa: BLE001 — the card path still answers it
             logger.debug(f"[market] could not read Put In Bulk: {exc}")
+        if fill:
+            from actions.market_actions import load_ratio_is_on, tap_load_ratio
+            if not load_ratio_is_on(frame, els):
+                if state.repeated("load ratio", _MAX_RATIO_TAPS):
+                    return {"do": "blocked", "why": "Apply Load Ratio would not turn on"}
+                state.load_ratio_set = tap_load_ratio(frame, els, tap_fn) or state.load_ratio_set
+                state.did("turned Apply Load Ratio on")
+                return {"do": "waited", "why": "Apply Load Ratio was off"}
+            state.landed("load ratio")
         if state.last_intent == "staged" and state.last_signature == shelf_signature(goods):
             # THE CART IS EMPTY AND THE SHELF HAS NOT MOVED: the tap never landed. Unlike a
             # missing commit button, a zero cost is unambiguous, so staging again is safe.
             if state.repeated("stage", _MAX_STAGE_ATTEMPTS):
-                if _no_room_for(frame, goods, buyable):
+                # The ratio stops a fill short of the counter, by whatever the supplies lack.
+                if _no_room_for(frame, goods, buyable) or (fill and state.bought_here):
                     return {"do": "finished", "cargo_full": True,
                             "why": f"{buyable} in stock and the cart stays empty — "
                                    "the hold has no room"}
@@ -511,7 +527,7 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         # `_note_seasons`, on sight — so the next plan can prefer another port either way.
         # What is decided here is only whether to keep working THIS one, and a port that
         # covers a round is worth another gem (user, 2026-09-09).
-        if (_season_here(port, empty[0]) == "low"
+        if (not fill and _season_here(port, empty[0]) == "low"
                 and not _a_port_worth_working(state, empty[0], orders, port)):
             # BUY WHAT IS HERE AND LEAVE (user, 2026-09-07: "if the stock is low, instead of
             # refreshing, just buy what is at the market and leave the market and report low

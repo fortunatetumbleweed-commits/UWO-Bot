@@ -19,6 +19,7 @@ not a failure and nothing treated it as one.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Mapping, Optional, Sequence
 
 from loguru import logger
@@ -50,8 +51,15 @@ class Hold:
     2026-08-26 and a bulk tap bought 445, which is not a failure and nothing treated it as one.
     """
     orders: Mapping[str, int]
+    # FILL THE HOLD (user, 2026-12-28, for a boom): shelf after shelf with Apply Load Ratio on, until
+    # no more goes in or, with some aboard, until the time to sail. The orders only name the good.
+    fill: bool = False
+    until: Optional[datetime] = None
 
     def __str__(self) -> str:
+        if self.fill:
+            by = f", sailing by {self.until.astimezone():%H:%M}" if self.until else ""
+            return f"fill the hold with {', '.join(self.orders)}{by}"
         return "hold " + ", ".join(f"{g} (~{q})" for g, q in self.orders.items())
 
 
@@ -414,6 +422,11 @@ class MarketActivity:
             from actions.market_actions import _ensure_bulk_mode
             self._state.exact_bulk_off = False
             _ensure_bulk_mode(True, self._frame())
+        if out.get("do") in ("finished", "blocked") and self._state.load_ratio_set:
+            # The box stays as it is left, and a barter's gather is not to be held to the ratio.
+            from actions.market_actions import tap_load_ratio
+            self._state.load_ratio_set = False
+            tap_load_ratio(self._frame(), self._omni_fn()(self._frame()), self._tap_fn())
         return self._as_result(out, goal, port, what="buy")
 
     def _seed_from_this_page(self):

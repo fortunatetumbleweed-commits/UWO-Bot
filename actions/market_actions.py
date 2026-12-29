@@ -2019,6 +2019,31 @@ def _bulk_green_centre(frame: Image.Image, el):
     return (int(x1 + xs[keep].mean()), int(el.y1 + ys[keep].mean()))
 
 
+def _load_ratio_label(elements):
+    return next((e for e in elements or []
+                 if "load ratio" in (getattr(e, "label", "") or "").strip().lower()), None)
+
+
+def load_ratio_is_on(frame: Image.Image, elements) -> Optional[bool]:
+    """Is 'Apply Load Ratio' ticked? None when the control is not on screen. With it on, a purchase
+    stops at the trade goods' share of the hold and leaves the supplies theirs."""
+    el = _load_ratio_label(elements)
+    return None if el is None else _bulk_green_centre(frame, el) is not None
+
+
+def tap_load_ratio(frame: Image.Image, elements, tap_fn) -> bool:
+    """One tap on the 'Apply Load Ratio' box. The next look says what came of it."""
+    el = _load_ratio_label(elements)
+    if el is None:
+        return False
+    h = el.y2 - el.y1
+    # The parser gives this control as a button, box included, or as the text beside the box.
+    x = el.x1 + 0.45 * h if getattr(el, "element_type", "") == "button" else el.x1 - 0.35 * h
+    logger.info(f"  Tapping 'Apply Load Ratio' @ ({x:.0f}, {el.cy})")
+    tap_fn(int(x), int(el.cy))
+    return True
+
+
 def _is_bulk_mode_on(frame: Image.Image) -> bool:
     """True if the 'Put in Bulk' checkbox shows a green checkmark.
 
