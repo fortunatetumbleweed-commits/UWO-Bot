@@ -45,6 +45,7 @@ class ChooseDestination:
     """
     where: str
     kind: str = "port"
+    ends_at: str = ""          # a saved route only: where it has to end
 
     def __str__(self) -> str:
         return f"choose {self.kind} {self.where!r} on the world map"
@@ -780,6 +781,20 @@ class WorldMapActivity:
     def _on_panel(self, goal: ChooseDestination) -> ActivityResult:
         """A destination is selected and the commit control is showing. Tap it and finish —
         where that leaves us is the next perceive's business, not a claim to make here."""
+        if goal.kind == "route" and goal.ends_at:
+            # A SAVED ROUTE IS A NAME, AND WHAT STANDS UNDER IT CAN CHANGE. Live 2026-12-29
+            # 'Sailing Route 4', kept for Qashqai Village, had been changed in the game to end at
+            # Ohlone, and the fleet crossed the Pacific. The panel names the end: read it first.
+            from brain.sail_runner import _same_place
+            from vision.region_detectors.route_planner import route_end
+            from vision.omniparser import parse_fast_cached
+            end = route_end(parse_fast_cached(self._frame()))
+            if not end:
+                return ActivityResult(UNREAD, {"where": goal.where},
+                                      detail=f"cannot read where {goal.where!r} ends")
+            if not _same_place(end, goal.ends_at):
+                return ActivityResult(BLOCKED, {"where": goal.where, "ends_at": end},
+                                      detail=f"{goal.where!r} ends at {end}, not {goal.ends_at}")
         if not self._commit_departure(goal.where):
             return self._not_committed(goal.where,
                                        "the destination panel offered no commit control")

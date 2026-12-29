@@ -159,6 +159,13 @@ days** still to sail -> put in at the nearest port, along the way where one is.
 Not done here: ports that refuse our nation (Groningen, Amsterdam, London) can still be offered;
 an unread position defers the turn to the next look, with no other way to place the fleet.
 
+## A saved route is checked before it is sailed (2026-12-29)
+
+`Sailing Route 4` was kept for Hangzhou → Qashqai Village, then changed in the game to end at Ohlone,
+and the fleet crossed the Pacific on it. The panel of a chosen route names its end (`route_end`), so
+that is compared with where the leg goes before "Go to City" is tapped. When it differs the route is
+forgotten, so it is neither sailed nor deleted, and the way is planned again.
+
 ## A route ends at a village too (2026-12-25)
 
 User: *"The route view has both ports and villages"*; the planner says so itself: "Sailing Routes can

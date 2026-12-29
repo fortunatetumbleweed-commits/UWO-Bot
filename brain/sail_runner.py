@@ -59,10 +59,12 @@ class SailRunner:
     kind: str = "port"                 # 'port', 'village' or 'route'
     resupply: bool = True
     min_supply_days: Optional[float] = None
+    ends_at: str = ""                  # a route only: where it has to end
 
     status: str = UNDER_WAY
     reason: str = ""
     port: Optional[str] = None
+    elsewhere: str = ""                # where the route really ends, when that is not `ends_at`
 
     # Bounds. Each is a backstop against a step that reports success and changes nothing,
     # never a policy: the world decides when a leg is done, and these decide when to stop
@@ -234,7 +236,8 @@ class SailRunner:
             return None
         self._courses += 1
         self._pending = ChooseDestination(where=self._bound_for,
-                                          kind="port" if self._putting_in else self.kind)
+                                          kind="port" if self._putting_in else self.kind,
+                                          ends_at="" if self._putting_in else self.ends_at)
         logger.info(f"[sail] setting the course for {self._bound_for!r} "
                     f"({self._courses}/{self._MAX_COURSES})")
         return self._pending
@@ -294,6 +297,9 @@ class SailRunner:
                 return False
             self._course_set = status == FINISHED
             if not self._course_set:
+                if (getattr(result, "observed", None) or {}).get("ends_at"):
+                    self.elsewhere = result.observed["ends_at"]
+                    self._courses = self._MAX_COURSES       # asking again gets the same route
                 logger.info(f"[sail] the course did not take: "
                             f"{getattr(result, 'detail', '') or status}")
             return False

@@ -136,6 +136,12 @@ def keep_route(origin: str, to: str, name: str) -> None:
     _write_bot_routes(bot_routes() + [name], kept)
 
 
+def forget_route(name: str) -> None:
+    """The game's route of this name is not the one the bot saved: neither sail it nor delete it."""
+    _write_bot_routes([n for n in bot_routes() if n != name],
+                      {d: n for d, n in kept_routes().items() if n != name})
+
+
 def known_stops(origin: str, to: str) -> List[str]:
     """The stops of the last route saved for this leg, whether the game still holds it or not."""
     from brain.sail_runner import _same_place

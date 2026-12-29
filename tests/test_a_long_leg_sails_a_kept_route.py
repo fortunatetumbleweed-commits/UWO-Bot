@@ -77,7 +77,8 @@ class AKeptRouteIsSailedAgain(_RoutesFile):
         runner = RouteRunner(to="Hangzhou", keep=True)
         goal = runner.next_goal(None, types.SimpleNamespace(state="port_overworld",
                                                             port="Cape Town"))
-        self.assertEqual(goal, ChooseDestination(where="Sailing Route 2", kind="route"))
+        self.assertEqual(goal, ChooseDestination(where="Sailing Route 2", kind="route",
+                                                 ends_at="Hangzhou"))
 
     def test_without_keep_it_plans_as_before(self):
         self.write(["Sailing Route 2"], {"Cape Town -> Hangzhou": "Sailing Route 2"})

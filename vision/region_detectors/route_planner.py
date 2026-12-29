@@ -410,6 +410,21 @@ def route_rows_read_closely(frame, els) -> list:
     return sorted(read_well, key=lambda r: r[1].cy)
 
 
+def route_end(els) -> str:
+    """Where the chosen route ends, as its panel says: the name beside the "None" menu, above the
+    button that sails there. "" when it is not read. Port names on the map stand near it, so it is
+    taken by its place in the panel: level with the menu, and the nearest on its left."""
+    button = next((e for e in els if e.cy > 900 and re.match(r"(go|move) to", _label(e).lower())), None)
+    if button is None:
+        return ""
+    menu = next((e for e in els if _label(e).lower() == "none" and 40 < button.cy - e.cy < 120), None)
+    if menu is None:
+        return ""
+    names = [e for e in els if abs(e.cy - menu.cy) < 15 and 0 < menu.cx - e.cx < 340
+             and _label(e).lower() != "icon"]
+    return _label(max(names, key=lambda e: e.cx)) if names else ""
+
+
 def _on_the_count(crop, x, y) -> bool:
     """Is this word the count of stops? It stands on an orange patch; the route's name never does."""
     spot = np.asarray(crop.crop((x - 14, y - 12, x + 14, y + 12))).astype(np.int16)

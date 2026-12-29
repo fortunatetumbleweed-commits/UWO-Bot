@@ -830,7 +830,7 @@ class TheRunnerPlansThenSails(unittest.TestCase):
         done = ActivityResult(FINISHED, {"route": "Sailing Route 1", "stops": ["Lima", "Ohlone"]})
         world_map = types.SimpleNamespace(state="world_map", port=None)
         self.assertEqual(runner.next_goal(done, world_map),
-                         ChooseDestination(where="Sailing Route 1", kind="route"))
+                         ChooseDestination(where="Sailing Route 1", kind="route", ends_at="Ohlone"))
 
     def _ashore_at(self, port):
         from brain.route_runner import RouteRunner

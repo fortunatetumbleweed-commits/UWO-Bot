@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from brain.activities.route_planner import PlanRoute, keep_route, kept_route, known_stops
+from brain.activities.route_planner import PlanRoute, forget_route, keep_route, kept_route, known_stops
 from brain.activities.sea import ArriveAshore
 from brain.dispatcher import BLOCKED, FINISHED
 from brain.sail_runner import ARRIVED, SailRunner, _same_place
@@ -53,6 +53,7 @@ class RouteRunner:
     _asked_where: bool = False
     _arrival_unread: bool = False     # arrived with no port name read; reading it first
     _arrival_looks: int = 0
+    _replanned: bool = False          # a saved route ended elsewhere, and the way was planned again
     _state: Any = None
 
     def _straight(self) -> SailRunner:
@@ -125,7 +126,7 @@ class RouteRunner:
             if kept:
                 logger.info(f"[route] sailing {kept!r}, the route kept for {self.to}")
                 self.route, self.stops = kept, known_stops(self._here, self.to)
-                self._voyage = SailRunner(kept, kind="route")
+                self._voyage = SailRunner(kept, kind="route", ends_at=self._route_ends_at())
                 return self.next_goal(None, state)
             self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days)
         return self._pending
@@ -185,8 +186,12 @@ class RouteRunner:
                       f"{self.to} is one leg away")
             return
         last = self.stops[-1] if self.stops else self.to
-        self._voyage = (SailRunner(self.route, kind="route") if self.route
+        self._voyage = (SailRunner(self.route, kind="route", ends_at=self._route_ends_at())
+                        if self.route
                         else self._straight() if last == self.to else SailRunner(last))
+
+    def _route_ends_at(self) -> str:
+        return self.stops[-1] if self.stops else self.to
 
     def _on_from(self, port: str):
         """Ashore where a route planned a leg short ends: the last leg is sailed straight. None when
@@ -200,6 +205,15 @@ class RouteRunner:
 
     def _voyage_over(self):
         voyage, self._voyage = self._voyage, None
+        if voyage.status != ARRIVED and voyage.elsewhere and not self._replanned:
+            # NOT THE ROUTE THE BOT SAVED UNDER THAT NAME (2026-12-29). It is somebody else's now, so
+            # it is left alone, and the way is planned again.
+            logger.warning(f"[route] {voyage.destination!r} ends at {voyage.elsewhere}, not {self.to} — "
+                           "planning the way again")
+            forget_route(voyage.destination)
+            self._replanned, self.route, self.stops = True, None, []
+            self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days)
+            return self._pending
         if voyage.status != ARRIVED:
             return self._end(FAILED, voyage.reason or "the voyage did not arrive")
         if self._in_the_village():

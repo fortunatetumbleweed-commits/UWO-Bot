@@ -36,7 +36,8 @@ class TheRunner(unittest.TestCase):
 
     def test_being_in_the_village_is_the_arrival(self):
         r, goal = self._planned(["Kozhikode", VILLAGE])
-        self.assertEqual(goal, ChooseDestination(where="Sailing Route 1", kind="route"))
+        self.assertEqual(goal, ChooseDestination(where="Sailing Route 1", kind="route",
+                                                 ends_at=VILLAGE))
         self.assertIsNone(self._come_in(r, "village"))
         self.assertEqual(r.status, DONE)
 
