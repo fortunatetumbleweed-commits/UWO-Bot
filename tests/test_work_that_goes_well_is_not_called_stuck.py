@@ -51,6 +51,21 @@ def test_each_shelf_bought_is_a_new_step():
     assert _asked_about(steps) == 0
 
 
+def test_the_result_card_of_each_purchase_is_a_new_step():
+    """Live 2026-12-29, Soda Island: 119, 119 and 74 Diamond, and Claude was asked what was wrong."""
+    act = MarketActivity(context_fn=lambda _f: "other", capture_fn=lambda: FRAME,
+                         tap_fn=lambda *a: None, omni_fn=lambda _f: [])
+    act._state, act._goal_orders = MarketState(ledger=MarketLedger()), {"Diamond": 312}
+    act._read_result_goods = lambda: []
+    steps = []
+    with mock.patch("brain.commit_actions.tap_one_positive", return_value=True):
+        for units in (119, 119, 74):
+            act._state.purchase_in_flight = ("Diamond", units)
+            steps.append(act._on_result(types.SimpleNamespace(), "Soda Island").observed)
+    assert [s["bought_total"] for s in steps] == [119, 238, 312]
+    assert _asked_about(steps) == 0
+
+
 def test_a_card_that_will_not_go_away_is_still_asked_about():
     state = MarketState(ledger=MarketLedger())
     assert _asked_about([_answer_a_dialog(state) for _ in range(3)]) == 1

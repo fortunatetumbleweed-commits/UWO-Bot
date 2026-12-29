@@ -814,7 +814,7 @@ class MarketActivity:
             return ActivityResult(UNRECOGNISED, {"sold": list(self._state.sold), "port": port},
                                   detail="a result card with no positive button")
         self._state.did("cleared the result dialog")
-        return ActivityResult(WORKING, {"sold": list(self._state.sold), "port": port,
+        return ActivityResult(WORKING, {**self._observed(port),
                                         "did": "cleared the result dialog"},
                               detail=f"sell at {port}")
 
