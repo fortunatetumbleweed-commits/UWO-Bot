@@ -318,8 +318,9 @@ class MissionRunner:
             if _obs.get("season") == "low" and _obs.get("good"):
                 port = str(_obs.get("port") or getattr(self._leg, "location", "") or "")
                 self._cannot_supply[str(_obs["good"]).lower()] = port
+            recipe = {m.lower() for m in self._per_round_needs()}   # a resumed run has read none
             for material, have in (_obs.get("owned") or {}).items():
-                if str(material).lower() in self._materials_aboard:   # a trim just changed it
+                if str(material).lower() in recipe | set(self._materials_aboard):
                     self._materials_aboard[str(material).lower()] = int(have)
             if (_obs.get("cargo_full") and not self._leg.params.get("fill")
                     and self._make_room()):
@@ -422,7 +423,11 @@ class MissionRunner:
         excess = {m: n for m, n in excess.items() if n > 0}
         leg = self._leg
         if leg.id in self._room_made and (not excess or self._room_made[leg.id] == excess):
-            return False
+            keep = self._plan_for_the_whole_hold()
+            if not keep:
+                return False
+            excess = {m: self._materials_aboard[m.lower()] - q for m, q in keep.items()
+                      if self._materials_aboard[m.lower()] > q}
         self._room_made[leg.id] = excess
         logger.info(f"[mission_runner] no room at {leg.location} — selling the excess "
                     f"({excess or 'goods the plan does not name'}), then buying on")
@@ -430,6 +435,31 @@ class MissionRunner:
         self._steps = [_OneGoalLeg(TrimHold(keep_qty=keep), support=True),
                        _OneGoalLeg(Hold(orders=self._everything_still_wanted()))]
         return True
+
+    def _plan_for_the_whole_hold(self) -> dict:
+        """THE PLAN DOES NOT FIT: lower it to the rounds this hold carries of EVERY material.
+
+        Live 2026-12-30 at Naples: 2,203 Wine and 2,203 Coffee, 13 rounds each, left room for 301
+        Silverware, 6 rounds. The same space holds 12 rounds of all three. {} when that would not
+        gain a whole round, which is also what stops it from being done over and over.
+        """
+        recipe = self._per_round_needs()
+        have = {m: self._materials_aboard.get(m.lower()) for m in recipe}
+        if not recipe or None in have.values():
+            return {}
+        rounds = sum(have.values()) / sum(recipe.values())
+        if rounds - min(have[m] / q for m, q in recipe.items()) < 1:
+            return {}
+        fits = {m.lower(): int(rounds * q) for m, q in recipe.items()}
+        for t in self.subtasks:
+            for amounts in ((t.params or {}).get("orders"), (t.params or {}).get("keep_qty")):
+                for material in amounts or {}:
+                    cap = fits.get(str(material).lower())
+                    if cap is not None:
+                        amounts[material] = min(int(amounts[material]), cap)
+        logger.info(f"[mission_runner] the plan does not fit the hold — {rounds:.1f} rounds of "
+                    f"every material do: {fits}")
+        return {m: fits[m.lower()] for m in recipe}
 
     def _capped_to_fundable_rounds(self, wanted: dict) -> dict:
         """Never want more of a material than the scarcest FINISHED one can be bartered with.

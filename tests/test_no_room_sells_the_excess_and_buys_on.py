@@ -107,6 +107,39 @@ class TheMissionMakesRoomAndAsksAgain(unittest.TestCase):
         self.assertIsInstance(r.next_goal(going, AT_PORTO), Hold)
 
 
+class ThePlanIsLoweredToWhatTheHoldCarries(unittest.TestCase):
+    """2026-12-30, Naples: Wine and Coffee for 13 rounds left room for 6 rounds of Silverware."""
+    RECIPE = {"Silverware": 46, "Coffee": 166, "Wine": 166}
+
+    def _at_genoa(self):
+        leg = SubTask(id="gather:Genoa", kind="gather", location="Genoa",
+                      params={"port": "Genoa", "orders": {"Silverware": 610}})
+        return MissionRunner(subtasks=[leg], coords={}, good="Mastic", village="Nubia Village",
+                             keep=("Water", "Food", *self.RECIPE))
+
+    def _full(self, silver):
+        return ActivityResult(FINISHED, {"cargo_full": True, "port": "Genoa", "materials": {
+            "Silverware": {"have": silver, "want": 610, "state": "short"}}})
+
+    def test_it_sells_the_others_down_and_buys_the_short_one(self):
+        at = types.SimpleNamespace(state="port_overworld", location="port_overworld", port="Genoa")
+        r = self._at_genoa()
+        nothing = ActivityResult(FINISHED, {"trimmed": {}, "owned": {
+            "wine": 2203, "coffee": 2203, "silverware": 301}})
+        with mock.patch.object(MissionRunner, "_per_round_needs", return_value=self.RECIPE), \
+                mock.patch.object(MissionRunner, "_another_source", return_value=None):
+            r.next_goal(None, at)
+            for result in (self._full(301), FREED, nothing):       # the plan first, as before
+                r.next_goal(result, at)
+            self.assertIsInstance(r.next_goal(self._full(301), at), FreeHold)
+            trim = r.next_goal(FREED, at)
+            self.assertEqual(dict(trim.keep_qty), {"Silverware": 572, "Coffee": 2067, "Wine": 2067})
+            sold = ActivityResult(FINISHED, {"owned": {"wine": 2067, "coffee": 2067,
+                                                       "silverware": 301}})
+            self.assertEqual(dict(r.next_goal(sold, at).orders), {"Silverware": 572})
+            self.assertIsNone(r.next_goal(self._full(560), at), "balanced: not lowered again")
+
+
 class TheMarketSaysWhichItWas(unittest.TestCase):
     """An empty cart after staging: a tap that did not land, or a hold with no room."""
 
