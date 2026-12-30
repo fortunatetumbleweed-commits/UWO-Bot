@@ -90,6 +90,37 @@ differ from the saved text (14 different numbers) and the matcher is right in al
 saved number, and of a random 150 looked at all are right. The same tile is often on many frames, so these are far
 fewer than 9,397 different numbers.
 
+## The discard card and the barter panel
+
+The parser gives no box for their tile, so `thumbnails` finds it by its edges: dark, 121 px square, light all
+round. What lies behind a dialog is dimmed and is not found. On training frames: 78 of 78 discard cards and 149 of
+149 open barter panels, every number as printed beside it. `picture_beside` picks the one left of `Trade Quantity`.
+
+## The days left at sea and the ☰ menu's water and food (`vision/line_number_reader.py`)
+
+One thin font, 20 px high, 15.5 px apart, without a black outline. A shape must be light where the digit is and
+darker close round it, wherever the light comes from. Shapes: `python -m tools.cut_line_glyphs`.
+
+At sea the word `Days` is found first, the digits are read leftwards from it, and the SHIP must stand right before
+the first one, so none can be lost or made up. In green, and in red for the last days, which are written in red.
+
+| Rule | Limit | On training frames |
+|---|---|---|
+| A digit fits, at sea | 0.80 | a true digit 0.756 and up, 0.87 for 95 in 100; the best "digit" on the ship 0.37 |
+| A digit fits, in the menu | 0.90 | the worst true digit 0.948 |
+| The next best digit is behind by | 0.10 | the least 0.168 |
+| The word `Days` fits | 0.85 | |
+| The ship fits, right before the number | 0.70 | the least 0.733; where a digit was left out 0.14 |
+| Menu: nothing fits left of the number | under 0.80 | the most 0.42 |
+| Menu: the last digit is within 14 px of its place | | |
+
+Training frames: 936 lines at sea, 929 read, 7 unsure; 200 in the menu, all read. None wrong: every kind of
+disagreement with the saved text was looked at. **Committed before the check rows were read with it.**
+
+**The box may be off** at sea by 40 px sideways, 10 up, 14 down, and the same box (20, 175, 500, 235) read all of 80
+lines from different runs; in the menu by 8 px sideways and 6 up or 4 down. Beyond that it is unsure: no shift
+up to 150 px gave a wrong number.
+
 ## Order
 
 Thumbnails on 121 px tiles; then the 91 px tiles of the Trade List, whose shapes are cut at their own size;

@@ -4,6 +4,8 @@
     python -m tools.number_reader_check all      # every thumbnail of the held-back runs; those where it is sure
                                                  # and the saved text says otherwise go on a page to look at
 
+    python -m tools.number_reader_check lines    # the days left at sea and the menu's water and food, both of these
+
 The tile a number stands on is found on the frame: a goods card by `detect_goods_tiles`, any other tile by the
 box saved from the parse, or on the discard card and the barter panel by `thumbnails`. `python -m tools.number_today` must have run first; its readings are the other column.
 """
@@ -28,6 +30,7 @@ from PIL import Image, ImageDraw
 from tools.frame_index import rows
 from tools.number_check_set import PAGE, SPOON, frame_path, truth
 from tools.number_today import OUT as TODAY, wanted
+from vision.line_number_reader import read_days, read_supply
 from vision.number_reader import Reading, picture_of_card, picture_of_tile, read_number, thumbnails
 from vision.region_detectors.goods_tiles import detect_goods_tiles
 
@@ -136,6 +139,89 @@ def sweep() -> None:
         print(f"{name}: {len(them)}, {len(some)} of them on {name}.png")
 
 
+def lines(elements: list[dict]) -> list[tuple[str, dict]]:
+    """The lines of the frame that `line_number_reader` reads: what kind, and the element to start from."""
+    menu = any("total load capacity" in e["label"].lower() for e in elements)
+    out = []
+    for e in elements:
+        word = e["label"].strip().lower()
+        if re.search(r"days of sailing", word):
+            out.append(("days left", e))
+        elif menu and word in ("water", "food") and e["x1"] < 650:
+            out.append(("water/food", e))
+    return out
+
+
+def read_line(frame: np.ndarray, kind: str, e: dict) -> Reading:
+    return (read_days if kind == "days left" else read_supply)(frame, (e["x1"], e["y1"], e["x2"], e["y2"]))
+
+
+def saved_on(kind: str, e: dict, elements: list[dict]) -> Optional[str]:
+    if kind == "days left":
+        found = re.search(r"(\d+)\s*days of", e["label"], re.I)
+        return found and found[1]
+    y = (e["y1"] + e["y2"]) / 2
+    beside = [z["label"] for z in elements if re.fullmatch(r"[\d,.]+", z["label"])
+              and abs((z["y1"] + z["y2"]) / 2 - y) < 14 and 0 < z["x1"] - e["x1"] < 290]
+    return re.sub(r"\D", "", beside[0]) if beside else None
+
+
+def check_lines() -> None:
+    """On the check set, only the numbers today's bot has a reader for; then on every held-back frame."""
+    today = {r["n"]: r["verdict"] for r in map(json.loads, TODAY.read_text().splitlines()) if r["set"] == "the 293"}
+    old, new, took = {}, {}, []
+    for row in truth():
+        kind = row["kind"]
+        if kind not in ("days left", "water/food") or today[row["n"]] == "no reader":
+            continue
+        path = frame_path(row["frame"])
+        frame, elements = np.asarray(Image.open(path).convert("RGB")), json.loads(path.with_suffix(".json").read_text())["omni"]
+        y = (row["box"][1] + row["box"][3]) / 2
+        e = next((e for k, e in lines(elements) if k == kind and e["y1"] - 5 < y < e["y2"] + 5
+                  and -60 < row["box"][0] - e["x1"] < 320), None)
+        start = time.perf_counter()
+        read = read_line(frame, kind, e) if e else Reading(None, "the line was not found")
+        took.append(time.perf_counter() - start)
+        verdict = "unsure" if read.value is None else "right" if str(read.value) == wanted(row).replace(",", "") else "wrong"
+        old.setdefault(kind, Counter())[today[row["n"]]] += 1
+        new.setdefault(kind, Counter())[verdict] += 1
+        if verdict != "right" or today[row["n"]] != "right":
+            print(row["n"], kind, row["value"], "| today", today[row["n"]], "| new", read.value, verdict, read.why)
+    for kind in old:
+        print(kind, "| today", dict(old[kind]), "| new", dict(new[kind]))
+    print(f"{1000 * np.median(took):.1f} ms, the slowest {1000 * max(took):.0f}")
+
+    count, why, differ = Counter(), Counter(), []
+    for row, path in rows():
+        if not (row["held_back"] and row["elements"]):
+            continue
+        elements = json.loads(path.with_suffix(".json").read_text())["omni"]
+        found = lines(elements)
+        frame = np.asarray(Image.open(path).convert("RGB")) if found else None
+        for kind, e in found:
+            read, said = read_line(frame, kind, e), saved_on(kind, e, elements)
+            what = ("unsure" if read.value is None else "none saved" if said is None
+                    else "as saved" if str(read.value) == said else "saved differs")
+            count[kind, what] += 1
+            if read.value is None:
+                why[kind, re.sub(r"\d+", "#", read.why)] += 1
+            if what != "as saved":
+                x = e["x1"] if kind == "water/food" else max(e["x2"] - 335, 0)
+                differ.append((str(path), (x, e["y1"] - 5, x + 325, e["y2"] + 5), read.value, said))
+    print(*count.items(), *why.items(), sep="\n")
+    kinds = list({(Path(d[0]).parent.name, d[2], d[3]): d for d in differ}.values())
+    some = random.Random(0).sample(kinds, min(SHOWN, len(kinds)))
+    page = Image.new("RGB", (4 * 400, max(1, -(-len(some) // 4)) * 64), "white")
+    draw = ImageDraw.Draw(page)
+    for i, (path, box, value, said) in enumerate(some):
+        x, y = i % 4 * 400, i // 4 * 64
+        page.paste(Image.open(path).convert("RGB").crop(box), (x, y))
+        draw.text((x + 328, y + 4), str(value), fill="black", font_size=22)
+        draw.text((x + 328, y + 34), str(said), fill="red", font_size=14)
+    page.save(PAGE.with_name("lines.png"))
+    print(f"not as saved: {len(differ)}, {len(kinds)} different, {len(some)} of them on lines.png")
+
+
 def _page(them: list[tuple]) -> Image.Image:
     page = Image.new("RGB", (12 * 130, max(1, -(-len(them) // 12)) * 100), "white")
     draw = ImageDraw.Draw(page)
@@ -153,6 +239,8 @@ def main() -> None:
     logger.remove()
     if "all" in sys.argv[1:]:
         return sweep()
+    if "lines" in sys.argv[1:]:
+        return check_lines()
     took: list[float] = []
     found = []
     for name, those in (("the 293", truth()), ("spoon", truth(SPOON))):
