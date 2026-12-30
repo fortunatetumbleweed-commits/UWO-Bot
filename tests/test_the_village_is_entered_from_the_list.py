@@ -134,3 +134,14 @@ def test_a_row_read_as_its_bare_name_is_still_the_row():
     elements = list(parse_fast_cached(frame))
     row = row_beside(detect_overworld_panel(frame, elements), elements, "Nubia Village")
     assert row is not None and 1985 < row[0] < 2380 and 440 < row[1] < 538
+
+
+def test_the_nearby_of_the_row_above_is_not_the_next_rows():
+    """A row's distance is on the line below its name, never above it."""
+    from brain.sea_panel import row_beside as beside
+    panel = NS(rows=(), season_row=(2064, 401, 2381, 437), list_region=(1980, 437, 2384, 1060),
+               box=(1898, 130, 2384, 1060), minimap=None)
+    rows = els((2029, 445, 2210, 489, "Nubia Village"), (2277, 493, 2379, 533, "Nearby"),
+               (2029, 545, 2210, 585, "Svear Village"), (2149, 599, 2377, 637, "Approx 708.7km"))
+    assert beside(panel, rows, "Nubia Village") == (2120, 467)
+    assert beside(panel, rows, "Svear Village") is None

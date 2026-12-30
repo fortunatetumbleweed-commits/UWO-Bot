@@ -42,7 +42,8 @@ def row_beside(panel, elements: Sequence[Any], place: str) -> Optional[Tuple[int
     want = fold_name(place)
     if "village" not in want:
         want += " village"
-    # A row comes back as a button or, live 2026-12-30 beside Nubia Village, as its bare name.
+    # A ROW IS A LIST ITEM OF TWO LINES (user, 2026-12-30): the name, `???` if never entered, and
+    # BELOW it the distance or `Nearby`. The parse returns the whole item, or the bare name.
     names = [(e.label or "", round((e.x1 + e.x2) / 2), round((e.y1 + e.y2) / 2)) for e in elements
              if x0 <= (e.x1 + e.x2) / 2 <= x1 and e.y1 > panel.season_row[1]]
     for label, x, y in [*panel.rows, *names]:
@@ -50,7 +51,7 @@ def row_beside(panel, elements: Sequence[Any], place: str) -> Optional[Tuple[int
         if SequenceMatcher(None, name, want).ratio() < _SAME_NAME:
             continue
         if any("nearby" in _text(e) and x0 <= (e.x1 + e.x2) / 2 <= x1
-               and abs((e.y1 + e.y2) / 2 - y) <= (x1 - x0) * _ROW_HALF for e in elements):
+               and -5 <= (e.y1 + e.y2) / 2 - y <= (x1 - x0) * _ROW_HALF for e in elements):
             return x, y
     return None
 
