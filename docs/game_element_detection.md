@@ -1,6 +1,18 @@
 # Detecting game elements — boundaries, not boxes (DESIGN, 2026-09-10)
 
-**Status: not decided, nothing built.** Options and a recommended order, written after two
+**Status: A is BUILT (September 2026) and measured on 2026-12-30.** `vision/region_detectors/goods_tiles.py`
+finds the cards from the picture, and `commit_button` refuses anything inside one. The rest is not built.
+On 100 screens of held-back runs, 238 cards (`python -m tools.element_check_set score`):
+
+| | right | cut short | missed or merged | time |
+|---|---|---|---|---|
+| goods-card finder | 236, within 3 px | 0 | 2, slivers 41 px high under a full page | 0.12 s |
+| OmniParser | 226, within 12 px | 9, by 18-64 px | 1, two cards in one box (2 more too big) | already paid |
+
+The finder's own fault: the shopkeeper's speech panel on the Market landing page and at the harbour counts
+as one card, 803x258, where a real card is 431x235.
+
+The rest of this note is as it was written: options and a recommended order, after two
 live money-losing defects in one afternoon that were both the same failure: an element's
 BOUNDARY was taken from OmniParser and never checked against anything.
 
