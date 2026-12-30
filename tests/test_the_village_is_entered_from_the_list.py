@@ -121,3 +121,16 @@ def test_the_frames(name, listed):
     assert (row is not None) is listed
     if listed:
         assert 1985 < row[0] < 2380 and 440 < row[1] < 538
+
+
+def test_a_row_read_as_its_bare_name_is_still_the_row():
+    """2026-12-30: Nubia's row came back as text and not as a button, and the fleet went by the map."""
+    path = FRAMES / "sea_list_nubia_nearby.png"
+    if not path.exists():
+        pytest.skip("the frame is not in the repo")
+    from PIL import Image
+    from vision.omniparser import parse_fast_cached
+    frame = Image.open(path).convert("RGB")
+    elements = list(parse_fast_cached(frame))
+    row = row_beside(detect_overworld_panel(frame, elements), elements, "Nubia Village")
+    assert row is not None and 1985 < row[0] < 2380 and 440 < row[1] < 538
