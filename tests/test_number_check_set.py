@@ -15,6 +15,14 @@ def test_the_truth_file_is_sound():
         assert ncs.numbers(r["value"])
 
 
+def test_the_spoon_set_is_for_testing_only_and_has_both_failures():
+    rows = ncs.truth(ncs.SPOON)
+    assert [r["n"] for r in rows] == list(range(1, len(rows) + 1))
+    assert all(r["use"] == "testing only" and not r["frame"].startswith("/") for r in rows)
+    assert {"146", "166"} <= {r["value"] for r in rows if r["good"] == "Silverware"}
+    assert any(r["value"][0] != "1" for r in rows if r["good"] == "Silverware")
+
+
 @pytest.mark.parametrize("value, read, what", [
     ("146", "46", "lost first digit"), ("166", "1166", "added first digit"),
     ("3,129", "3.129", "right"), ("99%", "990", "added digit"), ("75", "78", "wrong digit"),

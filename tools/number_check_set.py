@@ -2,10 +2,15 @@
 
     python -m tools.number_check_set page     # data/reports/number_check/index.html, to look them over
     python -m tools.number_check_set score    # how the saved whole-frame readings do on it
+    python -m tools.number_check_set spoon    # data/reports/number_check/spoon.png, the second set
 
 `data/reference/number_truth.jsonl` holds one number a line: `n` (its number on the page), `frame`,
 `box`, `value` (as the game prints it), `kind`, `colour`. The boxes come from the layout of the screen
 and not from what the parser found, so a number it never saw is in the set too.
+
+`number_truth_spoon.jsonl` is a set of its own: Silverware, whose spoon handles were read as a 1 (166 as
+1,166) and whose real 1 was lost with them (146 as 46), and other goods with something bright beside the
+number. It is for TESTING ONLY, though many of its runs are not held back: nothing in it may be trained on.
 """
 from __future__ import annotations
 
@@ -20,18 +25,19 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from tools.frame_index import HERE, checkouts
 from utils.digits import GROUPED, to_int
 
 TRUTH = HERE / "data" / "reference" / "number_truth.jsonl"
+SPOON = TRUTH.with_name("number_truth_spoon.jsonl")
 PAGE = HERE / "data" / "reports" / "number_check" / "index.html"
 THUMBNAILS = ("stock", "cargo", "good", "material", "material unit")
 
 
-def truth() -> list[dict]:
-    return [json.loads(line) for line in TRUTH.read_text().splitlines()]
+def truth(path: Path = TRUTH) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
 
 
 def frame_path(frame: str) -> Optional[Path]:
@@ -159,12 +165,32 @@ def page(rows: list[dict], crops: dict[int, bytes]) -> str:
     return "".join(parts) + "</div>" + _TAIL
 
 
+def picture(rows: list[dict], crops: dict[int, bytes], across: int = 6) -> Image.Image:
+    """All of them side by side, each with its number and true value under it."""
+    wide, high = 300, 170
+    sheet = Image.new("RGB", (across * wide, -(-len(rows) // across) * high), "white")
+    draw = ImageDraw.Draw(sheet)
+    for i, row in enumerate(rows):
+        crop = Image.open(io.BytesIO(crops[row["n"]]))
+        scale = min((wide - 12) / crop.width, 112 / crop.height)
+        x, y = i % across * wide + 6, i // across * high + 6
+        sheet.paste(crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.LANCZOS), (x, y))
+        draw.text((x, y + 114), row["value"], fill="black", font_size=28)
+        draw.text((x + 100, y + 116), f"no. {row['n']}  {row['good']}\n{row['colour']}", fill="dimgray", font_size=14)
+    return sheet
+
+
 def main() -> None:
     rows = truth()
     if sys.argv[1:] == ["page"]:
         PAGE.parent.mkdir(parents=True, exist_ok=True)
         PAGE.write_text(page(rows, _crops(rows)))
         print(len(rows), "numbers ->", PAGE.relative_to(HERE))
+    elif sys.argv[1:] == ["spoon"]:
+        rows = truth(SPOON)
+        PAGE.parent.mkdir(parents=True, exist_ok=True)
+        picture(rows, _crops(rows)).save(PAGE.with_name("spoon.png"))
+        print(len(rows), "numbers ->", PAGE.with_name("spoon.png").relative_to(HERE))
     elif sys.argv[1:] == ["score"]:
         readings = _saved_readings(rows)
         _print(score(readings, rows))
