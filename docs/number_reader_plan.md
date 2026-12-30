@@ -82,13 +82,17 @@ box cut short at the bottom does no harm.
 | the 55 | cargo, 23 | 14 / 3 / 2 / 4 | 20 / 3 / 0 |
 | the 55 | stock, 22 | 19 / 2 / 1 / 0 | 21 / 1 / 0 |
 
-16 of the 17 unsure were never read: the parse has no box for that tile. The barter panel's is boxed as the whole
-output row, 556 px wide, and the discard card as one picture. The other is a 580 on a spoon.
+16 of the 17 unsure were not read, because the parse has no box for that tile: 13 on the barter panel and 3 on the
+discard card. With `thumbnails` (below) all 16 are right, so **152 of 153 right, 1 unsure (a 580 on a spoon), 0 wrong**.
 
 `python -m tools.number_reader_check all`: 1,866 held-back frames, 9,397 sure readings. 8,152 are as saved; 117
 differ from the saved text (14 different numbers) and the matcher is right in all of them, by eye; 1,128 have no
 saved number, and of a random 150 looked at all are right. The same tile is often on many frames, so these are far
 fewer than 9,397 different numbers.
+
+74 held-back tiles had a saved number and were unsure. In 55 it is the small picture of the barter panel's Trade
+Count row, dimmed behind a dialog; 9 are true four-digit amounts, the ones looked at on a card half scrolled out of
+view, where the edge cuts the comma's tail; the other 10 hold no thumbnail's number, as far as they were looked at.
 
 ## The discard card and the barter panel
 
@@ -137,10 +141,9 @@ Limits as for the large tiles, but nothing beside the number may fit 0.90 or mor
 each different number once), 26 unsure, 27 no number tiles. On 6,000 drawn ones, half with strokes: none wrong.
 The box may be 8 px off either way; beyond that it is unsure, and no shift up to 60 px gave a wrong number.
 
-## Order
-
-Thumbnails on 121 px tiles; then the 91 px tiles of the Trade List, whose shapes are cut at their own size;
-then the days left at sea and the Food of the ☰ menu.
+Read once with the limits fixed (`python -m tools.number_reader_check materials`): 36 of 36 and 7 of 7 right, as
+today's reader has them. On held-back lists 350 tiles, all read: 61 as saved, 289 with no saved number, whose 81
+different ones are all right by eye.
 
 ## Today's readers, for comparison (2026-12-30, every frame parsed afresh)
 
