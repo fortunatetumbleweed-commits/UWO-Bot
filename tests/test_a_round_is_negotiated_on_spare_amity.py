@@ -102,6 +102,20 @@ class TestWhenARoundIsNegotiated(unittest.TestCase):
         v.step()
         self.assertTrue(work.done)
 
+    def test_goods_waiting_for_room_mean_the_round_is_played(self):
+        """2026-12-30: still in hand, the learner answered the discard notice with Cancel, for ever."""
+        v = _Village()
+        v.step()
+        work = v.activity.work_in_hand
+        v.activity._jettison = lambda pending: None
+        v.activity._on_overflow(_GOAL)
+        self.assertTrue(work.done)
+        self.assertIsNone(v.activity.work_in_hand)
+        self.assertEqual(v.activity._committed, 1)
+        v.play(-500)                    # the negotiation cost amity, so a plain round comes next
+        v.step()
+        self.assertEqual((v.bulk, v.plain), (1, 1))
+
 
 class TestTheDialogGoesToTheLearner(unittest.TestCase):
 

@@ -839,6 +839,14 @@ class VillageActivity:
 
     def _on_overflow(self, goal: Barter) -> ActivityResult:
         """Units held PENDING because the hold is full. Dismissing this loses them."""
+        if self.work_in_hand is not None:
+            # GOODS ARE WAITING, SO THE NEGOTIATED ROUND IS PLAYED. Live 2026-12-30 at Nubia Village
+            # the negotiating was still in hand at the notice behind this card, and its Cancel came
+            # back here, over and over.
+            self._committed += 1
+            self._taps += 1
+            self._amity_to_regain = self._at_the_start[1]   # judged by the next panel's amity
+            self.work_in_hand.done, self.work_in_hand = True, None
         pending = _call_frame_reader(self._overflow or _read_overflow, self._frame())
         jettison = (self._jettison
                     or _default_jettison(goal.good, self._recipe_for(goal.good),
