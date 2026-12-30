@@ -1,0 +1,167 @@
+"""How `vision/number_reader.py` does, beside the bot's own readers.
+
+    python -m tools.number_reader_check          # on the two check sets
+    python -m tools.number_reader_check all      # every thumbnail of the held-back runs; those where it is sure
+                                                 # and the saved text says otherwise go on a page to look at
+
+The tile a number stands on is found on the frame: a goods card by `detect_goods_tiles`, any other tile by the
+box saved from the parse. `python -m tools.number_today` must have run first; its readings are the other column.
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+from typing import Optional
+
+for _library in ("OMP_NUM", "OPENBLAS_NUM", "VECLIB_MAXIMUM"):    # read when the library is loaded, so before it
+    os.environ[f"{_library}_THREADS"] = "2"
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from tools.frame_index import rows
+from tools.number_check_set import PAGE, SPOON, frame_path, truth
+from tools.number_today import OUT as TODAY, wanted
+from vision.number_reader import Reading, picture_of_card, picture_of_tile, read_number
+from vision.region_detectors.goods_tiles import detect_goods_tiles
+
+KINDS = ("stock", "cargo", "good")                    # what stands on a 121 px thumbnail
+SIDE = (95, 160)                                      # a tile's box from the parse: 131x127, or cut short
+SHOWN = 150
+
+
+def tiles(image: Image.Image, elements: list[dict]) -> list[tuple[str, tuple]]:
+    """Every thumbnail on the frame: what kind of tile it is on, and the picture's box."""
+    cards = [("card", picture_of_card(c)) for c in detect_goods_tiles(image) if c.w < 600]
+    boxes = [(e["x1"], e["y1"], e["x2"], e["y2"]) for e in elements
+             if SIDE[0] < e["x2"] - e["x1"] < SIDE[1] and SIDE[0] < e["y2"] - e["y1"] < SIDE[1]]
+    return cards + [("tile", picture_of_tile(b)) for b in boxes
+                    if not any(abs(b[0] - c[0]) < 40 and abs(b[1] - c[1]) < 40 for _k, c in cards)]
+
+
+def tile_of(row: dict, found: list[tuple[str, tuple]]) -> Optional[tuple]:
+    """The picture whose lower right corner holds the number."""
+    x, y = (row["box"][0] + row["box"][2]) / 2, (row["box"][1] + row["box"][3]) / 2
+    return next((b for _k, b in found if b[0] - 5 <= x <= b[2] + 5 and b[1] + 70 <= y <= b[3] + 8), None)
+
+
+def check(name: str, those: list[dict], took: list[float]) -> list[dict]:
+    """The reader on the numbers of one set that stand on a 121 px thumbnail."""
+    today = {r["n"]: r["verdict"] for r in map(json.loads, TODAY.read_text().splitlines()) if r["set"] == name}
+    out, seen = [], {}
+    for row in those:
+        if row["kind"] not in KINDS:
+            continue
+        if row["frame"] not in seen:
+            path = frame_path(row["frame"])
+            image = Image.open(path).convert("RGB")
+            saved = path.with_suffix(".json")
+            elements = json.loads(saved.read_text())["omni"] if saved.exists() else []
+            seen[row["frame"]] = np.asarray(image), tiles(image, elements)
+        frame, found = seen[row["frame"]]
+        box = tile_of(row, found)
+        start = time.perf_counter()
+        read = read_number(frame, box) if box else Reading(None, "no tile was found here")
+        took.append(time.perf_counter() - start)
+        want = wanted(row).replace(",", "")
+        verdict = "unsure" if read.value is None else "right" if str(read.value) == want else "wrong"
+        out.append({**row, "set": name, "verdict": verdict, "read": read.value, "why": read.why,
+                    "today": today[row["n"]]})
+    return out
+
+
+def report(name: str, found: list[dict]) -> str:
+    lines = [f"\n== {name}: today's reader, then the matcher"]
+    for kind in dict.fromkeys(r["kind"] for r in found):
+        its = [r for r in found if r["kind"] == kind]
+        old = Counter({"right": "right", "missing": "nothing", "no reader": "no reader"}.get(r["today"], "wrong")
+                      for r in its)
+        new = Counter(r["verdict"] for r in its)
+        lines.append(f"{kind:8} {len(its):3}   right {old['right']:3} nothing {old['nothing']:2} wrong {old['wrong']:2}"
+                     f" no reader {old['no reader']:2}   |   right {new['right']:3} unsure {new['unsure']:2}"
+                     f" wrong {new['wrong']:2}")
+    lines += [f"{r['n']:4} {r['kind']:6} {r['colour']:14} {r['value']!r} {r['verdict']} {r['read']} {r['why']}"
+              for r in found if r["verdict"] != "right"]
+    return "\n".join(lines)
+
+
+def said_at(box: tuple, elements: list[dict]) -> set[str]:
+    """The numbers the saved parse has in the picture's lower right: a text there, or the tile's own label."""
+    out = set()
+    for e in elements:
+        x, y = (e["x1"] + e["x2"]) / 2, (e["y1"] + e["y2"]) / 2
+        text = re.fullmatch(r"[\d,.]+", e["label"].strip())
+        there = box[0] - 5 < x < box[2] + 14 and box[1] + 75 < y < box[1] + 128
+        own = picture_of_tile((e["x1"], e["y1"], e["x2"], e["y2"])) == box
+        if text and (own or there and e["element_type"] == "text"):
+            out.add(re.sub(r"\D", "", e["label"]))
+    return out
+
+
+def sweep() -> None:
+    """Every thumbnail of the held-back runs, those where the reader is sure and the saved text differs shown."""
+    paths = [p for row, p in rows() if row["held_back"] and row["elements"]]
+    count, why, differ, silent = Counter(), Counter(), [], []
+    for i, path in enumerate(paths):
+        elements = json.loads(path.with_suffix(".json").read_text())["omni"]
+        words = " ".join(e["label"].lower() for e in elements)
+        if not ("purchase" in words and "sell" in words or "cargo" in words or "received trade goods" in words):
+            continue
+        image = Image.open(path).convert("RGB")
+        frame = np.asarray(image)
+        count["frames"] += 1
+        for kind, box in tiles(image, elements):
+            read, said = read_number(frame, box), said_at(box, elements)
+            if read.value is None:
+                count[f"{kind} unsure" if said else f"{kind} unsure, no number saved either"] += 1
+                why[re.sub(r"\d+", "#", read.why) + (" (a number was saved)" if said else "")] += 1
+                continue
+            same = str(read.value) in {str(int(s)) for s in said if s}
+            count[f"{kind} sure, " + ("as saved" if same else "saved differs" if said else "none saved")] += 1
+            if not same:
+                (differ if said else silent).append((str(path), box, read.value, sorted(said)))
+        if i % 50 == 0:
+            print(f"{i}/{len(paths)}", end="\r", file=sys.stderr, flush=True)
+    print(dict(count), dict(why), sep="\n")
+    for name, them in (("differs", differ), ("none_saved", silent)):
+        some = random.Random(0).sample(them, min(SHOWN, len(them)))
+        PAGE.with_name(f"{name}.json").write_text(json.dumps(them))
+        _page(some).save(PAGE.with_name(f"{name}.png"))
+        print(f"{name}: {len(them)}, {len(some)} of them on {name}.png")
+
+
+def _page(them: list[tuple]) -> Image.Image:
+    page = Image.new("RGB", (12 * 130, max(1, -(-len(them) // 12)) * 100), "white")
+    draw = ImageDraw.Draw(page)
+    for i, (path, box, value, said) in enumerate(them):
+        x, y = i % 12 * 130, i // 12 * 100
+        page.paste(Image.open(path).convert("RGB").crop((box[0], box[1] + 72, box[2] + 5, box[1] + 127)), (x, y))
+        draw.text((x + 2, y + 57), str(value), fill="black", font_size=22)
+        draw.text((x + 68, y + 62), "/".join(said)[:9], fill="red", font_size=13)
+    return page
+
+
+def main() -> None:
+    os.nice(19)
+    from loguru import logger
+    logger.remove()
+    if "all" in sys.argv[1:]:
+        return sweep()
+    took: list[float] = []
+    found = []
+    for name, those in (("the 293", truth()), ("spoon", truth(SPOON))):
+        its = check(name, those, took)
+        print(report(name, its))
+        found += its
+    print(f"\n{1000 * np.median(took):.1f} ms a tile, the slowest {1000 * max(took):.0f}")
+    PAGE.with_name("matcher.jsonl").write_text("".join(json.dumps(r) + "\n" for r in found))
+
+
+if __name__ == "__main__":
+    main()

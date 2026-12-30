@@ -1,12 +1,13 @@
 # The number reader: how it will be made and checked
 
-Status 2026-12-30: prepared, nothing trained. Part of `docs/perception_training_plan.md`.
+Status 2026-12-30: matching is built (`vision/number_reader.py`), nothing trained. Part of `docs/perception_training_plan.md`.
 
 ## What the game draws
 
 The amount on a thumbnail is always set the same way (measured on about 500 of them): the same ten shapes,
 18 px high, 14.6 px apart, a comma 8.4 px, the last digit's middle at a fixed place from the tile's corner,
-and a black outline of about 3 px round every digit. White, green or red, and dimmed when something lies over
+and a black outline of about 3 px round every digit. On the overflow card the comma takes 6.4 px, and on
+the barter panel four digits stand without one. White, green or red, and dimmed when something lies over
 the page. A spoon's handle is bright and upright like a 1, but has no black outline.
 
 The ten shapes and the comma are cut out of the game's own frames, the middle value of 40 or more of each
@@ -35,17 +36,31 @@ test sets.
 convolution layers, and for each of five places counted from the right one of ten digits or "none"; about
 150,000 weights, 0.6 MB, a millisecond or two. The shapes stay the second opinion.
 
-## How it says "unsure"
+## How it says "unsure", and the limits
 
+A fit is 1 when the picture is exactly the shape: light where the digit is, black where its outline is.
 It returns a number only when all of these hold, and otherwise nothing:
 
-1. Every digit fits well, its black outline included.
-2. The second-best digit fits clearly worse, at every place.
-3. The place left of the number clearly holds no digit. This is the test for a lost or an added 1.
-4. Moving the strip by a pixel or two gives the same answer.
-5. With a network: it and the shapes agree.
+| Rule | Limit | On training frames |
+|---|---|---|
+| Every digit fits | 0.93 or more | the worst true digit 0.954, the best "digit" on tiles without a number 0.81 |
+| The second-best digit fits worse by | 0.05 or more | the least 0.073 |
+| No digit or comma fits anywhere 12 to 26 px left or right of the number | under 0.85 | the most 0.824 |
+| The digits are equally bright | within 25% | |
+| It is not at the edge of where it was looked for (16 px across, 14 px up or down) | | |
+| No leading 0, not more than four digits | | |
 
-The limits are set on training runs only: one in five of them is kept aside for that.
+Set on training runs only (2,300 tiles on 490 market pages, 72 overflow cards) and on 5,000 drawn numbers with
+strokes beside them, half of the strokes with a dark edge. None was read wrong, and every one where the saved
+text said otherwise was looked at by eye. **The limits were committed before the test sets were opened.**
+
+The first version looked for the next digit at two fixed spots, and read 3,910 on the overflow card as 910,
+surely: the comma is narrower there. So it looks along the whole stretch now.
+
+**How far the tile's box may be off**: 12 px either way sideways and 6 px up or down change nothing (300 tiles);
+at 12 px up or down up to 7 in 100 become unsure; from 20 px on all are unsure. No shift up to 90 px gave a wrong
+number. A card's picture is taken from the card's top left corner and a tile's from its right edge and top, so a
+box cut short at the bottom does no harm.
 
 ## The check
 

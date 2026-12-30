@@ -1,0 +1,176 @@
+"""The amount printed on a goods thumbnail, read by comparing it with the game's own ten digits.
+
+    read_number(frame, picture_of_card(card))    ->  Reading(value=1181, why="")
+    read_number(frame, picture_of_tile(box))     ->  Reading(value=None, why="a digit of 181 fits badly")
+
+It takes the box of the picture itself, a square of 121 px. `picture_of_card` gives it for a goods card and
+`picture_of_tile` for a tile in the hold, the cart or a dialog. The box may be 12 px off either way.
+
+The game sets every such number the same way: one font, one size, one spacing, white, green, red or dimmed,
+with a black outline. So nothing is learned here. Each shape is laid on the picture and must be light where
+the digit is and BLACK where its outline is. The outline is what tells a 1 from the bright handle of a spoon,
+which the text reader took for one (Silverware's 142 as 1,142).
+
+UNSURE IS AN ANSWER. No number is given when a digit fits badly, when a second digit fits nearly as well, or
+when anything beside the number might be one more digit. The limits were set on training runs only: see
+docs/number_reader_plan.md.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional, Sequence
+
+import numpy as np
+
+_GLYPHS = Path(__file__).resolve().parents[1] / "data" / "reference" / "number_glyphs.npz"
+_SHAPES = "0123456789,"
+_HIGH, _WIDE = 29, 18                 # a shape's own cut; the digits stand on its row 22, middle on column 9
+_DIGIT, _COMMA = 14.6, 7.6            # how much room each takes in the line; the comma 6.4 on the overflow
+_COMMA_GIVE = 2                       # card and 8.4 on a market page, so a thousand is looked for this far round
+_NEXT = (12, 26)                      # a neighbour stands this far off, with a comma between or without
+_PICTURE = 121                        # a thumbnail's side
+
+# Where the last digit's cut begins in the picture, and how far round there it is looked for.
+_LAST_AT = (100, 93)                  # x, y from the picture's top left corner
+_REACH = (16, 14)
+
+_FITS = 0.93                          # a digit is there
+_EMPTY = 0.85                         # no digit is there; between the two nobody knows
+_CLEARER = 0.05                       # by how much the best digit beats the next
+_LIKE_BRIGHT = 0.25                   # all digits of a number are as bright as each other
+
+
+@dataclass(frozen=True)
+class Reading:
+    value: Optional[int]
+    why: str = ""                     # why there is no value
+    fit: float = 0.0                  # the worst digit's fit
+    clearer: float = 0.0              # the least by which a digit beat the next best
+    left: float = 0.0                 # how well anything fits left of the number
+    at: tuple = ()                    # where the last digit was, from where it was looked for
+
+
+@lru_cache(None)
+def _shapes() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For every shape: its light scaled to length 1, and the pixels that count, digit and outline."""
+    with np.load(_GLYPHS) as kept:
+        light = np.stack([kept[f"c{ord(c)}"] for c in _SHAPES]).astype(np.float32)
+    counts = np.zeros(light.shape, bool)
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            if dy * dy + dx * dx <= 6:
+                counts |= np.roll(light > 0.5, (dy, dx), (1, 2))
+    light = np.where(counts, light, 0)
+    size = np.sqrt((light ** 2).sum(axis=(1, 2)))
+    flat = light.reshape(len(light), -1)
+    return flat / size[:, None], counts.reshape(len(light), -1).astype(np.float32), size
+
+
+def picture_of_card(card) -> tuple[int, int, int, int]:
+    """The thumbnail of a goods card, from the card's top left corner: its bottom is what gets cut short."""
+    x, y = int(card.x1) + 9, int(card.y1) + 9
+    return x, y, x + _PICTURE, y + _PICTURE
+
+
+def picture_of_tile(box: Sequence[int]) -> tuple[int, int, int, int]:
+    """The thumbnail of a tile in the hold, the cart or a dialog, from the box the parser gives it. From the
+    RIGHT edge: a tile half slid under the panel's rim keeps that one, and the number stands beside it."""
+    x, y = int(box[2]) - 128, int(box[1]) - 1
+    return x, y, x + _PICTURE, y + _PICTURE
+
+
+def _fits(light: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """How well every shape fits at every place, 0 to 1 whatever the brightness, and how bright it is there."""
+    shapes, counts, size = _shapes()
+    places = np.lib.stride_tricks.sliding_window_view(light, (_HIGH, _WIDE))
+    rows, cols = places.shape[:2]
+    flat = places.reshape(rows * cols, -1)
+    along = flat @ shapes.T
+    whole = np.sqrt((flat ** 2) @ counts.T) + 1e-3
+    return ((along / whole).T.reshape(-1, rows, cols), (along / size).T.reshape(-1, rows, cols))
+
+
+def read_number(frame, tile: Sequence[int]) -> Reading:
+    """The number at the lower right of the thumbnail `tile` (x1, y1, x2, y2) of `frame` (a picture or array)."""
+    x0 = int(tile[0]) + _LAST_AT[0]
+    y0 = int(tile[1]) + _LAST_AT[1]
+    top, right = y0 - _REACH[1], x0 + _REACH[0] + _WIDE + round(_DIGIT + _COMMA) + 2    # and a comma and a digit on
+    left = x0 - _REACH[0] - round(5 * _DIGIT + _COMMA) - 8
+    if hasattr(frame, "crop"):
+        strip = np.asarray(frame.convert("RGB").crop((left, top, right, y0 + _REACH[1] + _HIGH)))
+    else:
+        inside = np.asarray(frame)[max(top, 0):y0 + _REACH[1] + _HIGH, max(left, 0):right]
+        strip = np.zeros((y0 + _REACH[1] + _HIGH - top, right - left, 3), np.uint8)
+        dy, dx = max(-top, 0), max(-left, 0)
+        strip[dy:dy + inside.shape[0], dx:dx + inside.shape[1]] = inside
+    fits, bright = _fits(strip.max(axis=2).astype(np.float32))
+    digits, comma = fits[:10], fits[10]
+
+    # The row is where a digit fits best; the last digit is the rightmost that fits in it.
+    near = digits[:, :, x0 - _REACH[0] - left:][:, :, :2 * _REACH[0] + 1].max(axis=0)
+    row = int(np.unravel_index(near.argmax(), near.shape)[0])
+    there = np.nonzero(near[row] >= _FITS)[0]
+    if not len(there):
+        return Reading(None, "no digit fits", fit=float(near.max()))
+    end = there[-1]
+    end = end - 3 + int(near[row, max(end - 3, 0):end + 1].argmax()) if end >= 3 else int(near[row, :end + 1].argmax())
+    at = (end - _REACH[0], row - _REACH[1])
+    x = float(end + x0 - _REACH[0] - left)
+
+    def best(place: float, reach: int = 1) -> tuple[float, float, int, int]:
+        """The digit that fits best about `place`: its fit, its lead over the next, itself, and where."""
+        found = []
+        for d in range(10):
+            mid = round(place) - (d == 1)
+            lo = max(mid - reach, 0)
+            part = digits[d, row, lo:mid + reach + 1]
+            found.append((float(part.max()), d, lo + int(part.argmax())) if part.size else (0.0, d, 0))
+        found.sort(reverse=True)
+        return found[0][0], found[0][0] - found[1][0], found[0][1], found[0][2]
+
+    def anything(first: float, last: float) -> float:
+        """How well any digit or comma fits anywhere between the two places."""
+        return float(fits[:, row, max(round(first), 0):round(last) + 1].max(initial=0))
+
+    # A box too far to one side shows part of the number, and a part reads as well as the whole.
+    if row in (0, near.shape[0] - 1) or end in (0, near.shape[1] - 1):
+        return Reading(None, "the number is at the edge of where it was looked for", at=at)
+    if anything(x + _NEXT[0], x + _NEXT[1]) > _EMPTY:
+        return Reading(None, "there may be one more digit on the right", at=at)
+
+    text, fit, clearer, lights = "", 1.0, 1.0, []
+    x += int(digits[:, row, round(x)].argmax()) == 1
+    while True:
+        f, lead, d, col = best(x, _COMMA_GIVE if len(text) == 3 else 1)
+        fit, clearer, text = min(fit, f), min(clearer, lead), str(d) + text
+        lights.append(float(bright[d, row, col]))
+        middle = col + (d == 1)
+        x = middle if len(text) == 4 else 0.5 * (x + middle)       # follow the line, without jumping about
+        if len(text) == 5:
+            return Reading(None, f"more digits than an amount has: {text}", fit, clearer, 1.0, at)
+        # The next digit stands beside this one; the fourth beyond a comma, except on the barter panel.
+        step, spot = _DIGIT, round(x - _DIGIT / 2 - _COMMA / 2)
+        if len(text) == 3 and comma[row, spot - 2:spot + 3].max() >= _FITS:
+            step += _COMMA
+        if best(x - step, _COMMA_GIVE if len(text) == 3 else 1)[0] >= _FITS:
+            x -= step
+            continue
+        rest = anything(x - _NEXT[1], x - _NEXT[0])
+        break
+
+    def unsure(why: str) -> Reading:
+        return Reading(None, why, fit, clearer, rest, at)
+
+    if fit < _FITS:
+        return unsure(f"a digit of {text} fits badly")
+    if clearer < _CLEARER:
+        return unsure(f"a digit of {text} could be another")
+    if rest > _EMPTY:
+        return unsure(f"there may be one more digit left of {text}")
+    if min(lights) < (1 - _LIKE_BRIGHT) * max(lights):
+        return unsure(f"the digits of {text} are not equally bright")
+    if len(text) > 1 and text[0] == "0":
+        return unsure(f"{text} begins with a 0")
+    return Reading(int(text), "", fit, clearer, rest, at)
