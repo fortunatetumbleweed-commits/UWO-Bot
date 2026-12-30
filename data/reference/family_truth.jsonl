@@ -527,3 +527,6 @@
 {"run": "trace_to_london_2026-12-29T19-08-50", "family": "world_map", "screen": "world map", "frames": ["frame_0006.png", "frame_0008.png"]}
 {"run": "trace_to_london_2026-12-29T19-08-50", "family": "transient", "screen": "dialog or notice", "frames": ["frame_0009.png", "frame_0010.png", "frame_0011.png", "frame_0012.png", "frame_0013.png"]}
 {"run": "trace_to_london_2026-12-29T19-08-50", "family": "sea", "screen": "sea", "frames": ["frame_0014.png", "frame_0015.png", "frame_0016.png", "frame_0017.png", "frame_0018.png"]}
+{"run": "trace_barter_cmd_2026-09-05T15-50-34", "family": "transient", "screen": "reward over a market", "frames": ["frame_0046.png", "frame_0047.png", "frame_0421.png", "frame_0422.png"]}
+{"run": "trace_barter_cmd_2026-09-15T16-00-01", "family": "transient", "screen": "reward over a market", "frames": ["frame_0161.png"]}
+{"run": "trace_barter_cmd_2026-12-25T06-48-25", "family": "transient", "screen": "reward over a market", "frames": ["frame_0556.png"]}

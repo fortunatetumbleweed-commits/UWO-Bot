@@ -244,3 +244,100 @@
 {"run": "trace_barter_cmd_2026-12-19T10-22-15", "family": "world_map", "screen": "world map, keyboard up", "frames": ["frame_0024.png"]}
 {"run": "trace_barter_cmd_2026-12-20T12-24-02", "family": "world_map", "screen": "world map, keyboard up", "frames": ["frame_0102.png"]}
 {"run": "trace_barter_cmd_2026-12-21T19-27-57", "family": "world_map", "screen": "world map, keyboard up", "frames": ["frame_0030.png"]}
+{"run": "trace_barter_cmd_2026-09-08T11-27-14", "family": "transient", "screen": "reward over a market", "frames": ["frame_0685.png"]}
+{"run": "trace_barter_cmd_2026-09-08T16-06-58", "family": "transient", "screen": "reward over a market", "frames": ["frame_0062.png"]}
+{"run": "trace_barter_cmd_2026-09-09T18-14-38", "family": "transient", "screen": "reward over a market", "frames": ["frame_0052.png"]}
+{"run": "trace_barter_cmd_2026-09-10T21-29-21", "family": "transient", "screen": "reward over a market", "frames": ["frame_0265.png"]}
+{"run": "trace_barter_cmd_2026-09-11T13-47-33", "family": "transient", "screen": "reward over a market", "frames": ["frame_0612.png"]}
+{"run": "trace_barter_cmd_2026-09-11T22-20-41", "family": "transient", "screen": "reward over a market", "frames": ["frame_0547.png"]}
+{"run": "trace_barter_cmd_2026-09-12T12-02-11", "family": "transient", "screen": "reward over a market", "frames": ["frame_0113.png"]}
+{"run": "trace_barter_cmd_2026-09-15T13-54-29", "family": "transient", "screen": "reward over a market", "frames": ["frame_0025.png"]}
+{"run": "trace_barter_cmd_2026-09-15T16-53-46", "family": "transient", "screen": "reward over a market", "frames": ["frame_0401.png"]}
+{"run": "trace_barter_cmd_2026-09-27T20-11-05", "family": "transient", "screen": "reward over a market", "frames": ["frame_0406.png"]}
+{"run": "trace_barter_cmd_2026-10-11T17-54-49", "family": "transient", "screen": "reward over a market", "frames": ["frame_0028.png"]}
+{"run": "trace_barter_cmd_2026-12-13T23-57-24", "family": "transient", "screen": "reward over a market", "frames": ["frame_0048.png"]}
+{"run": "trace_barter_cmd_2026-12-22T21-17-25", "family": "transient", "screen": "reward over a market", "frames": ["frame_0342.png"]}
+{"run": "trace_barter_cmd_2026-12-24T20-43-40", "family": "transient", "screen": "reward over a market", "frames": ["frame_0326.png"]}
+{"run": "trace_barter_cmd_2026-12-25T19-46-54", "family": "transient", "screen": "reward over a market", "frames": ["frame_0454.png"]}
+{"run": "trace_barter_cmd_2026-12-26T21-14-14", "family": "transient", "screen": "reward over a market", "frames": ["frame_0570.png"]}
+{"run": "trace_barter_cmd_2026-12-27T21-09-55", "family": "transient", "screen": "reward over a market", "frames": ["frame_0284.png"]}
+{"run": "trace_barter_cmd_2026-12-29T00-01-09", "family": "transient", "screen": "reward over a market", "frames": ["frame_0123.png"]}
+{"run": "trace_barter_cmd_2026-12-29T09-26-10", "family": "transient", "screen": "reward over a market", "frames": ["frame_0079.png"]}
+{"run": "trace_barter_cmd_2026-12-30T09-16-58", "family": "transient", "screen": "reward over a market", "frames": ["frame_0198.png"]}
+{"run": "trace_barter_cmd_2026-09-08T23-31-27", "family": "transient", "screen": "offer over a port", "frames": ["frame_0040.png", "frame_0060.png", "frame_0073.png", "frame_0077.png"]}
+{"run": "trace_barter_cmd_2026-09-11T13-47-33", "family": "transient", "screen": "offer over a port", "frames": ["frame_0037.png", "frame_0592.png"]}
+{"run": "trace_barter_cmd_2026-09-14T16-17-38", "family": "transient", "screen": "offer over a port", "frames": ["frame_0019.png", "frame_0020.png"]}
+{"run": "trace_barter_cmd_2026-12-21T19-52-29", "family": "transient", "screen": "offer over a port", "frames": ["frame_0064.png", "frame_0123.png"]}
+{"run": "trace_investment_2026-12-15T08-41-19", "family": "transient", "screen": "offer over a port", "frames": ["frame_0137.png"]}
+{"run": "trace_investment_2026-12-15T10-51-53", "family": "transient", "screen": "offer over a port", "frames": ["frame_0003.png", "frame_0047.png"]}
+{"run": "trace_investment_2026-12-15T11-09-53", "family": "transient", "screen": "offer over a port", "frames": ["frame_0004.png"]}
+{"run": "trace_barter_cmd_2026-08-31T21-26-08", "family": "transient", "screen": "black or loading", "frames": ["frame_0032.png"]}
+{"run": "trace_barter_cmd_2026-09-01T22-52-30", "family": "transient", "screen": "black or loading", "frames": ["frame_0076.png"]}
+{"run": "trace_barter_cmd_2026-09-04T20-46-30", "family": "transient", "screen": "black or loading", "frames": ["frame_0030.png"]}
+{"run": "trace_barter_cmd_2026-09-05T11-17-08", "family": "transient", "screen": "black or loading", "frames": ["frame_0172.png"]}
+{"run": "trace_barter_cmd_2026-09-06T13-45-54", "family": "transient", "screen": "black or loading", "frames": ["frame_0058.png"]}
+{"run": "trace_barter_cmd_2026-09-06T16-21-00", "family": "transient", "screen": "black or loading", "frames": ["frame_0058.png"]}
+{"run": "trace_barter_cmd_2026-09-06T21-45-01", "family": "transient", "screen": "black or loading", "frames": ["frame_0127.png"]}
+{"run": "trace_barter_cmd_2026-09-07T12-37-53", "family": "transient", "screen": "black or loading", "frames": ["frame_0074.png"]}
+{"run": "trace_barter_cmd_2026-09-07T15-20-16", "family": "transient", "screen": "black or loading", "frames": ["frame_0253.png"]}
+{"run": "trace_barter_cmd_2026-09-07T18-39-25", "family": "transient", "screen": "black or loading", "frames": ["frame_0027.png"]}
+{"run": "trace_barter_cmd_2026-09-08T11-27-14", "family": "transient", "screen": "black or loading", "frames": ["frame_0571.png"]}
+{"run": "trace_barter_cmd_2026-09-08T18-48-40", "family": "transient", "screen": "black or loading", "frames": ["frame_0096.png"]}
+{"run": "trace_barter_cmd_2026-09-09T18-14-38", "family": "transient", "screen": "black or loading", "frames": ["frame_0151.png"]}
+{"run": "trace_barter_cmd_2026-09-10T19-51-18", "family": "transient", "screen": "black or loading", "frames": ["frame_0168.png"]}
+{"run": "trace_barter_cmd_2026-09-15T13-54-29", "family": "transient", "screen": "black or loading", "frames": ["frame_0407.png"]}
+{"run": "trace_barter_cmd_2026-09-15T16-53-46", "family": "transient", "screen": "black or loading", "frames": ["frame_0062.png"]}
+{"run": "trace_barter_cmd_2026-10-11T17-54-49", "family": "transient", "screen": "black or loading", "frames": ["frame_0048.png"]}
+{"run": "trace_barter_cmd_2026-12-13T21-59-56", "family": "transient", "screen": "black or loading", "frames": ["frame_0057.png"]}
+{"run": "trace_barter_cmd_2026-12-14T15-11-34", "family": "transient", "screen": "black or loading", "frames": ["frame_0129.png"]}
+{"run": "trace_barter_cmd_2026-12-14T21-00-10", "family": "transient", "screen": "black or loading", "frames": ["frame_0055.png"]}
+{"run": "trace_barter_cmd_2026-12-18T19-19-41", "family": "transient", "screen": "black or loading", "frames": ["frame_0073.png"]}
+{"run": "trace_barter_cmd_2026-12-19T09-02-27", "family": "transient", "screen": "black or loading", "frames": ["frame_0083.png"]}
+{"run": "trace_barter_cmd_2026-12-21T19-52-29", "family": "transient", "screen": "black or loading", "frames": ["frame_0077.png"]}
+{"run": "trace_barter_cmd_2026-12-22T08-31-59", "family": "transient", "screen": "black or loading", "frames": ["frame_0101.png"]}
+{"run": "trace_barter_cmd_2026-12-22T14-00-32", "family": "transient", "screen": "black or loading", "frames": ["frame_0638.png"]}
+{"run": "trace_barter_cmd_2026-12-22T19-23-17", "family": "transient", "screen": "black or loading", "frames": ["frame_0073.png"]}
+{"run": "trace_barter_cmd_2026-12-22T21-17-25", "family": "transient", "screen": "black or loading", "frames": ["frame_0319.png"]}
+{"run": "trace_barter_cmd_2026-12-26T21-14-14", "family": "transient", "screen": "black or loading", "frames": ["frame_0381.png"]}
+{"run": "trace_barter_cmd_2026-12-28T21-30-34", "family": "transient", "screen": "black or loading", "frames": ["frame_0643.png"]}
+{"run": "trace_barter_cmd_2026-12-29T10-53-46", "family": "transient", "screen": "black or loading", "frames": ["frame_0366.png"]}
+{"run": "trace_barter_cmd_2026-12-30T05-44-16", "family": "transient", "screen": "black or loading", "frames": ["frame_0066.png"]}
+{"run": "trace_barter_cmd_2026-12-30T11-53-18", "family": "transient", "screen": "black or loading", "frames": ["frame_0089.png"]}
+{"run": "trace_canal_2026-12-26T20-24-36", "family": "transient", "screen": "black or loading", "frames": ["frame_0005.png"]}
+{"run": "trace_investment_2026-12-13T14-43-45", "family": "transient", "screen": "black or loading", "frames": ["frame_0395.png"]}
+{"run": "trace_investment_2026-12-15T08-41-19", "family": "transient", "screen": "black or loading", "frames": ["frame_0023.png"]}
+{"run": "trace_investment_2026-12-16T23-17-52", "family": "transient", "screen": "black or loading", "frames": ["frame_0020.png"]}
+{"run": "trace_investment_2026-12-17T10-51-08", "family": "transient", "screen": "black or loading", "frames": ["frame_0022.png"]}
+{"run": "trace_investment_2026-12-17T14-00-18", "family": "transient", "screen": "black or loading", "frames": ["frame_0074.png"]}
+{"run": "trace_investment_2026-12-26T11-33-09", "family": "transient", "screen": "black or loading", "frames": ["frame_1179.png"]}
+{"run": "trace_route_2026-12-28T14-29-25", "family": "transient", "screen": "black or loading", "frames": ["frame_0052.png"]}
+{"run": "trace_barter_cmd_2026-08-24T19-46-56", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0003.png"]}
+{"run": "trace_barter_cmd_2026-09-01T22-52-30", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0027.png"]}
+{"run": "trace_barter_cmd_2026-09-03T11-49-00", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0030.png"]}
+{"run": "trace_barter_cmd_2026-09-09T15-44-06", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0061.png"]}
+{"run": "trace_barter_cmd_2026-09-10T21-29-21", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0018.png"]}
+{"run": "trace_barter_cmd_2026-09-16T21-44-49", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0098.png"]}
+{"run": "trace_barter_cmd_2026-12-13T21-59-56", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0047.png"]}
+{"run": "trace_barter_cmd_2026-12-13T22-32-53", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0004.png"]}
+{"run": "trace_barter_cmd_2026-12-13T22-50-42", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0016.png"]}
+{"run": "trace_barter_cmd_2026-12-13T23-17-06", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0105.png"]}
+{"run": "trace_barter_cmd_2026-12-14T11-40-29", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0017.png"]}
+{"run": "trace_barter_cmd_2026-12-14T16-42-40", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0084.png"]}
+{"run": "trace_barter_cmd_2026-12-19T00-03-47", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0018.png"]}
+{"run": "trace_barter_cmd_2026-12-22T07-52-30", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0002.png"]}
+{"run": "trace_barter_cmd_2026-12-22T20-43-55", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0007.png"]}
+{"run": "trace_barter_cmd_2026-12-25T19-46-54", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0004.png"]}
+{"run": "trace_barter_cmd_2026-12-27T12-10-05", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0608.png"]}
+{"run": "trace_barter_cmd_2026-12-28T21-30-34", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0004.png"]}
+{"run": "trace_barter_cmd_2026-12-29T09-04-22", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0025.png"]}
+{"run": "trace_boom_2026-12-28T21-13-03", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0006.png"]}
+{"run": "trace_invest_dry_wrong_building_2026-12-12T19-38-54", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0015.png"]}
+{"run": "trace_investment_2026-12-13T12-31-17", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0021.png"]}
+{"run": "trace_investment_2026-12-13T13-04-48", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0006.png"]}
+{"run": "trace_investment_2026-12-13T13-15-08", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0024.png"]}
+{"run": "trace_investment_2026-12-13T14-43-45", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0382.png"]}
+{"run": "trace_investment_2026-12-13T16-15-12", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0026.png"]}
+{"run": "trace_investment_2026-12-16T17-46-12", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0050.png"]}
+{"run": "trace_investment_2026-12-16T19-46-06", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0087.png"]}
+{"run": "trace_investment_2026-12-17T14-55-17", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0004.png"]}
+{"run": "trace_investment_dry_2026-12-13T01-07-18", "family": "port_overworld", "screen": "port, sunlit", "frames": ["frame_0003.png"]}
