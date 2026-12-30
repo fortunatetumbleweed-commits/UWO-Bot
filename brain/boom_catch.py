@@ -4,8 +4,8 @@ The good comes from a port's market or from a village's barter (user, 2026-12-27
 window says which. Either way the mission is one the bot already runs: buy or barter, sail, sell. What
 is added is its end, `brain.boom_runner`, which sells at a boom's price or not at all.
 
-THREE REASONS TO STAY HOME, asked before anything is bought: a barter mission is unfinished, the fleet
-cannot be there in time, or the profit is under `MIN_PROFIT`.
+FOUR REASONS TO STAY HOME, asked before anything is bought: a barter mission is unfinished, a unit
+sells for under `MIN_PRICE`, the fleet cannot be there in time, or the profit is under `MIN_PROFIT`.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from brain import boom_watch, mission_progress
 from brain.sea_distance import port_position, village_position
 from memory.places import fold_name
 
+MIN_PRICE = 300_000            # ducats a unit; a boom at 70k is not worth the run (user, 2026-12-29)
 MIN_PROFIT = 300_000_000
 # What a barter's materials cost, blue gems aside: cookies 56M, Balas Ruby 73M (2026-12-27).
 LOAD_RATIO = 0.84          # the trade goods' share of the hold: 4,536 of 5,401 went in at Portobelo
@@ -60,6 +61,8 @@ def catch(boom: dict, offer: dict, fleet_at: Optional[str], *, dry_run: bool = F
     unfinished = mission_progress.current()
     if unfinished:
         return no(f"a barter mission to {unfinished.get('village')} is unfinished")
+    if offer["low"] < MIN_PRICE:
+        return no(f"it sells for {offer['low']:,} a unit, under {MIN_PRICE:,}")
     here, there, started = port_position(fleet_at), port_position(boom["port"]), \
         boom_watch.start_of(clock())
     if here is None or there is None:

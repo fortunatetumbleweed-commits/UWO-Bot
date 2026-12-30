@@ -132,6 +132,7 @@ goes. Every look is a line in `memory/knowledge/booms.jsonl`. `brain/boom_catch.
   fill, at the pace others are selling: while any is left it takes the whole cargo (user, 2026-12-28). A chart day is
   56 s and a leg 7 min, fitted to 81 voyages of December 2026; the game's own days are about 0.77 of
   the chart's; a voyage through a canal is two legs;
+- a unit sells for under 300,000 ducats, by the low end of the price range (user, 2026-12-29);
 - the profit is under 300M. A port good fills the hold, at its ordinary price at the dearest;
   a barter's materials are put at 75M.
 

@@ -161,7 +161,7 @@ class TestTheCommand:
 
 class TestTheDecision:
     BOOM = {"port": "Riga", "good": "Ginger", "low": 1450, "high": 1900, "left": 97}
-    OFFER = {"good": "Ginger", "low": 200_000, "high": 200_000, "ports": ["Visby"], "villages": []}
+    OFFER = {"good": "Ginger", "low": 400_000, "high": 400_000, "ports": ["Visby"], "villages": []}
 
     def _catch(self, boom=None, offer=None, at="Gdansk", minutes=5, dry_run=True, unfinished=None,
                hold=None, **kw):
@@ -178,7 +178,7 @@ class TestTheDecision:
         assert not run.called
 
     @pytest.mark.parametrize("change, why", [
-        (dict(offer={"low": 9_000}), "profit would be about"),
+        (dict(offer={"low": 70_000, "high": 310_000}), "under 300,000"),
         (dict(minutes=85), "past the 90"),
         (dict(boom={"left": 5}, minutes=62), "5% is left"),
         (dict(at="Nagasaki", minutes=55), "past the 90"),
@@ -253,7 +253,7 @@ class TestTheDecision:
 
     def test_and_is_refused_before_anything_is_bought(self):
         assert "dry run" in self._village(dry_run=True, route=("Kochi",))[0]["reason"]
-        assert "profit" in self._village(route=("Kochi",), low=20_000)[0]["reason"]
+        assert "profit" in self._village(route=("Kochi",), output=600)[0]["reason"]
         assert "past the 90" in self._village(route=("London",))[0]["reason"]
         r, _ = self._village(route=("Kochi",), hold={"holiday cookie": 900})
         assert "holiday cookie is aboard" in r["reason"] and not r["sailed"]
