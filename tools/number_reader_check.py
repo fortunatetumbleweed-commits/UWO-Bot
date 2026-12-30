@@ -5,6 +5,7 @@
                                                  # and the saved text says otherwise go on a page to look at
 
     python -m tools.number_reader_check lines    # the days left at sea and the menu's water and food, both of these
+    python -m tools.number_reader_check materials    # the 91 px tiles of the Trade List, both of these
 
 The tile a number stands on is found on the frame: a goods card by `detect_goods_tiles`, any other tile by the
 box saved from the parse, or on the discard card and the barter panel by `thumbnails`. `python -m tools.number_today` must have run first; its readings are the other column.
@@ -222,6 +223,56 @@ def check_lines() -> None:
     print(f"not as saved: {len(differ)}, {len(kinds)} different, {len(some)} of them on lines.png")
 
 
+def check_materials() -> None:
+    """On both check sets, then every 91 px tile of the held-back Trade Lists."""
+    today = {(r["set"], r["n"]): r["verdict"] for r in map(json.loads, TODAY.read_text().splitlines())}
+    took = []
+    for name, those in (("the 293", truth()), ("spoon", truth(SPOON))):
+        old, new = Counter(), Counter()
+        for row in (r for r in those if r["kind"] == "material"):
+            frame = np.asarray(Image.open(frame_path(row["frame"])).convert("RGB"))
+            x, y = (row["box"][0] + row["box"][2]) / 2, (row["box"][1] + row["box"][3]) / 2
+            box = next((b for b in thumbnails(frame, side=91) if b[0] - 5 < x < b[2] + 5 and b[1] < y < b[3] + 5), None)
+            start = time.perf_counter()
+            read = read_number(frame, box) if box else Reading(None, "no tile was found here")
+            took.append(time.perf_counter() - start)
+            verdict = "unsure" if read.value is None else "right" if str(read.value) == row["value"].replace(",", "") else "wrong"
+            old[today[name, row["n"]]] += 1
+            new[verdict] += 1
+            if verdict != "right":
+                print(name, row["n"], row["value"], verdict, read.value, read.why)
+        print(f"{name}: today {dict(old)}, matcher {dict(new)}")
+    print(f"{1000 * np.median(took):.1f} ms, the slowest {1000 * max(took):.0f}")
+
+    count, other = Counter(), {}
+    for row, path in rows():
+        if not (row["held_back"] and row["elements"]):
+            continue
+        elements = json.loads(path.with_suffix(".json").read_text())["omni"]
+        if not any("trade list" in e["label"].lower() for e in elements):
+            continue
+        frame = np.asarray(Image.open(path).convert("RGB"))
+        for box in thumbnails(frame, side=91):
+            read = read_number(frame, box)
+            said = {re.sub(r"\D", "", e["label"]) for e in elements if re.fullmatch(r"[\d,.]+", e["label"])
+                    and box[0] - 3 < (e["x1"] + e["x2"]) / 2 < box[2] + 3 and box[1] + 55 < (e["y1"] + e["y2"]) / 2 < box[3] + 3}
+            what = ("unsure" if read.value is None else "none saved" if not said
+                    else "as saved" if str(read.value) in said else "saved differs")
+            count[what] += 1
+            if what != "as saved":
+                other.setdefault((path.parent.name, read.value, box[1] // 60), (str(path), box, read.value, sorted(said)))
+    some = random.Random(0).sample(list(other.values()), min(SHOWN, len(other)))
+    page = Image.new("RGB", (12 * 130, max(1, -(-len(some) // 12)) * 120), "white")
+    draw = ImageDraw.Draw(page)
+    for i, (path, box, value, said) in enumerate(some):
+        x, y = i % 12 * 130, i // 12 * 120
+        page.paste(Image.open(path).convert("RGB").crop((box[0], box[1] + 40, box[2] + 2, box[3] + 2)).resize((126, 72)), (x, y))
+        draw.text((x + 2, y + 74), str(value), fill="black", font_size=22)
+        draw.text((x + 68, y + 80), "/".join(said)[:9], fill="red", font_size=13)
+    page.save(PAGE.with_name("materials.png"))
+    print(dict(count), f"{len(other)} different ones not as saved, {len(some)} of them on materials.png")
+
+
 def _page(them: list[tuple]) -> Image.Image:
     page = Image.new("RGB", (12 * 130, max(1, -(-len(them) // 12)) * 100), "white")
     draw = ImageDraw.Draw(page)
@@ -241,6 +292,8 @@ def main() -> None:
         return sweep()
     if "lines" in sys.argv[1:]:
         return check_lines()
+    if "materials" in sys.argv[1:]:
+        return check_materials()
     took: list[float] = []
     found = []
     for name, those in (("the 293", truth()), ("spoon", truth(SPOON))):

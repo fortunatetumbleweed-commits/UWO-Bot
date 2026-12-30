@@ -15,7 +15,7 @@ AT = (40, 40)                                    # where the picture stands in t
 def _frame(strip):
     """The strip in its place on a thumbnail, on a cream card."""
     frame = np.full((220, 260, 3), (216, 206, 196), np.uint8)
-    x, y = AT[0] + nr._LAST_AT[0] - 92, AT[1] + nr._LAST_AT[1] - 9
+    x, y = AT[0] + nr._LARGE.last_at[0] - 92, AT[1] + nr._LARGE.last_at[1] - 9
     frame[y:y + 42, x:x + 119] = strip[:42]
     return frame
 
@@ -93,3 +93,32 @@ def test_the_picture_beside_a_line_is_the_nearest_on_its_left():
     found = nr.thumbnails(_card())
     assert nr.picture_beside(found, Line(x1=540, y1=140, x2=700, y2=165)) == found[1]
     assert nr.picture_beside(found, Line(x1=540, y1=300, x2=700, y2=330)) is None
+
+
+def _small(text, beside=False, seed=0):
+    """A material's tile on a Trade List: the same number, 0.74 as large, at its own place."""
+    from PIL import Image
+    strip = t.draw(text, _ground(), random.Random(seed), "white", beside)
+    strip = np.asarray(Image.fromarray(strip).resize((88, 33), Image.BICUBIC))
+    frame = np.full((200, 200, 3), 230, np.uint8)
+    frame[101:131, 44:131] = strip[:30, :87]
+    return frame, (40, 40, 131, 131)
+
+
+@pytest.mark.parametrize("text", ["7", "26", "88", "100", "101", "146", "166", "1,014"])
+def test_the_smaller_number_of_a_trade_list_is_read(text):
+    assert nr.read_number(*_small(text)).value == int(text.replace(",", ""))
+
+
+def test_a_stroke_beside_the_smaller_number_is_never_a_digit():
+    rng = random.Random(8)
+    for seed in range(100):
+        text = t.an_amount(rng)
+        assert nr.read_number(*_small(text, True, seed)).value in (None, int(text.replace(",", "")))
+
+
+def test_the_smaller_pictures_are_found_apart_from_the_larger():
+    frame = _card()
+    frame[300:391, 200:291] = 60
+    assert nr.thumbnails(frame, side=91) == [(200, 300, 291, 391)]
+    assert len(nr.thumbnails(frame)) == 2

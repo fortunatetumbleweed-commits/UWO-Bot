@@ -121,6 +121,22 @@ disagreement with the saved text was looked at. **Committed before the check row
 lines from different runs; in the menu by 8 px sideways and 6 up or 4 down. Beyond that it is unsure: no shift
 up to 150 px gave a wrong number.
 
+Read once with the limits fixed (`python -m tools.number_reader_check lines`): 18 of 18 days (today's reader 17) and
+6 of 6 of water and food (today's 4), few as they are. On the held-back frames 377 lines: 335 as saved, 1 unsure, and
+the other 41 (28 different) are all right by eye.
+
+## The 91 px tiles of the Trade List
+
+Found by `thumbnails(frame, side=91)`; a row cut by the edge of the list is not square and is left out.
+`read_number` tells the size from the box. The shapes are the same ones, 0.74 as large, each half a pixel apart
+(`python -m tools.train_number_reader small`): digits cut from training frames fit them 0.98 to 0.99. The numbers are
+always white, so the darkest colour is looked at, in which gold and honey are dark.
+
+Limits as for the large tiles, but nothing beside the number may fit 0.90 or more: Candle's white paper fits up to
+0.86, and the worst true digit 0.94. On 1,051 training tiles: 998 read, none wrong (238 as saved, the rest by eye,
+each different number once), 26 unsure, 27 no number tiles. On 6,000 drawn ones, half with strokes: none wrong.
+The box may be 8 px off either way; beyond that it is unsure, and no shift up to 60 px gave a wrong number.
+
 ## Order
 
 Thumbnails on 121 px tiles; then the 91 px tiles of the Trade List, whose shapes are cut at their own size;

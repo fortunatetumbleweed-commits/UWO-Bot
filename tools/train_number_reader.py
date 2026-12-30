@@ -1,6 +1,7 @@
 """The pictures the number reader is trained on: numbers drawn as the game draws them, on its own thumbnails.
 
     python -m tools.train_number_reader glyphs    # cut the ten digits and the comma out of recorded frames
+    python -m tools.train_number_reader small     # and make them 0.74 as large, for the tiles of 91 px
     python -m tools.train_number_reader sheet     # data/reports/number_check/drawn.png: drawn beside real
 
 NOT TRAINED YET: there is no model here. The plan is in docs/number_reader_plan.md.
@@ -114,6 +115,17 @@ def cut_glyphs(enough: int = 40) -> dict[str, np.ndarray]:
     return {c: np.clip(np.median(v, axis=0) / 255, 0, 1) for c, v in seen.items()}
 
 
+def small_glyphs() -> dict[str, np.ndarray]:
+    """The shapes as they stand on the 91 px tiles of a Trade List: the same ones, 0.74 as large (against digits cut
+    from training frames they fit 0.98 to 0.99). Four of each, half a pixel apart, which matters at this size."""
+    high, wide = np.mgrid[0:22, 0:14]
+    with np.load(GLYPHS) as kept:
+        return {name: np.stack([ndimage.map_coordinates(
+            ndimage.gaussian_filter(kept[name].astype(float), 0.5),
+            [(high + 0.5 - 17 - down) / 0.74 + 21.5, (wide + 0.5 - 7 - right) / 0.74 + 8.5], order=1)
+            for down in (0, 0.5) for right in (0, 0.5)]).astype(np.float32) for name in kept}
+
+
 def strip_at(frame: np.ndarray, e: dict) -> np.ndarray:
     """The strip a number that was read stands in."""
     right, foot = e["x2"] + 6, e["y2"] + 7
@@ -206,6 +218,8 @@ def sheet(count: int = 20, seed: int = 1) -> Image.Image:
 def main() -> None:
     if sys.argv[1:] == ["glyphs"]:
         np.savez_compressed(GLYPHS, **{f"c{ord(c)}": g.astype(np.float32) for c, g in cut_glyphs().items()})
+    elif sys.argv[1:] == ["small"]:
+        np.savez_compressed(GLYPHS.with_name("number_glyphs_small.npz"), **small_glyphs())
     elif sys.argv[1:] == ["sheet"]:
         PAGE.parent.mkdir(parents=True, exist_ok=True)
         sheet().save(PAGE.with_name("drawn.png"))
