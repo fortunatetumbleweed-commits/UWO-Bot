@@ -14,7 +14,8 @@ it was meant to be and no worse anywhere else (`tools.measure_family_classifier`
 
 `data/reference/family_added.jsonl` names more pictures, from the recorded runs: the screens the model
 in use gets wrong. The checkpoint's `trained_on` lists every run a picture came from, and `started_from`
-the model it began as.
+the model it began as. `data/reference/family_set_fixes.jsonl` puts right labels in the set itself, by
+picture number: the "City / Entering" screen and the arrival card are no port.
 
     python -m tools.finetune_family_classifier
 """
@@ -36,6 +37,7 @@ from tools.train_family_classifier import _device, build_model
 MODELS = Path("data/models")
 SET = MODELS / "family_classifier_set.npz"
 ADDED = HERE / "data/reference/family_added.jsonl"
+FIXES = HERE / "data/reference/family_set_fixes.jsonl"
 IN_USE = MODELS / "family_classifier.pt"
 OUT = MODELS / "family_classifier.new.pt"
 
@@ -43,6 +45,17 @@ OUT = MODELS / "family_classifier.new.pt"
 # screens got worse (97 of 131 right, against 118) while the maps got better.
 LEARNING_RATE, EPOCHS, BATCH = 5e-5, 5, 32
 TRUSTED = 0.7       # brain.perceive._FAMILY_TRUST_FLOOR
+
+
+def corrected(families: np.ndarray) -> list[str]:
+    """The set's families, with the labels found to be wrong put right."""
+    families = [str(f) for f in families]
+    for fix in map(json.loads, FIXES.open()):
+        for i in fix["pictures"]:
+            if families[i] != fix["was"]:
+                raise SystemExit(f"picture {i} is {families[i]}, not {fix['was']}: this is another set")
+            families[i] = fix["family"]
+    return families
 
 
 def added() -> tuple[np.ndarray, list[str], list[str]]:
@@ -99,7 +112,7 @@ def main() -> int:
     old = torch.load(IN_USE, map_location="cpu", weights_only=False)
     classes, device = old["classes"], _device()
     x = torch.from_numpy(data["images"]).permute(0, 3, 1, 2).contiguous()
-    y = torch.tensor([classes.index(f) for f in data["families"]])
+    y = torch.tensor([classes.index(f) for f in corrected(data["families"])])
     test = torch.tensor([held_back(str(r)) for r in data["runs"]])
     more, families, runs = added()
     train_x = torch.cat([x[~test], torch.from_numpy(more).permute(0, 3, 1, 2)])
