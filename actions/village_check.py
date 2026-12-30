@@ -604,6 +604,64 @@ def _panel_bounds(elements):
             max(b for _, b in spans) + _PANEL_MARGIN)
 
 
+def _badge_digits(frame, badge) -> str:
+    """A row's quantity read from a crop of its digits alone. "" when none is found. `badge` is the
+    number's box or its whole tile: both end where the number does, at the bottom right.
+
+    The digits are white, stand on one line and are the last thing on it; what the picture has of
+    white is elsewhere. The number is cut out in its own colours: white alone breaks a 4 into a 1.
+    A digit too broken to join the line is left out, so this may read short but never long."""
+    import re as _re
+
+    import numpy as _np
+    from scipy import ndimage as _nd
+    from vision.ocr import _get_reader
+
+    tile = frame.crop((int(badge.x2) - 100, int(badge.y2) - 70, int(badge.x2) + 8, int(badge.y2) + 8))
+    white = _np.asarray(tile.convert("RGB")).min(axis=2) > _BADGE_WHITE
+    high, wide = white.shape
+    marks = [(y.start, y.stop, x.start, x.stop)
+             for y, x in _nd.find_objects(_nd.label(white, _np.ones((3, 3)))[0])]
+    marks = [m for m in marks if m[0] > high * 0.5 and m[1] < high and m[3] < wide]
+    whole = [m for m in marks if 8 <= m[1] - m[0] <= high * 0.3]
+    if not whole:
+        return ""
+    last = max(whole, key=lambda m: m[3])
+    gap = (last[1] - last[0]) * 0.6
+    marks = [m for m in marks if m[0] >= last[0] - 2 and m[1] <= last[1] + 2]
+    left, right = last[2], last[3]
+    for _ in marks:                                        # each pass joins the next digit
+        near = [m for m in marks if m[3] >= left - gap and m[2] <= right + gap]
+        left, right = min([left] + [m[2] for m in near]), max([right] + [m[3] for m in near])
+    crop = tile.crop((left - 4, last[0] - 4, right + 4, last[1] + 4))
+    crop = crop.resize((crop.width * 4, crop.height * 4), Image.LANCZOS)
+    read = _get_reader().readtext(_np.array(crop), detail=0, allowlist="0123456789,")
+    return _re.sub(r"\D", "", "".join(read))
+
+
+def restore_dropped_digits(frame, elements) -> list:
+    """A quantity that lost its first digit in the whole-frame parse gets it back from its tile.
+
+    Live 2026-12-30: Silverware's 146 at Nubia Village came back as 46, beside the forks. A third of
+    the Silverware was bought, and the barter of two days ended after four rounds."""
+    import copy
+
+    from loguru import logger
+
+    qtys = {id(e) for e in _qty_elements(elements)}
+    out = []
+    for e in elements:
+        if id(e) in qtys:
+            had = "".join(c for c in e.label if c.isdigit())
+            seen = _badge_digits(frame, e)
+            if len(seen) > len(had) and seen.endswith(had):
+                logger.warning(f"[village_check] a quantity read {had}; its own digits say {seen}")
+                e = copy.copy(e)
+                e.label = seen
+        out.append(e)
+    return out
+
+
 def fill_missing_row_quantities(frame, elements) -> list:
     """Recover a row's quantity badge from ITS OWN TILE when the whole-frame parse lost it.
 
@@ -720,7 +778,7 @@ def trade_list_elements(frame):
     # A row whose badge the whole-frame parse missed is filled from its OWN tile here, so
     # every caller of this function gets the complete list — the row parser downstream
     # DROPS a material with no quantity, and a dropped material becomes a partial recipe.
-    return fill_missing_row_quantities(frame, out)
+    return fill_missing_row_quantities(frame, restore_dropped_digits(frame, out))
 
 
 def _list_viewport(elements):
