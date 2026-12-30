@@ -16,7 +16,6 @@ it was meant to be and no worse anywhere else.
 """
 from __future__ import annotations
 
-import hashlib
 from collections import Counter
 from pathlib import Path
 
@@ -24,6 +23,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from tools.frame_index import held_back
 from tools.train_family_classifier import _device, build_model
 
 MODELS = Path("data/models")
@@ -35,10 +35,6 @@ OUT = MODELS / "family_classifier.new.pt"
 # screens got worse (97 of 131 right, against 118) while the maps got better.
 LEARNING_RATE, EPOCHS, BATCH = 5e-5, 5, 32
 TRUSTED = 0.7       # brain.perceive._FAMILY_TRUST_FLOOR
-
-
-def held_back(run: str) -> bool:
-    return int(hashlib.md5(run.encode()).hexdigest(), 16) % 5 == 0
 
 
 def _load(checkpoint: dict, device: str) -> nn.Module:

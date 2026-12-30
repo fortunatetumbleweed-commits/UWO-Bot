@@ -1,13 +1,15 @@
-# Training the bot's eyes: numbers, screens, elements (PLAN, 2026-12-30, not started)
+# Training the bot's eyes: numbers, screens, elements (PLAN, 2026-12-30, started)
 
 Three pieces of work the user picked: read numbers, recognise screens, find buttons and cards. One lead
 session and at most two agents at a time.
 
 ## What there is
-* 56,428 recorded frames in about 600 runs (135 GB, gitignored, in the main checkout only). Beside each
-  frame is what OmniParser saw on it, and `actions.jsonl` holds the taps in order.
+* 57,822 recorded frames in about 600 runs (135 GB, gitignored, in the main checkout and the worktree
+  that ran the bot). Beside 32,622 of them is what OmniParser saw. `tools/frame_index.py` lists them.
 * About 760 goods cards labelled by Claude, some wrongly (`name_corrections.json`).
-* `tools/train_family_classifier.py` and `tools/finetune_family_classifier.py`, with a 5-class model.
+* `tools/train_family_classifier.py` and `tools/finetune_family_classifier.py`, with a
+  6-class model. **It was retrained on 2026-12-29** on 2,184 pictures, after the map over Arabia was
+  taken for a port 17 times, and tested on whole runs held back.
 * One Mac (M1, 16 GB) and one phone, both also needed by the bot.
 
 ## Rules for everybody
@@ -26,8 +28,9 @@ session and at most two agents at a time.
 9. No rule for one specific dialog, no fixed positions, no edits to what the bot has learned.
 
 ## Step 0: the common ground (lead)
-* `tools/frame_index.py`: one row per frame: run, time, the action before and after, saved elements.
-* The fixed list of held-out runs. No agent trains on them or changes the list.
+* `tools/frame_index.py` (done): `rows()` gives every frame in order, with its run, action and whether
+  its elements are saved. `held_back(run)` keeps one run in five for testing, 9,960 frames, by the same
+  rule the classifier already used. Nobody trains on those or changes the rule.
 * A check set the user looks over: about 300 numbers, 200 screens, 100 full screens with boxes.
 
 ## The three pieces
@@ -39,6 +42,9 @@ session and at most two agents at a time.
 | Watch for | rare screens; labels made by today's model repeat its mistakes, so they are not proof | lost first digit (146 read 46), extra digit (166 read 1166), dots for commas | a box cut short, a banner taken for a button |
 | Done when | fewer mistakes than today overall, no map/port mix-up on held-out runs, still about 50 ms | fewer wrong numbers than today, and wrong-but-sure close to none | edges and kinds better than OmniParser on tiles and buttons, well under its 2.6 s |
 | Size | small: the tools exist | medium | large: labels are the work |
+
+A starts by measuring, because the retraining has just been done: how often is today's model wrong on
+held-back runs, and on which screens? It trains only if there is something left worth fixing.
 
 C first measures the plain-rules tile finder recommended in `docs/game_element_detection.md`. If that is
 good enough for the market, the trained detector is only built for what is left.
