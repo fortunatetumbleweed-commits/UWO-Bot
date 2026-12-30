@@ -169,7 +169,7 @@ class HarborActivity:
             ui.tap_element(page.sell_overload, why="supplies beyond the ratio take the goods' room")
             return ActivityResult(WORKING, {"did": "sold the overload"}, detail=str(goal))
         self._too_little = (None, ())
-        _remember_the_ratio(wanted)
+        _remember_the_ratio(wanted, page)
         if not left:
             why = f"no ratio covers {goal.days:.0f} days with {page.goods} goods aboard"
             return ActivityResult(BLOCKED, {"stopped_because": why}, detail=why)
@@ -267,9 +267,11 @@ class HarborActivity:
         return res.get("action")
 
 
-def _remember_the_ratio(name: str) -> None:
+def _remember_the_ratio(name: str, page: Any) -> None:
+    """What every departure loads from now on, and the goods seen aboard beside it."""
     from memory.observed_facts import remember
-    remember("supply_ratio", name)
+    remember("supply_ratio", {"name": name, "loads": page.water[1] + page.food[1],
+                              "goods": page.goods})
 
 
 # ── the defaults, which touch the device ─────────────────────────────────────

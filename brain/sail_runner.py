@@ -46,6 +46,10 @@ _ASHORE = ("port_overworld", "village", "port_map")
 _AT_SEA = ("sea", "sea_cinematic")
 
 
+_MOST_DAYS = 60        # more than the Adventure ratio's 48, the longest seen
+_A_LEAP = 20           # a shorter one may be the last reading's mistake, not this one's
+
+
 @dataclass
 class SailRunner:
     """One leg to `destination`.
@@ -78,6 +82,7 @@ class SailRunner:
     # Setting one flag for both read "departed and ashore" as arrival on the tick between the
     # harbour's confirmation and the ship actually leaving, so the leg finished at its origin.
     _seen_sea: bool = field(default=False)
+    _days: Optional[int] = None              # the days of supply last believed on this voyage
     _set_out_from: Optional[str] = None      # the first shore state this leg saw
     _departure_ok: bool = field(default=False)
     _course_set: bool = field(default=False)
@@ -177,10 +182,24 @@ class SailRunner:
             return True
         logger.info(f"[sail] put in at {port or self._putting_in} for supplies — on to "
                     f"{self.destination} through the harbour")
-        self._putting_in, self._resupplied = None, True
+        self._putting_in, self._resupplied, self._days = None, True, None
         self._seen_sea = self._departure_ok = self._course_set = False
         self._courses = self._departs = 0
         return False
+
+    def _believed(self, days: Optional[int]) -> Optional[int]:
+        """SUPPLIES DO NOT GROW AT SEA, except on a route, which loads them at its stops. The ship before
+        "5 Days of Sailing Left" is read as a digit at times: 45 on 2026-12-22 between a 7 and a 6, with
+        14 days to go, and 415 for 15. A leap up loses that digit, or is no reading at all."""
+        if days is None or self.kind == "route":
+            return days
+        last = _MOST_DAYS if self._days is None else self._days
+        if days > last + _A_LEAP:
+            rest = int(str(days)[1:] or 0)
+            logger.info(f"[sail] {days}d of supply after {self._days}d is the ship read as a digit")
+            days = rest if 0 < rest <= last else None
+        self._days = self._days if days is None else days
+        return days
 
     def _turn_aside(self, observed: dict) -> None:
         """The supply rule (`brain.resupply`), weighed on every report from the sea."""
@@ -257,7 +276,8 @@ class SailRunner:
         #
         # Reported, not diverted: where to resupply is the mission's, one layer further up
         # again. Saying so beats inventing a recovery here.
-        days = observed.get("supply_days")
+        observed = {**observed, "supply_days": self._believed(observed.get("supply_days"))}
+        days = observed["supply_days"]
         if (self.min_supply_days is not None and days is not None
                 and float(days) < float(self.min_supply_days)):
             self.status = FAILED

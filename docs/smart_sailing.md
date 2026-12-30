@@ -200,12 +200,21 @@ departure loads what the picked one says:
   (`brain/activities/harbor.py`) picks the least tab that covers it with the goods aboard; a village
   leg adds the days back to a harbour. When none does, the leg is a planned route as before. Not
   asked when a canal shortens the way, or when the village's port is on the way and is called at.
-* **Before buying, and at the first port after the village**, `LoadSupplies()` puts Custom back and
-  presses `Sell Overload`, so the goods have their room. The overload is judged by the picked tab, so
+* **At the first port after the village, and before buying what would not fit** beside the supplies
+  the picked tab loads, `LoadSupplies()` puts Custom back and presses `Sell Overload`. The whole hold
+  counts and not the tab's share of it, because goods are bought with Apply Load Ratio off (a box left
+  ticked is unticked first; only a boom ticks it). The overload is judged by the picked tab, so
   Custom comes first. The market's Purchase page has the same button; the harbour's is used because
-  the tab is there. It costs a visit only when the bot last picked another tab (`supply_ratio` in the
-  observed facts), so a tab picked by hand is not noticed.
-* **Seen live**: Custom → Trade for 20 days and back. No mission has sailed on it yet.
+  the tab is there. The bot goes by the tab it last picked (`supply_ratio` in the
+  observed facts), so one picked by hand is not noticed.
+* **First mission: 2026-12-30**, Balas Ruby from London, 2 h 56 min. Trade for Las Palmas → Cape Town,
+  Cape Town → Hangzhou and Hangzhou → Qashqai, each without a stop. The chart said 24 days to Hangzhou
+  and the game 16 at full speed. It went back to Custom at every port to buy, which the 840 goods did
+  not need; the rule above is the user's answer, and has not sailed yet.
+
+**Days of supply cannot grow at sea**, except on a route. "5 Days of Sailing Left" was read as 45 on
+2026-12-22, the ship before it taken for a 4, and a 45 hides that the fleet should put in. `SailRunner`
+takes a leap up as that digit and drops it, or believes nothing.
 
 ## Not done
 

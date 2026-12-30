@@ -210,9 +210,13 @@ class _OneGoalLeg:
 
 @dataclass
 class _RoomForGoods:
-    """Before buying, and before the way home: the ratio with the most room for goods, and the supplies
-    over it sold. Nothing to do where the harbour was last left on that ratio, which is nearly always."""
+    """The ratio with the most room for goods, and the supplies over it sold: before the way home, and
+    before buying `need` units that would not fit beside what the picked ratio loads (user, 2026-12-30:
+    at Cape Town 840 goods were switched for, with room for 3,780). Buying is done with Apply Load Ratio
+    off, so goods may take room the ratio keeps for supplies and only the whole hold counts."""
 
+    need: Optional[int] = None         # None: as much room as there can be
+    aboard: int = 0
     status: str = RUNNING
     reason: str = ""
     _ask: Any = None
@@ -220,7 +224,11 @@ class _RoomForGoods:
     def next_goal(self, result, state):
         if self._ask is None:
             from memory.observed_facts import recall
-            if (recall("supply_ratio") or ("custom", 0))[0] == "custom":
+            picked = (recall("supply_ratio") or ({"name": "custom"}, 0))[0]
+            capacity = (recall("fleet_capacity") or (0, 0))[0]
+            if not isinstance(picked, dict) or picked.get("name") == "custom" or (
+                    self.need is not None and capacity >= picked["loads"] + self.need
+                    + max(self.aboard, picked["goods"])):
                 self.status = DONE
                 return None
             self._ask = _OneGoalLeg(LoadSupplies(), support=True)
@@ -1320,10 +1328,12 @@ class MissionRunner:
             # A misread port sent the fleet to Tripoli first, and when it reached Barcelona —
             # a known Iron source, with Iron on the shelf — it bought only the Matchlock Gun
             # it had been assigned and left the Iron behind.
+            wanted = self._everything_still_wanted()
             return [*self._direct_if_supplied(p["port"], [_VoyageStep(p["port"])],
                                               [self._voyage_to(p["port"])]),
-                    _RoomForGoods(),
-                    _OneGoalLeg(Hold(orders=self._everything_still_wanted(),
+                    _RoomForGoods(None if p.get("fill") else sum(wanted.values()),
+                                  sum(self._materials_aboard.values())),
+                    _OneGoalLeg(Hold(orders=wanted,
                                      fill=p.get("fill", False), until=p.get("until")))]
         if leg.kind == "sail_to_village":
             from brain.route_stops import days_to_a_harbour, is_village

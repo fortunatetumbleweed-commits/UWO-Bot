@@ -66,7 +66,8 @@ def test_the_days_are_the_games():
 def test_the_least_ratio_that_covers_the_leg(days, ratio):
     harbour = Harbour()
     res, kept = harbour.run(LoadSupplies(days))
-    assert (res.status, harbour.lit, kept) == (FINISHED, ratio, [("supply_ratio", ratio)])
+    assert (res.status, harbour.lit, kept) == (FINISHED, ratio, [
+        ("supply_ratio", {"name": ratio, "loads": sum(SHARES[ratio]), "goods": 1})])
     assert "sell overload" not in harbour.taps
 
 
@@ -79,7 +80,7 @@ def test_with_the_hold_full_none_covers_it():
     harbour = Harbour(goods=4600)
     res, kept = harbour.run(LoadSupplies(20))
     assert (res.status, harbour.lit) == (BLOCKED, "custom")
-    assert kept == [("supply_ratio", "custom")]
+    assert kept[0][1]["name"] == "custom"
 
 
 def test_room_for_goods_sells_what_is_over():
@@ -158,9 +159,31 @@ def test_the_harbours_answer_picks_the_way(answer, way):
     assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) is None and leg.status == DONE
 
 
-@pytest.mark.parametrize("ratio, goal", [(None, None), ("custom", None), ("trade", LoadSupplies())])
-def test_the_harbour_is_visited_before_buying_only_after_a_bigger_ratio(ratio, goal):
-    with mock.patch("memory.observed_facts.recall", lambda k: ratio and (ratio, 9.0)):
-        step = _RoomForGoods()
-        assert step.next_goal(None, NS()) == goal
-    assert step.status == (DONE if goal is None else "running")
+TRADE = {"name": "trade", "loads": 1621, "goods": 476}
+
+
+@pytest.mark.parametrize("picked, need, aboard, goes", [
+    (None, None, 0, False), ({**TRADE, "name": "custom"}, None, 0, False),
+    (TRADE, None, 0, True),                                   # the way home: all the room there is
+    (TRADE, 532, 476, False),                                 # Cape Town, 2026-12-30
+    (TRADE, 3304, 476, False), (TRADE, 3305, 476, True),      # the last unit that fits
+    (TRADE, 2000, 2000, True),                                # bought since the harbour was seen
+    ({"name": "adventure", "loads": 5400, "goods": 1}, 168, 0, True)])
+def test_the_harbour_is_visited_before_buying_only_when_room_is_needed(picked, need, aboard, goes):
+    facts = {"supply_ratio": picked, "fleet_capacity": 5401}
+    with mock.patch("memory.observed_facts.recall", lambda k: facts[k] and (facts[k], 9.0)):
+        step = _RoomForGoods(need, aboard)
+        assert step.next_goal(None, NS()) == (LoadSupplies() if goes else None)
+
+
+@pytest.mark.parametrize("kind, read, believed", [
+    ("port", [14, 13, 7, 45, 6], [14, 13, 7, 5, 6]),          # 2026-12-22
+    ("port", [415, 14], [15, 14]), ("port", [613, 12], [13, 12]),
+    ("port", [48, 47], [48, 47]),                             # the Adventure ratio
+    ("port", [5, 14], [5, 14]),                               # the 5 may be what was misread
+    ("port", [3, 45, 40], [3, None, None]),
+    ("route", [7, 45], [7, 45])])
+def test_supplies_do_not_grow_at_sea(kind, read, believed):
+    from brain.sail_runner import SailRunner
+    sail = SailRunner("Riga", kind=kind)
+    assert [sail._believed(d) for d in read] == believed

@@ -39,12 +39,12 @@ def test_the_box_is_read_and_tapped_beside_its_own_label(kind):
     assert 716 <= taps[0][0] <= 742 and 996 <= taps[0][1] <= 1022
 
 
-def _step(state, *, qty=500, ratio=True, until=None, **kw):
+def _step(state, *, qty=500, ratio=True, until=None, fill=True, **kw):
     with mock.patch("actions.market_actions._is_bulk_mode_on", return_value=True), \
          mock.patch("actions.market_actions.load_ratio_is_on", return_value=ratio), \
          mock.patch("actions.market_actions.tap_load_ratio", return_value=True) as box, \
          mock.patch("brain.activities.market_buy._no_room_for", return_value=False):
-        out, taps = _run(state, Hold({"Pearl": 5401}, fill=True, until=until), [_tile("Pearl", qty)], **kw)
+        out, taps = _run(state, Hold({"Pearl": 5401}, fill=fill, until=until), [_tile("Pearl", qty)], **kw)
     return out, taps, box.called
 
 
@@ -59,6 +59,13 @@ def test_a_box_that_will_not_turn_on_buys_nothing():
     s = _state()
     outs = [_step(s, ratio=False)[0]["do"] for _ in range(5)]
     assert outs[-1] == "blocked" and "staged" not in outs
+
+
+def test_an_ordinary_purchase_has_the_box_off_first():
+    s = _state()
+    out, taps, boxed = _step(s, fill=False)
+    assert boxed and not taps and out["do"] == "waited"
+    assert _step(s, fill=False, ratio=False)[0]["do"] == "staged"
 
 
 def test_nothing_more_goes_in_is_a_full_hold_and_not_a_dead_tile():

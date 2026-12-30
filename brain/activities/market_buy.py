@@ -448,8 +448,15 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
                                                "the goods card instead of loading the shelf"}
         except Exception as exc:              # noqa: BLE001 — the card path still answers it
             logger.debug(f"[market] could not read Put In Bulk: {exc}")
+        from actions.market_actions import load_ratio_is_on, tap_load_ratio
+        if not fill and load_ratio_is_on(frame, els):
+            # Left on, it stops a purchase at the goods' share of the hold (user, 2026-12-30).
+            if state.repeated("load ratio off", _MAX_RATIO_TAPS):
+                return {"do": "blocked", "why": "Apply Load Ratio would not turn off"}
+            tap_load_ratio(frame, els, tap_fn)
+            state.did("turned Apply Load Ratio off")
+            return {"do": "waited", "why": "Apply Load Ratio was on"}
         if fill:
-            from actions.market_actions import load_ratio_is_on, tap_load_ratio
             if not load_ratio_is_on(frame, els):
                 if state.repeated("load ratio", _MAX_RATIO_TAPS):
                     return {"do": "blocked", "why": "Apply Load Ratio would not turn on"}
