@@ -8,7 +8,7 @@ session and at most two agents at a time.
   that ran the bot). Beside 32,622 of them is what OmniParser saw. `tools/frame_index.py` lists them.
 * About 760 goods cards labelled by Claude, some wrongly (`name_corrections.json`).
 * `tools/train_family_classifier.py` and `tools/finetune_family_classifier.py`, with a
-  6-class model. **It was retrained on 2026-12-29** on 2,184 pictures, after the map over Arabia was
+  5-class model (it cannot say "lock screen"). **It was retrained on 2026-12-29** on 2,184 pictures, after the map over Arabia was
   taken for a port 17 times, and tested on whole runs held back.
 * One Mac (M1, 16 GB) and one phone, both also needed by the bot.
 
