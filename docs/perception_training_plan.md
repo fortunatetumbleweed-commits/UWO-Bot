@@ -46,6 +46,12 @@ session and at most two agents at a time.
 A starts by measuring, because the retraining has just been done: how often is today's model wrong on
 held-back runs, and on which screens? It trains only if there is something left worth fixing.
 
+**A is finished (2026-12-30).** The new model is in use, by the user's choice: on 83 held-back runs 15
+frames wrong against 278, the harbour 0 of 16 against 10. It misses the condition set for ports: sunlit
+Tripoli reads as a map at 0.71, just over the 0.7 `perceive` trusts, though the whole check still answers
+the same as before. Watch sunlit ports. To go back, copy `family_classifier_2026-12-29.pt` over
+`family_classifier.pt` in `data/models`.
+
 C first measures the plain-rules tile finder recommended in `docs/game_element_detection.md`. If that is
 good enough for the market, the trained detector is only built for what is left.
 
