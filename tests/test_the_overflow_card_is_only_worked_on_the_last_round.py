@@ -256,8 +256,8 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
     def test_round_four_dumps_the_spare_flour_and_keeps_two_rounds(self):
         res, probed, typed = self._run()
         self.assertEqual(probed, ["Flour"], "only the tile it means to dump is opened")
-        self.assertEqual(typed, [447])
-        self.assertEqual(res["discarded"], [("Flour", 447)])
+        self.assertEqual(typed, [125])
+        self.assertEqual(res["discarded"], [("Flour", 125)])
         self.assertEqual(res["sacrificed"], 0)
 
     # 47 pending, as at San: below what makes supply worth a probe, so only material spare

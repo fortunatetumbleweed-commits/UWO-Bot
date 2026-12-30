@@ -496,17 +496,24 @@ def _spare_tiles(state: OverflowState, spare) -> list:
     off the panel before the exchange, and a tile shows exactly the units left, so only the
     tiles to be dumped need tapping instead of the whole row. Two materials with the same
     amount left cannot be told apart, so both get the smaller spare.
+
+    ONLY WHAT IS PENDING GOES. Live 2026-12-30 at Nubia Village 104 Mastic were pending and all
+    1,433 spare Wine went: more Silverware could still be bought, and the Wine could not come back.
     """
+    pending = state.pending or 0
+    if sum(extra for _left, extra in spare or []) < _WORTH_AN_EARLY_DUMP:
+        return []
     out, freed = [], 0
     by_left: dict = {}
     for left, extra in spare or []:
         by_left[left] = min(extra, by_left.get(left, extra))
     for left, extra in sorted(by_left.items(), key=lambda r: -r[1]):
         for tile in state.tiles:
-            if tile.qty == left and extra > 0 and freed < (state.pending or 0):
-                out.append((tile, extra))
-                freed += extra
-    return out if freed >= _WORTH_AN_EARLY_DUMP else []
+            if tile.qty == left and extra > 0 and freed < pending:
+                units = min(extra, pending - freed)
+                out.append((tile, units))
+                freed += units
+    return out
 
 
 # SUPPLY ABOVE THE RESERVE IS WORTH A PROBE ONCE THE OVERFLOW IS LARGE (user, 2026-12-20).

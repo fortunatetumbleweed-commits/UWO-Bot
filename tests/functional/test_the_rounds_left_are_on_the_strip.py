@@ -81,7 +81,7 @@ class SpareIsKnownBeforeTheLastRound(unittest.TestCase):
         self.assertEqual(spare, [(829, 447), (680, 424), (340, 212), (484, 336)])
         card = read_overflow(parse_fast_cached(_frame(self, "svear_round_four_overflow.png")))
         self.assertEqual(card.pending, 125)
-        self.assertEqual([(t.qty, n) for t, n in _spare_tiles(card, spare)], [(829, 447)])
+        self.assertEqual([(t.qty, n) for t, n in _spare_tiles(card, spare)], [(829, 125)])
 
 
 class TheCardSaysWhenItIsDone(unittest.TestCase):
