@@ -1,0 +1,75 @@
+# The number reader: how it will be made and checked
+
+Status 2026-12-30: prepared, nothing trained. Part of `docs/perception_training_plan.md`.
+
+## What the game draws
+
+The amount on a thumbnail is always set the same way (measured on about 500 of them): the same ten shapes,
+18 px high, 14.6 px apart, a comma 8.4 px, the last digit's middle at a fixed place from the tile's corner,
+and a black outline of about 3 px round every digit. White, green or red, and dimmed when something lies over
+the page. A spoon's handle is bright and upright like a 1, but has no black outline.
+
+The ten shapes and the comma are cut out of the game's own frames, the middle value of 40 or more of each
+(`python -m tools.train_number_reader glyphs`, kept in `data/reference/number_glyphs.npz`). No font is needed.
+
+## Drawing (`draw` in `tools/train_number_reader.py`)
+
+- The shapes, at the game's own spacing, over strips of the game's own thumbnails with no number on them.
+- One to four digits, each length as often; about four in ten begin with a 1.
+- White, green, red; full light and dimmed.
+- **Strokes**: 1 to 3 bright thin upright lines, slightly leaning, from touching the first digit to 16 px left
+  of it, with no outline, beside numbers with and without a leading 1.
+- Never from a held-back run, a run a `spoon` number came from, or a day Silverware was carried.
+
+`python -m tools.train_number_reader sheet` puts real and drawn side by side.
+
+## The reader: matching first, a network only if that is not enough
+
+**Matching needs no training.** At each digit's place it compares the picture with the ten shapes, light
+where the digit is and BLACK where the outline is, moving left until nothing fits. A try-out read 76 of 76
+real numbers from training frames, one of which the saved text had wrong (1,321 read as `321`, with a
+confidence of 0.999998), and 240 of 240 drawn ones, half of them with strokes. It has not been run on the
+test sets.
+
+**If it falls short** (dimmed numbers, smaller tiles), a small network: the 44x119 strip in colour, four
+convolution layers, and for each of five places counted from the right one of ten digits or "none"; about
+150,000 weights, 0.6 MB, a millisecond or two. The shapes stay the second opinion.
+
+## How it says "unsure"
+
+It returns a number only when all of these hold, and otherwise nothing:
+
+1. Every digit fits well, its black outline included.
+2. The second-best digit fits clearly worse, at every place.
+3. The place left of the number clearly holds no digit. This is the test for a lost or an added 1.
+4. Moving the strip by a pixel or two gives the same answer.
+5. With a network: it and the shapes agree.
+
+The limits are set on training runs only: one in five of them is kept aside for that.
+
+## The check
+
+1. The 293 and the 55, once, with the limits already fixed. **One wrong and sure on the 55 rejects it.**
+   Reported by kind beside today's reader (`python -m tools.number_today`): right, unsure, wrong.
+2. 209 thumbnails without a mistake would only show that mistakes are under about 1.5 in 100. So every
+   thumbnail number on the held-back market pages, some thousands, is read too, and each one where the reader
+   is sure and the saved text says otherwise is looked at by eye.
+
+## Order
+
+Thumbnails on 121 px tiles; then the 91 px tiles of the Trade List, whose shapes are cut at their own size;
+then the days left at sea and the Food of the ☰ menu.
+
+## Today's readers, for comparison (2026-12-30, every frame parsed afresh)
+
+The 293: right 249, nothing 11, wrong 7, no reader 26. The 55: right 40, nothing 5, wrong 3, no reader 7.
+
+| What is wrong | Read by |
+|---|---|
+| stock 202 as 2021, 269 and 452 as 990 (the "99%" below), 75 as 78 | `read_market_page_omni`, Purchase |
+| Silverware 142 as 1142, 189 as 1189 | `read_overflow` |
+| Food 344 and 370 as 0 | `read_supply_rows` |
+| 12 days left as 412 | `read_sea_hud` |
+
+In all four stocks the re-reading of the tile alone (`fill_missing_quantities`) had the right number, but on the
+Purchase page it is filed as `owned_qty` and used only where the page gave nothing.
