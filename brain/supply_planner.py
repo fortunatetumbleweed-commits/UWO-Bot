@@ -4,8 +4,7 @@ The safety-critical numbers that must never be wrong (never strand the fleet): h
 supply a voyage/leg needs, and whether the fleet has enough. Pure arithmetic, no game/UI.
 
 Model (observed 2026-08-14): the fleet carries WATER and FOOD as two separate cargo
-resources, each consumed per game-day. Baseline: 329 water + 329 food lasts 12 days →
-~27.4 of EACH per day. Days-of-supply is limited by whichever runs out first
+resources, each consumed per game-day: 31 of EACH (harbour panels of December 2026). Days-of-supply is limited by whichever runs out first
 (min(water, food)). Time scale is fast — see GAME_DAY_SECONDS below — so supply is checked
 at a low frequency (days-based), not per tick.
 
@@ -25,8 +24,9 @@ import math
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-# Per-resource consumption: 329 units lasts 12 days → 329/12 per day, for EACH of water/food.
-PER_DAY_EACH: float = 329.0 / 12.0  # ≈ 27.42 units/day, per resource
+# Per-resource consumption, for EACH of water/food. The harbour's own figures fall by 30 to 32 a day
+# (430 → 399, 1,255 → 1,224 → 1,192, 355 → 325) with 1,174 to 1,188 crew; the most is what is planned on.
+PER_DAY_EACH: float = 32.0
 
 # Default safety margins (game day estimates are conservative, but keep a cushion).
 ROUTE_MARGIN_DAYS: float = 0.5      # route legs: small cushion over the longest leg
@@ -129,7 +129,17 @@ def voyage_days_from_distance(distance: float, catalogue_units_per_day: float) -
 
 GAME_DAY_SECONDS: float = 90.0          # ~1.5 real minutes per game day
 VILLAGE_LEG_RESERVE_DAYS: float = 7.0   # villages cannot resupply — carry the round trip
+# The days of supply a mission carries: "carrying N days of supply" (user, 2026-12-30). It is about
+# the LONGEST LEG between two resupplies: 5 where ports are close together, 12 to cross an ocean.
+# Never under 5, or the route is planned as a string of short hops.
+MIN_SUPPLY_DAYS: float = 5.0
+DEFAULT_SUPPLY_DAYS: float = 12.0
 ROUTE_LEG_DAYS: float = 6.0             # user plans routes so no leg exceeds 6 days
+
+
+def village_reserve_days(supply_days: Optional[float]) -> float:
+    """The supply a full hold does not eat into at a village, for a mission carrying `supply_days`."""
+    return min(VILLAGE_LEG_RESERVE_DAYS, supply_days or VILLAGE_LEG_RESERVE_DAYS)
 
 
 def supply_checkback_seconds(days_left: float, margin_days: float = 1.0,

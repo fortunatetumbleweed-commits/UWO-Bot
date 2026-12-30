@@ -29,6 +29,7 @@ from loguru import logger
 
 from brain import mission_progress
 from brain.activities.bootstrap import establish_position
+from brain.supply_planner import MIN_SUPPLY_DAYS, village_reserve_days
 
 # barter <good> at <village> [ [,] over two days ] [ [,] (then|and) (take the route <name> | sail to <port>) ]
 #                                                   [ and sell at the bazaar | boom ]
@@ -60,7 +61,8 @@ class BarterCommand:
     #                               ducats, and selling at the wrong port is not undoable.
     tail_value: Optional[str] = None
     # The days of supply the fleet carries (user, 2026-12-18): a leg longer than this is sailed
-    # by a route the game resupplies on, planned once and kept. None sails every leg straight.
+    # by a route the game resupplies on, planned once and kept. None sails every leg straight, and
+    # the hold is then planned for `DEFAULT_SUPPLY_DAYS`. Never under `MIN_SUPPLY_DAYS`.
     supply_days: Optional[float] = None
     # "...and sell at the bazaar" (user, 2026-12-27): wait in the port for it, and never sell at
     # the ordinary price. See `brain.bazaar_runner`.
@@ -96,7 +98,7 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
     village = _clean(m.group("village"))
     if not good or not village:
         return None
-    supply = float(m.group("supply")) if m.group("supply") else None
+    supply = max(MIN_SUPPLY_DAYS, float(m.group("supply"))) if m.group("supply") else None
     two = bool(m.group("two"))
     if m.group("route"):
         return BarterCommand(good, village, "route", _clean(m.group("route")), supply,
@@ -340,7 +342,7 @@ def _resume_tail_as_a_mission(cmd, prog: dict) -> dict:
     mission = MissionRunner(subtasks=[leg], coords=catalogue_coords(), good=cmd.good,
                             village=cmd.village,
                             keep=("Water", "Food", *sorted((trade.materials if trade else {}))),
-                            min_supply_days=_village_leg_floor(),
+                            min_supply_days=_village_leg_floor(cmd),
                             days_fn=voyage_days, supply_days=cmd.supply_days)
     # It starts where the barter left it: at the village, just put to sea. Not knowing that, it
     # waited at sea for a port name to read, and none ever came (live 2026-12-18, Tucano).
@@ -897,7 +899,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     # trim Iron 2,099 → 102 and Candle 148 → 61, when five rounds fit and it should have
     # been keeping 506 of each. `plan_barter_rounds` still caps rounds by what the OUTPUT
     # needs, so space remains a real limit — just not a self-inflicted one.
-    free_space = free_space_for_barter(capacity, 0)
+    free_space = free_space_for_barter(capacity, 0, cmd.supply_days)
     plan = plan_barter_rounds(trade.obtain, trade.materials, rounds_remaining, free_space,
                               materials_on_hand=((cleared or {}).get("owned")
                                                  or _last_known_hold()),
@@ -922,7 +924,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
         # over-bought material is surplus above this, and trimming it is the only thing that
         # frees space when the hold is entirely materials (which whole-good clearing keeps).
         ideal = plan_barter_rounds(trade.obtain, trade.materials, rounds_remaining,
-                                   free_space_for_barter(capacity, 0),
+                                   free_space_for_barter(capacity, 0, cmd.supply_days),
                                    cushion=cushion)
         trim_to = {m: q for m, q in (ideal.total_needs or {}).items() if q > 0}
         logger.info(f"[barter_command] no feasible rounds with {free_space} free — clearing "
@@ -941,7 +943,7 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
                                                 status=NEED_HOLD))
             used = re_read.used if re_read.used is not None else used
             capacity = re_read.capacity if re_read.capacity is not None else capacity
-            free_space = free_space_for_barter(capacity, 0)
+            free_space = free_space_for_barter(capacity, 0, cmd.supply_days)
             plan = plan_barter_rounds(trade.obtain, trade.materials, rounds_remaining,
                                       free_space,
                                       materials_on_hand=(cleared.get("owned")
@@ -1010,10 +1012,14 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
 _MISSION_MAX_TICKS = 600
 
 
-def _village_leg_floor() -> float:
-    """The round-trip supply floor a village leg carries — a village has no harbour."""
-    from brain.supply_planner import VILLAGE_LEG_RESERVE_DAYS
-    return float(VILLAGE_LEG_RESERVE_DAYS)
+def _village_leg_floor(cmd: BarterCommand) -> float:
+    """The supply a village leg may not fall under: the way back to a harbour, and a day. A village has
+    none. Seven days where the mission does not say what it carries."""
+    from brain.route_stops import days_to_a_harbour, is_village
+    most = village_reserve_days(cmd.supply_days)
+    if cmd.supply_days is None or not is_village(cmd.village):
+        return most
+    return min(most, days_to_a_harbour(cmd.village) + 1.0)
 
 
 def _tail_of(cmd: BarterCommand):
@@ -1044,7 +1050,7 @@ def _walk(cmd: BarterCommand, graph, coords, materials) -> dict:
     runner = run_task(MissionRunner(subtasks=graph, coords=coords, good=cmd.good,
                                     village=cmd.village,
                                     keep=("Water", "Food", *sorted(materials)),
-                                    min_supply_days=_village_leg_floor(),
+                                    min_supply_days=_village_leg_floor(cmd),
                                     days_fn=voyage_days,
                                     supply_days=cmd.supply_days, two_days=two_days),
                       max_ticks=_MISSION_MAX_TICKS)

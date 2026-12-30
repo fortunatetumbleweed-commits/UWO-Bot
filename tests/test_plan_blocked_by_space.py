@@ -70,7 +70,7 @@ def wiring(monkeypatch):
     monkeypatch.setattr("brain.run_goal.run_task", lambda *a, **k: _check())
     monkeypatch.setattr("brain.barter_quantity.plan_barter_rounds", fake_plan)
     monkeypatch.setattr("brain.barter_quantity.free_space_for_barter",
-                        lambda cap, used: max(cap - used, 0))
+                        lambda cap, used, days=None: max(cap - used, 0))
     monkeypatch.setattr("brain.barter_mission_live.clear_surplus_at_current_port", fake_clear)
     monkeypatch.setattr("actions.fleet_status.read_fleet_status",
                         lambda *a, **k: {"cargo_used": 500, "cargo_capacity": 4108})

@@ -67,7 +67,12 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   Start it so that the fleet arrives 20 minutes to 3 hours before the reset: earlier than that it stops
   and says when to start, later it does an ordinary run. With `sell at the bazaar` it leaves in time
   for it. Details: `docs/barter_command_flow.md`. Not run live yet
-- `, carrying <N> days of supply` (after the rest, optional) — any leg the chart puts beyond N
+- `, carrying <N> days of supply` (after the rest, optional) — how many days of water and food the
+  fleet sails with. Choose it by the longest leg between two ports: 5 where ports are close together,
+  12 to cross an ocean. Fewer days leave more room for goods, 64 units for each day. Under 5 is taken
+  as 5; without it the hold is planned for 12. **What the game loads is its own setting** (Harbor →
+  Supply → Set Ratio, 8% each of water and food = 13 days on 2026-12-30), and the bot does not change
+  it yet, so do not plan on fewer days than the game loads. Any leg the chart puts beyond N
   days is sailed by a route in the game's route planner, which resupplies at every stop. The first
   run plans each such route and keeps it, under the name the game gave it, for that leg (from
   where to where); later runs sailing the same leg sail the kept route. A

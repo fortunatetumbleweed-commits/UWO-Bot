@@ -47,7 +47,7 @@ class ReadFleetStatusTests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual((out["water"], out["food"]), (329, 329))
         self.assertEqual(out["cargo_capacity"], 4108)
-        self.assertEqual(out["supply_days"], 12.0)          # 329 / 27.42 per day
+        self.assertEqual(out["supply_days"], 10.28)         # 329 / 32 per day
 
     def test_already_on_the_main_menu_needs_no_tap(self):
         out = self._run(["main_menu"])

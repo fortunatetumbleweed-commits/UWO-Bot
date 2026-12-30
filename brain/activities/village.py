@@ -75,6 +75,7 @@ class Barter:
     # that would end after it is begun.
     rounds_later: int = 0
     leave_by: Optional[float] = None
+    supply_days: Optional[float] = None      # the days of supply the mission carries, when it says
 
     def __str__(self) -> str:
         return f"barter {self.good}" + (f" at {self.village}" if self.village else "")
@@ -853,7 +854,8 @@ class VillageActivity:
                                          rounds_done=(None if self._rounds_later
                                                       else self._committed),
                                          last_round=self._is_last_round(pending),
-                                         spare=self._spare))
+                                         spare=self._spare,
+                                         supply_days=goal.supply_days))
         jettison(pending)
         return ActivityResult(WORKING, {"rounds_committed": self._committed,
                                         "rounds_left": self._rounds_after,
@@ -1180,7 +1182,8 @@ def _default_commit(before_state=None) -> dict:
 
 
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
-                      last_round: Optional[bool] = None, spare=None):
+                      last_round: Optional[bool] = None, spare=None,
+                      supply_days: Optional[float] = None):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
     (user, 2026-08-26): dump the non-barter goods first; if that is not enough, spend supply
     down to a six-day floor; abandon barter goods only after both. Barter goods fetch very
@@ -1200,8 +1203,8 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
     (user, 2026-09-10: *"if it is not the last round, just receive"*)."""
     def jettison(pending: int) -> dict:
         from actions.overflow_dialog import clear_overflow
-        from brain.supply_planner import supply_needed_each, VILLAGE_LEG_RESERVE_DAYS
-        reserve = supply_needed_each(VILLAGE_LEG_RESERVE_DAYS)
+        from brain.supply_planner import supply_needed_each, village_reserve_days
+        reserve = supply_needed_each(village_reserve_days(supply_days))
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
                              reserves={"water": reserve, "food": reserve})

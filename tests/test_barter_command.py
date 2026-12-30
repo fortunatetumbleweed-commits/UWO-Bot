@@ -124,18 +124,18 @@ class DriverTests(unittest.TestCase):
         res = self._run("barter Camas at Apache Village, and sail to Edinburgh", _check())
         self.assertTrue(res["ok"])
         plan = res["plan"]
-        # free space = 4108 − 0 − 7-day water+food reserve (192 each) = 3724, 280 in and
+        # free space = 4108 − 0 − 12 days of water+food (384 each) = 3340, 280 in and
         # 953 out per round. Simulated, carried away by round count:
         #
-        #     1 -> 953     2 -> 1906     3 -> 2859     4 -> 3724     5+ -> 3724
+        #     1 -> 953     2 -> 1906     3 -> 2859     4 -> 3340     5+ -> 3340
         #
         # This asserted 3 rounds / 2,859 units while the planner sized rounds so the whole
-        # output fit (reserved 1096 against 3724). A round is a SWAP and the game hands back
-        # only what fits, so the 4th round is real and carries 865 more (user, 2026-09-04).
+        # output fit (reserved 1096 against the space). A round is a SWAP and the game hands back
+        # only what fits, so the 4th round is real and carries 481 more (user, 2026-09-04).
         self.assertEqual(plan.peak_per_round, 953)
         self.assertEqual(plan.rounds, 4)
         self.assertEqual(plan.limited_by, "space")
-        self.assertEqual(plan.output_qty, 3724)   # what COMES HOME: 4x953 is 88 more
+        self.assertEqual(plan.output_qty, 3340)   # what COMES HOME: 4x953 is 472 more
         # No cushion at Friendly (user, 2026-12-14): 130×4, 150×4.
         self.assertEqual(plan.total_needs, {"Avocado": 520, "Cassava": 600})
 
@@ -483,6 +483,38 @@ class StartPositionTests(unittest.TestCase):
         res = self._run(["Diu"], from_port="Nowhere")
         self.assertFalse(res["ok"])
         self.assertIn("not in the catalogue", res["reason"])
+
+
+class TheDaysOfSupplyAreTheMissions(unittest.TestCase):
+    """"Let's make the days configurable" (user, 2026-12-30): 5 where resupplying is easy, 12 to cross
+    an ocean, and never under 5."""
+
+    def _cmd(self, supply=""):
+        from brain.barter_command import parse_barter_command
+        return parse_barter_command(f"barter Mastic at Nubia Village, and sail to London{supply}")
+
+    def test_never_under_five(self):
+        self.assertEqual(self._cmd(", carrying 3 days of supply").supply_days, 5)
+        self.assertEqual(self._cmd(", carrying 5 days of supply").supply_days, 5)
+        self.assertIsNone(self._cmd().supply_days)
+
+    def test_the_village_leg_may_fall_to_the_way_back_and_a_day(self):
+        """Seven days would refuse every voyage that starts with five aboard."""
+        from brain.barter_command import _village_leg_floor
+        from brain.route_stops import days_to_a_harbour
+        five = _village_leg_floor(self._cmd(", carrying 5 days of supply"))
+        self.assertAlmostEqual(five, days_to_a_harbour("Nubia Village") + 1)
+        self.assertLess(five, 5)
+        self.assertEqual(_village_leg_floor(self._cmd()), 7)
+
+    def test_the_barter_knows_them(self):
+        from brain.mission import SubTask
+        from brain.mission_runner import MissionRunner
+        for two in (None, {"reset": 0.0, "leave_by": None, "rounds_a_day": 6}):
+            m = MissionRunner(subtasks=[], coords={}, good="Mastic", village="Nubia Village",
+                              supply_days=5, two_days=two)
+            step = m._runner_for(SubTask(id="barter", kind="barter", location="", params={}))[-1]
+            self.assertEqual(getattr(step, "supply_days", None) or step.goal.supply_days, 5)
 
 
 class AResumedSaleLegIsTheMissions(unittest.TestCase):

@@ -68,9 +68,10 @@ from brain.barter_quantity import (BarterRoundsPlan, free_space_for_barter,
                                    plan_barter_rounds)
 
 
-def test_free_space_subtracts_cargo_and_a_seven_day_supply_reserve():
-    # 7 days × 27.42/day = 192 units of EACH of water and food → 384 reserved.
-    assert free_space_for_barter(4108, 566) == 4108 - 566 - 384
+def test_free_space_subtracts_cargo_and_the_days_of_supply_the_mission_carries():
+    # 32 a day of EACH of water and food.
+    assert free_space_for_barter(4108, 566, 5) == 4108 - 566 - 320
+    assert free_space_for_barter(4108, 566) == 4108 - 566 - 768     # 12 days when none are named
     assert free_space_for_barter(100, 0) == 0            # never negative
 
 

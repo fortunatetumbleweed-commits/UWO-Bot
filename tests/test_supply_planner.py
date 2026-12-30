@@ -5,14 +5,17 @@ import unittest
 from brain.supply_planner import (
     Supply, PER_DAY_EACH,
     days_of_supply, supply_needed_each, route_reserve_each,
-    route_supply_ok, free_sail_supply_ok, voyage_days_from_distance,
+    route_supply_ok, free_sail_supply_ok, village_reserve_days, voyage_days_from_distance,
 )
 
 
 class SupplyPlannerTests(unittest.TestCase):
-    def test_baseline_329_each_lasts_12_days(self):
-        # Observed: 329 water + 329 food = 12 days.
-        self.assertAlmostEqual(days_of_supply(Supply(329, 329)), 12.0, places=5)
+    def test_a_full_load_lasts_as_long_as_the_harbour_says(self):
+        # Observed 2026-12-30: 433 water + 432 food, and the panel falls by 30-32 a day.
+        self.assertEqual(int(days_of_supply(Supply(433, 432))), 13)
+
+    def test_a_mission_on_few_days_keeps_no_more_than_those_at_the_village(self):
+        self.assertEqual([village_reserve_days(d) for d in (5, 12, None)], [5, 7, 7])
 
     def test_days_limited_by_whichever_runs_out_first(self):
         # 300 water, 329 food → water limits it.
@@ -20,7 +23,7 @@ class SupplyPlannerTests(unittest.TestCase):
         self.assertAlmostEqual(days_of_supply(Supply(100, 329)), 100 / PER_DAY_EACH, places=5)
 
     def test_supply_needed_each_rounds_up(self):
-        self.assertEqual(supply_needed_each(6), math.ceil(6 * PER_DAY_EACH))   # 165
+        self.assertEqual(supply_needed_each(6), math.ceil(6 * PER_DAY_EACH))
         self.assertEqual(supply_needed_each(0), 0)
 
     def test_route_reserve_uses_longest_leg_not_sum(self):
@@ -30,9 +33,9 @@ class SupplyPlannerTests(unittest.TestCase):
         self.assertLess(reserve, supply_needed_each(11))   # much less than the total voyage
 
     def test_route_ok_even_when_supply_below_total_voyage(self):
-        # Post-jettison: 200 each; legs 1d/6d/4d (total 11d). Supply lasts ~7.3 days —
+        # Post-jettison: 220 each; legs 1d/6d/4d (total 11d). Supply lasts ~6.9 days —
         # LESS than the 11-day total, but ENOUGH for the 6-day longest leg → route OK.
-        supply = Supply(200, 200)
+        supply = Supply(220, 220)
         self.assertLess(days_of_supply(supply), 11)                 # < total voyage
         self.assertTrue(route_supply_ok(supply, [1, 6, 4]))         # but route is fine
         # ...and it would NOT be enough to free-sail the whole 11 days:

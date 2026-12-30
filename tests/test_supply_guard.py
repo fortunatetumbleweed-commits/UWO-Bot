@@ -10,8 +10,8 @@ from brain.supply_guard import (
 class SupplyGuardTests(unittest.TestCase):
     # --- ROUTE mode: only the longest leg matters, not the total voyage ---
     def test_route_proceeds_when_covers_longest_leg(self):
-        # 200 each ~ 7.3 days: below the 11d total but clears the 6d longest leg.
-        d = decide_supply(Supply(200, 200), SailMode.ROUTE, leg_days=[1, 6, 4])
+        # 220 each ~ 6.9 days: below the 11d total but clears the 6d longest leg.
+        d = decide_supply(Supply(220, 220), SailMode.ROUTE, leg_days=[1, 6, 4])
         self.assertIs(d.verdict, SupplyVerdict.PROCEED)
 
     def test_route_resupply_when_below_longest_leg(self):
@@ -37,7 +37,7 @@ class SupplyGuardTests(unittest.TestCase):
 
     # --- The key contrast: same supply, route OK but free-sail not ---
     def test_same_supply_route_ok_free_sail_not(self):
-        supply = Supply(200, 200)
+        supply = Supply(220, 220)
         route = decide_supply(supply, SailMode.ROUTE, leg_days=[1, 6, 4])
         free = decide_supply(supply, SailMode.FREE_SAIL, voyage_days=11)
         self.assertIs(route.verdict, SupplyVerdict.PROCEED)

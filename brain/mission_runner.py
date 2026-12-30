@@ -1259,15 +1259,18 @@ class MissionRunner:
                 to_village = [to_village]
             if self.two_days:
                 return to_village               # the barter leg asks for both days itself
-            return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"]))]
+            return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],
+                                                    supply_days=self.supply_days))]
         if leg.kind == "barter" and self.two_days:
             from brain import mission_progress
             from brain.two_day_barter import TwoDayBarter
             entered = (mission_progress.current() or {}).get("entered_at") or 0.0
             return [TwoDayBarter(good=p.get("good", self.good), village=self.village,
-                                 entered=entered, note=mission_progress.note, **self.two_days)]
+                                 entered=entered, note=mission_progress.note,
+                                 supply_days=self.supply_days, **self.two_days)]
         if leg.kind == "barter":
-            return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village))]
+            return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village,
+                                       supply_days=self.supply_days))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]

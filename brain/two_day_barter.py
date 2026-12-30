@@ -160,6 +160,7 @@ class TwoDayBarter:
     entered: float = 0.0                     # when the fleet last entered the village; 0: unknown
     leave_by: Optional[float] = None
     rounds_a_day: int = 7
+    supply_days: Optional[float] = None      # what the mission carries, see `Barter`
     clock: Callable[[], float] = time.time
     note: Optional[Callable] = None          # where the entry is kept, for a restart
 
@@ -210,12 +211,14 @@ class TwoDayBarter:
     def _decide(self) -> Optional[Any]:
         if not self._after_the_reset:
             if not self._today_is_played:
-                return Barter(self.good, self.village, rounds_later=self.rounds_a_day)
+                return Barter(self.good, self.village, rounds_later=self.rounds_a_day,
+                              supply_days=self.supply_days)
             logger.info(f"[two_days] today's rounds are played; waiting in {self.village} for "
                         f"{(self._turn - self.clock()) / 60:.0f} min")
             return WaitInVillage(until=self._turn, why="the new day's rounds")
         if self.entered >= self._turn:
-            return Barter(self.good, self.village, leave_by=self.leave_by)
+            return Barter(self.good, self.village, leave_by=self.leave_by,
+                          supply_days=self.supply_days)
         if self._no_time_for_a_round(RE_ENTRY.total_seconds()):
             return self._over(DONE, "no time left for the new day's rounds")
         logger.info("[two_days] a new day: leaving the village to enter it again")

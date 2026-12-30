@@ -137,8 +137,6 @@ def output_for_amity(recipe, amity_grade: str) -> Optional[int]:
 # but it must fit whichever is larger.  Planning on the net fill (output − inputs)
 # would authorise a gather that cannot physically be carried to the village.
 
-SUPPLY_RESERVE_DAYS: float = 7.0        # villages cannot resupply — reserve a round trip
-
 # The remote check is a SNAPSHOT, and the numbers move under the mission in two ways
 # (user 2026-08-20):
 #   1. the village re-rolls its quantities every ~6 hours, so a check taken before a long
@@ -181,15 +179,16 @@ class BarterRoundsPlan:
 
 
 def free_space_for_barter(cargo_capacity: int, cargo_used: int,
-                          supply_reserve_days: float = SUPPLY_RESERVE_DAYS) -> int:
+                          supply_reserve_days: Optional[float] = None) -> int:
     """Hold space a barter mission may fill = capacity − cargo − a supply reserve.
 
     The reserve is `supply_needed_each(days)` for EACH of water and food (×2), per
-    brain.supply_planner.  Assumes `cargo_used` counts trade goods only; if the HUD
+    brain.supply_planner; the days are the mission's own, `DEFAULT_SUPPLY_DAYS` when it
+    names none.  Assumes `cargo_used` counts trade goods only; if the HUD
     reading already includes supplies the reserve double-counts, which under-plans
     (safe) rather than over-plans (a stranded or overflowing fleet)."""
-    from brain.supply_planner import supply_needed_each
-    reserve = supply_needed_each(supply_reserve_days) * 2
+    from brain.supply_planner import DEFAULT_SUPPLY_DAYS, supply_needed_each
+    reserve = supply_needed_each(supply_reserve_days or DEFAULT_SUPPLY_DAYS) * 2
     return int(max(0, cargo_capacity - cargo_used - reserve))
 
 

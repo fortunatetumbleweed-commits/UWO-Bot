@@ -13,7 +13,7 @@ from actions.overflow_dialog import (CargoTile, OverflowState, build_cargo,
                                      is_discard_dialog, is_last_round, is_overflow_dialog,
                                      last_round_reason, plan_for_overflow, read_discard,
                                      read_overflow)
-from brain.supply_planner import supply_needed_each
+from brain.supply_planner import supply_needed_each as _needed
 
 
 def _el(kind, label, x1, y1, x2, y2):
@@ -52,6 +52,11 @@ def _discard_frame(name, selected, held):
         _el("button", "Ok", 1199, 769, 1417, 847),
         _el("button", "Receive", 1092, 896, 1310, 965),
     ]
+
+
+def supply_needed_each(days):
+    """At the rate of the fleet in these frames (August 2026): 329 units lasted it 12 days."""
+    return _needed(days, 329 / 12)
 
 
 class DialogReadingTests(unittest.TestCase):
