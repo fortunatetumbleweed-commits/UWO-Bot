@@ -21,8 +21,9 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from brain.activities.sea import ClearOfTheVillage
-from brain.activities.village import NEGOTIATED_ROUND_S, Barter, WaitInVillage
+from brain.activities.sea import ClearOfTheVillage, EnterFromTheList
+from brain.activities.village import (NEGOTIATED_ROUND_S, Barter, VillageActivity,
+                                      WaitInVillage)
 from brain.bazaar_runner import MAX_WAIT, _fold
 from brain.boom_watch import KST
 from brain.dispatcher import BLOCKED, FINISHED
@@ -34,7 +35,7 @@ RUNNING, DONE, FAILED = "running", "done", "failed"
 LOW_YIELD = 0.8
 AFTER_THE_RESET = timedelta(minutes=1)       # the phone's clock and the game's need not agree
 ARRIVE_BEFORE = timedelta(minutes=20)        # room for day one's rounds, and for a slow voyage
-RE_ENTRY = timedelta(minutes=3)              # out to sea and in again; an estimate, not yet timed
+RE_ENTRY = timedelta(minutes=3)              # by the map alone, 2 min 32 s on 2026-12-29
 SELLING = timedelta(minutes=6)               # arrival to sold: 5 min 46 s at Edinburgh, 2026-12-29
 MARGIN = timedelta(minutes=5)
 A_ROUND = timedelta(seconds=NEGOTIATED_ROUND_S)
@@ -111,6 +112,42 @@ def _at(when: datetime) -> str:
 # Screens that say the fleet is NOT in the village. Anything else (a lock, a notice, a page of the
 # village's menu) says nothing about that.
 _OUTSIDE = ("sea", "sea_cinematic", "world_map", "port_overworld", "port_map")
+_NOT_BESIDE_IT = ("world_map", "port_overworld", "port_map")     # no list of places on these
+
+
+@dataclass
+class _BackIn:
+    """Into the village the fleet has just left: by its row in the panel's list, and by a course on
+    the world map when the list does not get it in."""
+
+    village: str
+    left_at: float
+
+    status: str = RUNNING
+    reason: str = ""
+    _by_map: Any = None
+
+    def next_goal(self, result: Optional[Any], state: Any) -> Optional[Any]:
+        where = getattr(state, "state", None) or getattr(state, "location", None)
+        if self._by_map is None:
+            if where in VillageActivity.SERVES:
+                self.status = DONE
+                return None
+            refused = getattr(result, "status", None) == BLOCKED
+            if not refused and where not in _NOT_BESIDE_IT:
+                return EnterFromTheList(self.village, self.left_at)
+            logger.warning(f"[two_days] the list did not get the fleet into {self.village} "
+                           f"({getattr(result, 'detail', '') if refused else where}) — by the map")
+            self._by_map, result = _by_the_map(self.village), None
+        goal = self._by_map.next_goal(result, state)
+        self.status, self.reason = self._by_map.status, self._by_map.reason
+        return goal
+
+
+def _by_the_map(village: str):
+    """No supply floor, unlike the first leg: beside the village that one is behind the fleet."""
+    from brain.mission_runner import _VoyageStep
+    return _VoyageStep(village, kind="village")
 
 
 @dataclass
@@ -142,7 +179,7 @@ class TwoDayBarter:
         if self._voyage is None and where in _OUTSIDE:
             if self._after_the_reset and self.entered and self._no_time_for_a_round():
                 return self._over(DONE, "no time left for another round")
-            self._pending, self._voyage, result = None, self._way_in(), None
+            self._voyage, self._pending, result = self._way_in(), None, None
         if self._voyage is not None:
             goal = self._voyage.next_goal(result, state)
             if goal is not None:
@@ -226,10 +263,11 @@ class TwoDayBarter:
                 and self.clock() + first + A_ROUND.total_seconds() > self.leave_by)
 
     def _way_in(self):
-        """THE ONE PLACE THAT SAYS HOW THE VILLAGE IS ENTERED: by a course on the world map. No supply
-        floor, unlike the first leg: beside the village that one is behind the fleet."""
-        from brain.mission_runner import _VoyageStep
-        return _VoyageStep(self.village, kind="village")
+        """THE ONE PLACE THAT SAYS HOW THE VILLAGE IS ENTERED. The list only right after leaving it:
+        a restart at sea may be anywhere."""
+        if isinstance(self._pending, ClearOfTheVillage):
+            return _BackIn(self.village, left_at=self.clock())
+        return _by_the_map(self.village)
 
     def _over(self, status: str, why: str) -> None:
         self.status, self.reason = status, why

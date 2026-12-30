@@ -85,6 +85,19 @@ class ClearOfTheVillage:
         return "clear of the village"
 
 
+@dataclass(frozen=True)
+class EnterFromTheList:
+    """Be inside `village`, which the fleet is right beside: by its row in the right panel's list.
+
+    FOR A VILLAGE JUST LEFT. Any other voyage sets a course on the world map. `left_at` tells one
+    leaving from the next, so the taps counted for the last one do not carry over."""
+    village: str
+    left_at: float = 0.0
+
+    def __str__(self) -> str:
+        return f"enter {self.village} from the list beside it"
+
+
 # Days of supply below which the fleet must not simply sail on. Reported, never acted on
 # here — a fleet that is running dry is a decision for the task runner, which knows whether
 # the destination is reachable and what it would cost to turn back.
@@ -160,7 +173,7 @@ class SeaActivity:
     # gets you, and the pair is what makes a ROUTE computable rather than a single hop.
     LEADS_TO = {"OPEN_WORLD_MAP": "world_map"}
 
-    GOALS: tuple = (ArriveAshore, ReadHold)
+    GOALS: tuple = (ArriveAshore, ReadHold, EnterFromTheList)
 
     # How many ETA readings to collect before calling a ship stopped. Two would do it in
     # principle; three tolerates a single misread without sending the fleet back to the map.
@@ -196,6 +209,9 @@ class SeaActivity:
         self._supplies: list = []
         self._zeros = 0
         self._moving = None
+        self._entry = None                   # the EnterFromTheList being worked, and its taps
+        self._entry_taps: dict = {}
+        self._entry_promise = None
 
     def work(self, goal: Any, state: Any) -> ActivityResult:
         """One look at the HUD, and a verdict on whether the ship is moving.
@@ -206,6 +222,8 @@ class SeaActivity:
         if isinstance(goal, ReadHold):
             where = getattr(state, "state", None) or getattr(state, "location", None)
             return read_the_hold(where, getattr(state, "port", None))
+        if isinstance(goal, EnterFromTheList):
+            return self._enter_from_the_list(goal, state)
 
         # THE HISTORY BELONGS TO THIS VOYAGE, NOT TO THE ACTIVITY. `default_activities()`
         # builds one SeaActivity and the dispatcher reuses it, so ETAs kept across goals would
@@ -245,6 +263,53 @@ class SeaActivity:
                     f"(supply={days}d eta={eta}d, {len(self._etas)} reading(s)) — next look "
                     f"in {observed['checkback_s'] / 60:.1f} min")
         return ActivityResult(WORKING, observed, detail="at sea")
+
+    # ── entering the village beside the fleet ───────────────────────────────
+    _ENTRY_TAPS = 2                          # of each control, before the task is told
+
+    def _enter_from_the_list(self, goal: EnterFromTheList, state: Any) -> ActivityResult:
+        """One tap: the tab that lists places, or the village's row in it.
+
+        Each promises something: the list is showing, or we are in the village. The second is kept
+        by this not being called again, so being here after a row was tapped means it did not land."""
+        from brain.sea_panel import lists_places, places_tab, row_beside
+        from vision.omniparser import parse_fast_cached
+        from vision.region_detectors.overworld_panel import detect_overworld_panel
+
+        if goal != self._entry:
+            self._entry, self._entry_taps, self._entry_promise = goal, {}, None
+        frame = getattr(state, "frame", None)
+        elements = list(parse_fast_cached(frame) or []) if frame is not None else []
+        panel = detect_overworld_panel(frame, elements) if elements else None
+        if panel is None:
+            return ActivityResult(UNREAD, {}, detail="the right panel is not found at sea")
+
+        promised, self._entry_promise = self._entry_promise, None
+        if promised == "the village":
+            # A LATE ENTRY MUST NOT BE TAPPED INTO: a second tap could land on the village's own menu.
+            logger.info("[sea] the row was tapped and this is still the sea: one more look")
+            return ActivityResult(WORKING, {"did": "nothing: letting the entry land",
+                                            **self._entry_taps}, detail=str(goal))
+        row = row_beside(panel, elements, goal.village)
+        if row is not None:
+            return self._tap_to_enter(goal, "the village", row, f"{goal.village}'s row, `Nearby`")
+        if lists_places(panel, elements):
+            return ActivityResult(UNREAD, {}, detail=f"{goal.village} is not listed as nearby")
+        if promised == "the list":
+            logger.info("[sea] the tab was tapped and no list of places is showing")
+        return self._tap_to_enter(goal, "the list", places_tab(panel), "the tab that lists places")
+
+    def _tap_to_enter(self, goal, promise: str, at, why: str) -> ActivityResult:
+        from actions import ui
+        n = self._entry_taps.get(promise, 0)
+        if n >= self._ENTRY_TAPS:
+            self._entry = None
+            return ActivityResult(BLOCKED, {"stopped_because": f"{why}: tapped {n} times"},
+                                  detail=f"{why} was tapped {n} times and did not open {promise}")
+        self._entry_taps[promise], self._entry_promise = n + 1, promise
+        ui.tap_at(*at, why=f"{why}: {goal}")
+        return ActivityResult(WORKING, {"did": f"tapped {why}", **self._entry_taps},
+                              detail=str(goal))
 
     # ── helpers ─────────────────────────────────────────────────────────────
     def _is_moving(self, speed, read_eta: bool = True):

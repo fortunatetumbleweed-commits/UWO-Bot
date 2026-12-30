@@ -210,8 +210,13 @@ there, so there is no time to leave by.
 
 `--dry-run` prints the arrival check. It does not read the event schedule, so not the bazaar's.
 
-How the village is entered again is in one place, `TwoDayBarter._way_in`: a course set on the world
-map, like any voyage.
+**How the village is entered again** is in one place, `TwoDayBarter._way_in`. Right after leaving it,
+by the sea panel's list of places (`EnterFromTheList`, served by the sea activity; the panel is read in
+`brain/sea_panel.py`): tap the anchor tab, then the village's row, and only if that row says `Nearby`.
+Two taps of each at most. When that does not get the fleet in, and on a restart at sea, a course is
+set on the world map like any voyage. By hand beside Svear Village (2026-12-29) the row took 5 seconds;
+the map took 2 min 32 s from leaving to being inside again. `RE_ENTRY` stays at 3 minutes until the
+bot's own steps are timed.
 
 ## Where to gather: the whole trip, not the nearest port (2026-12-14)
 

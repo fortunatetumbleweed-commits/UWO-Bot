@@ -11,7 +11,7 @@ import pytest
 
 from brain import barter_command, mission_progress
 from brain import two_day_barter as td
-from brain.activities.sea import ArriveAshore, ClearOfTheVillage
+from brain.activities.sea import ArriveAshore, ClearOfTheVillage, EnterFromTheList
 from brain.activities.village import (NEGOTIATED_ROUND_S, PLAIN_ROUND_S, Barter, VillageActivity,
                                       WaitInVillage)
 from brain.activities.world_map import ChooseDestination, ReadEventSchedule
@@ -90,6 +90,8 @@ def test_materials_are_bought_for_a_low_yield():
 class World:
     """`before` the reset, in the village. Materials for `funded` rounds."""
 
+    list_works = True
+
     def __init__(self, before=60 * MINUTE, today=6, funded=13, leave_in=None, round_s=60.0, **kw):
         self.now = RESET.timestamp() - before
         self.where, self.entered, self.rounds = "village", self.now, today
@@ -131,24 +133,43 @@ class World:
             self.where = "sea"
             self.log.append("left")
             return ActivityResult(FINISHED, {})
+        if isinstance(goal, EnterFromTheList):
+            assert (goal.village, self.where) == ("Qashqai Village", "sea")
+            if not self.list_works:
+                return ActivityResult(BLOCKED, {}, detail="not listed")
+            self.log.append("by the list")
+            return self.go_in(ActivityResult(WORKING, {}))
         if isinstance(goal, ChooseDestination):
             assert (goal.where, goal.kind) == ("Qashqai Village", "village")
             self.now += 90
             return ActivityResult(FINISHED, {})
         assert isinstance(goal, ArriveAshore), goal
+        self.log.append("by the map")
+        return self.go_in(ActivityResult(FINISHED, {}))
+
+    def go_in(self, result):
         self.where = "village"
         if self.now >= RESET.timestamp() > self.entered:
             self.rounds = 7
         self.entered = self.now
-        self.log.append("entered")
-        return ActivityResult(FINISHED, {})
+        return result
 
 
 def test_two_days():
     w = World().play()
-    assert w.log == [("day one", 6), "waited", "left", "entered", ("day two", 7)]
+    assert w.log == [("day one", 6), "waited", "left", "by the list", ("day two", 7)]
     assert w.runner.status == td.DONE
     assert w.notes == [{"entered_at": w.entered}]
+
+
+def test_the_map_is_the_way_in_when_the_list_is_not():
+    w = World()
+    w.list_works = False
+    assert w.play().log == [("day one", 6), "waited", "left", "by the map", ("day two", 7)]
+    assert w.runner.status == td.DONE
+    step = td._BackIn("Qashqai Village", left_at=1.0)       # a tap that opened the map instead
+    assert isinstance(step.next_goal(None, NS(state="sea")), EnterFromTheList)
+    assert isinstance(step.next_goal(None, NS(state="world_map")), ChooseDestination)
 
 
 def test_day_two_stops_in_time_for_the_bazaar():
@@ -167,12 +188,12 @@ def test_no_wait_when_the_new_day_is_too_late_for_the_bazaar():
 
 
 def test_midnight_passes_during_day_one():
-    assert World(before=2 * MINUTE).play().log == [("day one", 6), "left", "entered", ("day two", 7)]
+    assert World(before=2 * MINUTE).play().log == [("day one", 6), "left", "by the list", ("day two", 7)]
 
 
 @pytest.mark.parametrize("before, entered_before, today, want", [
-    (30 * MINUTE, 60 * MINUTE, 0, [("day one", 0), "waited", "left", "entered", ("day two", 7)]),
-    (-5 * MINUTE, 60 * MINUTE, 0, ["left", "entered", ("day two", 7)]),       # not entered again yet
+    (30 * MINUTE, 60 * MINUTE, 0, [("day one", 0), "waited", "left", "by the list", ("day two", 7)]),
+    (-5 * MINUTE, 60 * MINUTE, 0, ["left", "by the list", ("day two", 7)]),       # not entered again yet
     (-9 * MINUTE, -5 * MINUTE, 4, [("day two", 4)])])                         # in the middle of day two
 def test_a_restart_picks_up_where_it_was(before, entered_before, today, want):
     w = World(before=before, today=today, funded=9, entered=RESET.timestamp() - entered_before)
@@ -183,7 +204,7 @@ def test_a_restart_picks_up_where_it_was(before, entered_before, today, want):
 def test_a_restart_at_sea_enters_the_village():
     w = World(before=-5 * MINUTE, today=0, entered=0.0)
     w.where, w.entered = "sea", 0.0
-    assert w.play().log == ["entered", ("day two", 7)]
+    assert w.play().log == ["by the map", ("day two", 7)]
 
 
 def test_a_new_day_without_one_round_is_entered_once_more_and_only_once():
@@ -191,9 +212,9 @@ def test_a_new_day_without_one_round_is_entered_once_more_and_only_once():
     village's is not."""
     w = World(before=-5 * MINUTE, today=0, entered=RESET.timestamp() + 2 * MINUTE)
     w.entered = 0.0
-    assert w.play().log == [("day two", 0), "left", "entered", ("day two", 7)]
+    assert w.play().log == [("day two", 0), "left", "by the list", ("day two", 7)]
     w = World(before=-5 * MINUTE, today=0, entered=RESET.timestamp() + 2 * MINUTE)
-    assert w.play().log == [("day two", 0), "left", "entered", ("day two", 0)]
+    assert w.play().log == [("day two", 0), "left", "by the list", ("day two", 0)]
 
 
 def test_a_refusal_loses_the_goods_only_on_day_one():

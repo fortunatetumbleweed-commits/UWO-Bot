@@ -62,6 +62,7 @@ Read off the activities' own `GOALS` and `SERVES`:
 | `FindLowPort` | the nearest port in sight below 1,000 points is known, or there is none | world map |
 | `ChooseDestination`, `RemoteCheck` | a course is set; a village has been read | world map |
 | `ReadHold` | capacity and cargo are known | anywhere with the ☰: port overworld or sea |
+| `EnterFromTheList` | the fleet is inside the village it has just left | at sea, right beside it: the panel's list of places |
 | `LookAtGood` | a good's category and price index are known | market |
 | `ReadEventSchedule` | the trade events are known | world map |
 | `CheckForBoom` | whether a boom is on, and its card, are known | world map |
