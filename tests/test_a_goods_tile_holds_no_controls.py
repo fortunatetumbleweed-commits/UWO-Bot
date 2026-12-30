@@ -157,6 +157,17 @@ class TheCardsAreMeasuredFromTheFrame(unittest.TestCase):
             a[270:391, x:x + 121] = CREAM
         self.assertEqual(detect_goods_tiles(Image.fromarray(a)), [])
 
+    def test_THE_SHOPKEEPERS_SPEECH_IS_NOT_A_CARD(self):
+        """The panel he speaks in on the Market landing page: cream, wide, in the content area."""
+        a = np.full((H, W, 3), DARK, dtype=np.uint8)
+        a[692:950, 750:1553] = CREAM              # measured, 803x258
+        self.assertEqual(detect_goods_tiles(Image.fromarray(a)), [])
+
+    def test_A_FULL_PAGE_IS_STILL_NINE_CARDS(self):
+        """The width limit is for one card, after the splitting, and not for a row of three."""
+        tiles = detect_goods_tiles(_page(9, rows=3))
+        self.assertEqual([(t.w, t.h) for t in tiles], [(CARD_W, CARD_H)] * 9)
+
     def test_A_DIALOG_IS_NOT_A_CARD(self):
         """A dialog is cream, landscape and centred in the content area — everything a card
         is. Only its SCALE tells them apart, and the grid being three columns is what makes

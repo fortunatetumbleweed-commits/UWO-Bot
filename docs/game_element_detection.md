@@ -9,8 +9,8 @@ On 100 screens of held-back runs, 238 cards (`python -m tools.element_check_set 
 | goods-card finder | 236, within 3 px | 0 | 2, slivers 41 px high under a full page | 0.12 s |
 | OmniParser | 226, within 12 px | 9, by 18-64 px | 1, two cards in one box (2 more too big) | already paid |
 
-The finder's own fault: the shopkeeper's speech panel on the Market landing page and at the harbour counts
-as one card, 803x258, where a real card is 431x235.
+The finder used to take the speech panel on the Market landing page and at the harbour, about 800 px wide,
+for a card. Its width limit is now 600 px (0.25 of the frame); a card is 431.
 
 The rest of this note is as it was written: options and a recommended order, after two
 live money-losing defects in one afternoon that were both the same failure: an element's

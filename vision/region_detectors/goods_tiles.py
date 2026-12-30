@@ -140,7 +140,12 @@ _MIN_W_FRAC = 0.10
 # overflow card measures 1314x811 (0.55 x 0.75), and calling it a tile made this detector
 # refuse its own `Receive` button — a safety rule turned into a new way to be stuck, which
 # is exactly the failure mode the zone default already guards against for the left rail.
-_MAX_W_FRAC, _MAX_H_FRAC = 0.35, 0.40
+#
+# 0.35 of the width let in the SPEECH PANEL of the shopkeeper on the Market landing page and of
+# the harbour official (2026-12-30). On 240 frames that are not held back, 429 cards were under
+# 440px wide and every speech panel was 763px or more, so the limit is between them, at 600px.
+# Applied to what is left AFTER the splitting, so it never drops a row of cards.
+_MAX_W_FRAC, _MAX_H_FRAC = 0.25, 0.40
 # The market content area, as fractions — the same box `read_market_page_omni` searches:
 # right of the left rail, left of the cargo panel, below the header.
 _ZONE = (0.17, 0.14, 0.78, 0.92)
