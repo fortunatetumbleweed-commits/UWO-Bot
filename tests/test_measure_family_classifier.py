@@ -68,3 +68,13 @@ def test_the_frames_looked_at_are_held_back_and_named_without_a_machine():
     assert len(names) == len(set(names))
     assert all(held_back(t["run"]) and t["family"] in FAMILIES for t in lines)
     assert not any("/" in part for pair in names for part in pair)
+
+
+def test_the_added_training_pictures_come_from_runs_that_are_not_held_back():
+    from tools.finetune_family_classifier import ADDED
+    lines = [json.loads(line) for line in ADDED.open()]
+    names = [(t["run"], n) for t in lines for n in t["frames"]]
+    assert len(names) == len(set(names))
+    assert not any(held_back(t["run"]) for t in lines)
+    assert all(t["family"] in FAMILIES - {"lock", None} for t in lines)
+    assert not any("/" in part for pair in names for part in pair)

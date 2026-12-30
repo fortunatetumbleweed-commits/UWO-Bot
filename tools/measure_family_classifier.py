@@ -6,7 +6,8 @@
     python -m tools.measure_family_classifier mistakes       # every mistake, with its path
 
 `look` runs on the CPU with two threads, so it can go beside a bot run, and picks up where it stopped.
-Delete `data/models/family_verdicts.jsonl` to measure another model.
+A model's file name after any of these measures that one instead of the model in use:
+`look family_classifier.new.pt`. Each model has its own verdicts; delete them if the file is replaced.
 
 What a frame really shows never comes from the classifier. It is read from `family_truth.jsonl`, where
 a person or Claude looked at the picture, and otherwise from the words OmniParser saved beside it.
@@ -22,7 +23,9 @@ from typing import Iterator, Optional
 
 from tools.frame_index import HERE, rows
 
-VERDICTS = Path("data/models/family_verdicts.jsonl")      # gitignored, like the model it describes
+MODEL = Path("data/models") / (sys.argv[2] if len(sys.argv) > 2 and __name__ == "__main__"
+                               else "family_classifier.pt")
+VERDICTS = Path("data/models") / MODEL.name.replace("classifier", "verdicts").replace(".pt", ".jsonl")   # gitignored
 TRUTH = HERE / "data/reference/family_truth.jsonl"
 SET = Path("data/models/family_classifier_set.npz")
 FLOORS = (0.7, 0.8)      # brain.perceive: _FAMILY_TRUST_FLOOR and _FAMILY_TRUSTED_MIN
@@ -152,6 +155,7 @@ def look() -> None:
     from PIL import Image
     from vision import family_classifier as fc
 
+    fc._MODEL_PATH = MODEL
     torch.set_num_threads(1)                       # one for each of the two workers below
     if not fc._ensure_loaded():
         raise SystemExit("no model in data/models")

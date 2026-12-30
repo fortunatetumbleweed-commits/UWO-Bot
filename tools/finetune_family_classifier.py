@@ -10,24 +10,32 @@ One run in five is held back, WHOLE: frames of one run look alike, so a split by
 the model on pictures it has nearly seen.
 
 The new model is written BESIDE the one in use. Put it in place by hand, once it is better where
-it was meant to be and no worse anywhere else.
+it was meant to be and no worse anywhere else (`tools.measure_family_classifier` measures both).
+
+`data/reference/family_added.jsonl` names more pictures, from the recorded runs: the screens the model
+in use gets wrong. The checkpoint's `trained_on` lists every run a picture came from, and `started_from`
+the model it began as.
 
     python -m tools.finetune_family_classifier
 """
 from __future__ import annotations
 
+import json
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 from torch import nn
 
-from tools.frame_index import held_back
+from tools.frame_index import HERE, checkouts, held_back
 from tools.train_family_classifier import _device, build_model
 
 MODELS = Path("data/models")
 SET = MODELS / "family_classifier_set.npz"
+ADDED = HERE / "data/reference/family_added.jsonl"
 IN_USE = MODELS / "family_classifier.pt"
 OUT = MODELS / "family_classifier.new.pt"
 
@@ -35,6 +43,23 @@ OUT = MODELS / "family_classifier.new.pt"
 # screens got worse (97 of 131 right, against 118) while the maps got better.
 LEARNING_RATE, EPOCHS, BATCH = 5e-5, 5, 32
 TRUSTED = 0.7       # brain.perceive._FAMILY_TRUST_FLOOR
+
+
+def added() -> tuple[np.ndarray, list[str], list[str]]:
+    """(pictures, families, runs) of the added frames, sized as the bot sizes them."""
+    pictures, families, runs = [], [], []
+    roots = checkouts()
+    for line in ADDED.open():
+        a = json.loads(line)
+        if held_back(a["run"]):
+            raise SystemExit(f"{a['run']} is kept for testing")
+        folder = next(d for d in (r / "data/sessions" / a["run"] for r in roots) if d.is_dir())
+        for name in a["frames"]:
+            pictures.append(np.asarray(Image.open(folder / name).convert("RGB")
+                                       .resize((224, 224), Image.BILINEAR)))
+            families.append(a["family"])
+            runs.append(a["run"])
+    return np.stack(pictures), families, runs
 
 
 def _load(checkpoint: dict, device: str) -> nn.Module:
@@ -76,8 +101,11 @@ def main() -> int:
     x = torch.from_numpy(data["images"]).permute(0, 3, 1, 2).contiguous()
     y = torch.tensor([classes.index(f) for f in data["families"]])
     test = torch.tensor([held_back(str(r)) for r in data["runs"]])
-    train_x, train_y = x[~test], y[~test]
-    print(f"training on {len(train_x)}, holding back {int(test.sum())}")
+    more, families, runs = added()
+    train_x = torch.cat([x[~test], torch.from_numpy(more).permute(0, 3, 1, 2)])
+    train_y = torch.cat([y[~test], torch.tensor([classes.index(f) for f in families])])
+    trained_on = sorted({str(r) for r in data["runs"] if not held_back(str(r))} | set(runs))
+    print(f"training on {len(train_x)} from {len(trained_on)} runs, holding back {int(test.sum())}")
 
     torch.manual_seed(1)
     model = _load(old, device)
@@ -97,7 +125,9 @@ def main() -> int:
 
     _report("in use", _load(old, device), x[test], y[test], classes, device)
     _report("new   ", model, x[test], y[test], classes, device)
-    torch.save({**old, "state_dict": {k: v.cpu() for k, v in model.state_dict().items()}}, OUT)
+    torch.save({**old, "state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+                "trained_on": trained_on, "saved_at": datetime.now().isoformat(timespec="seconds"),
+                "started_from": {k: old.get(k) for k in ("saved_at", "trained_on")}}, OUT)
     print(f"written to {OUT}")
     return 0
 
