@@ -125,6 +125,12 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         self.mission._last_world = "port" if start else "village"
         return self.mission._runner_for(SubTask(id=kind, kind=kind, location="", params=params))
 
+    @staticmethod
+    def on_no_ratio(step):
+        """How a long leg is sailed when no ratio of the harbour's covers it. By a canal, it is not asked."""
+        (way,) = getattr(step, "otherwise", [step])
+        return way
+
     def test_a_short_gather_is_sailed_straight(self):
         first = self.steps("Dover", "gather", port="Las Palmas")[0]
         self.assertIsInstance(first, _VoyageStep)
@@ -132,7 +138,8 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
 
     def test_a_gather_beyond_the_supplies_is_a_route(self):
         for start, port in (("Las Palmas", "Cape Town"), ("Cape Town", "Hangzhou")):
-            first, buy = self.steps(start, "gather", port=port)
+            first, _room, buy = self.steps(start, "gather", port=port)
+            first = self.on_no_ratio(first)
             self.assertIsInstance(first, _RouteStep, f"{start} -> {port}")
             self.assertEqual((first.destination, first.leg_days), (port, 12))
             self.assertIsInstance(buy, _OneGoalLeg)
@@ -147,17 +154,18 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
     def test_a_long_leg_from_a_port_with_an_accent_is_a_route(self):
         for start, port in (("Mérida", "Cape Town"), ("Rio de Janeiro", "Hangzhou"),
                             ("Dover", "Valparaíso")):
-            self.assertIsInstance(self.steps(start, "gather", port=port)[0], _RouteStep,
-                                  f"{start} -> {port}")
+            first = self.on_no_ratio(self.steps(start, "gather", port=port)[0])
+            self.assertIsInstance(first, _RouteStep, f"{start} -> {port}")
 
     def test_the_village_is_reached_by_a_route_of_its_own(self):
         """User, 2026-12-25: "The route view has both ports and villages"."""
         route, barter = self.steps("Hangzhou", "sail_to_village", village="Qashqai Village")
+        route = self.on_no_ratio(route)
         self.assertIsInstance(route, _RouteStep)
         self.assertEqual(route.destination, "Qashqai Village")
 
     def test_from_the_village_the_sale_goes_by_its_port_then_the_route(self):
-        hop, route, sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")
+        hop, _room, route, sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")
         self.assertIsInstance(hop, _VoyageStep)
         self.assertIn(hop.destination, self.the_villages_port())
         self.assertIsInstance(route, _RouteStep)
@@ -173,7 +181,7 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         m._note_where(types.SimpleNamespace(state="market", port=None))
         m._start_next_leg(types.SimpleNamespace(state="world_map", port=None))
         self.assertEqual(m._from, "Hangzhou")
-        self.assertIsInstance(m._runner, _RouteStep)
+        self.assertIsInstance(self.on_no_ratio(m._runner), _RouteStep)
 
     def test_with_no_port_read_it_goes_and_reads_the_overworld_first(self):
         """User, 2026-12-18: "it can check the port name on the overworld screen"."""
@@ -189,7 +197,7 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         goal = m.next_goal(types.SimpleNamespace(status="finished", observed={}, detail=""),
                            types.SimpleNamespace(state="port_overworld", port="Hangzhou"))
         self.assertEqual(m._from, "Hangzhou")
-        self.assertIsInstance(m._runner, _RouteStep)
+        self.assertIsInstance(self.on_no_ratio(m._runner), _RouteStep)
         self.assertIsNotNone(goal)
 
     def test_put_to_sea_from_the_village_the_sale_starts_from_the_village(self):
@@ -250,7 +258,8 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
 
     def test_without_the_supply_days_nothing_changes(self):
         self.mission.supply_days = None
-        self.assertIsInstance(self.steps("Cape Town", "gather", port="Hangzhou")[0], _VoyageStep)
+        first = self.on_no_ratio(self.steps("Cape Town", "gather", port="Hangzhou")[0])
+        self.assertIsInstance(first, _VoyageStep)
         self.assertIsInstance(self.steps(None, "sail_to_sell", sell_port="Edinburgh")[0],
                               _VoyageStep)
 

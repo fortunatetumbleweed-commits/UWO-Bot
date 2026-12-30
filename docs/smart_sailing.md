@@ -183,6 +183,30 @@ route's last stop, where the bot used to plan to its nearest port and set a seco
 Tested on recorded frames and a pretend planner; **not run live yet**. The way back still starts at
 the village's port, where the fleet supplies.
 
+## A long leg with room in the hold is sailed direct (2026-12-30)
+
+User: *"if there is a long leg, the bot can switch to trade or adventure configuration, so the fleet
+can sail direct ... Only after leaving the village and get to the nearest port, planning a route is
+needed, because the ship is loaded with goods now"*. Harbor → Supply has four saved ratios, and every
+departure loads what the picked one says:
+
+| Tab | Water / food (hold 5,401) | Days, hold empty |
+|---|---|---|
+| Custom | 433 / 432 | 13 |
+| Trade | 811 / 810 | 25 |
+| Adventure | 3,834 / 1,566 | 48 |
+
+* **Before a gather or village leg** beyond the mission's days, `LoadSupplies(days)`
+  (`brain/activities/harbor.py`) picks the least tab that covers it with the goods aboard; a village
+  leg adds the days back to a harbour. When none does, the leg is a planned route as before. Not
+  asked when a canal shortens the way, or when the village's port is on the way and is called at.
+* **Before buying, and at the first port after the village**, `LoadSupplies()` puts Custom back and
+  presses `Sell Overload`, so the goods have their room. The overload is judged by the picked tab, so
+  Custom comes first. The market's Purchase page has the same button; the harbour's is used because
+  the tab is there. It costs a visit only when the bot last picked another tab (`supply_ratio` in the
+  observed facts), so a tab picked by hand is not noticed.
+* **Seen live**: Custom → Trade for 20 days and back. No mission has sailed on it yet.
+
 ## Not done
 
 * Planning from **sea** or a village: the origin must be a port (My Location anchors on its number).

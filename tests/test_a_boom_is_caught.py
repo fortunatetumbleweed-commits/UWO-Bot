@@ -214,7 +214,7 @@ class TestTheDecision:
         assert "iron" in m.keep                                  # making room must not sell it
         buy, sell = m.subtasks
         steps = m._runner_for(buy)
-        hold = steps[1].goal
+        hold = steps[-1].goal
         assert steps[0].destination == "Visby" and hold.fill and hold.orders == {"Ginger": 5401}
         # Time to sail: the 90 minutes less the voyage to Riga, a leg of 7 and a few days.
         assert timedelta(minutes=70) < hold.until - NOON < timedelta(minutes=83)

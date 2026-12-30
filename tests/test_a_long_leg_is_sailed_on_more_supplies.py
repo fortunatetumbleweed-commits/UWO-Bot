@@ -1,0 +1,166 @@
+"""While the hold has room, a long leg is sailed direct on a bigger supply ratio (user, 2026-12-30), and
+before buying the ratio goes back and the extra is sold. The harbour here answers as the game did."""
+from types import SimpleNamespace as NS
+from unittest import mock
+
+import pytest
+
+from brain.activities.harbor import Depart, HarborActivity, LoadSupplies
+from brain.barter_mission_live import catalogue_coords
+from brain.dispatcher import BLOCKED, FINISHED, WORKING, ActivityResult
+from brain.mission import SubTask
+from brain.mission_runner import (DONE, MissionRunner, _DirectIfSupplied, _RoomForGoods, _RouteStep,
+                                  _VoyageStep)
+from brain.sea_distance import sailing_days
+from brain.supply_planner import days_loaded
+from vision.region_detectors.supply_page import SupplyPage
+
+SHARES = {"custom": (433, 432), "trade": (811, 810), "adventure": (3834, 1566), "combat": (1998, 2052)}
+
+
+class Harbour:
+    """The Supply page: a tab stays picked, and Sell Overload leaves what the tab allows."""
+
+    def __init__(self, goods=1, lit="custom", water=433, food=432):
+        self.goods, self.lit, self.water, self.food, self.taps = goods, lit, water, food, []
+        self.where = "building:harbor"
+
+    def page(self, *_):
+        w, f = SHARES[self.lit]
+        return SupplyPage(self.lit, 5401, self.goods, (self.water, w), (self.food, f),
+                          {t: t for t in SHARES}, "sell overload")
+
+    def tap(self, element, why=""):
+        name = element if isinstance(element, str) else element.label
+        self.taps.append(name)
+        if name in SHARES:
+            self.lit = name
+        elif name == "sell overload":
+            self.water, self.food = min(self.water, SHARES[self.lit][0]), min(self.food, SHARES[self.lit][1])
+        elif name == "Supply":
+            self.where = "building:harbor" if self.where == "sub_menu:supply" else "sub_menu:supply"
+
+    def run(self, goal, steps=10):
+        act, kept = HarborActivity(), []
+        menu = [NS(label="Supply", cx=250, cy=50), NS(label="Supply", cx=230, cy=160)]
+        with mock.patch("actions.ui.tap_element", self.tap), \
+                mock.patch("vision.region_detectors.supply_page.read_supply_page", self.page), \
+                mock.patch("vision.omniparser.parse_fast_cached", lambda f: menu), \
+                mock.patch("memory.observed_facts.remember", lambda k, v: kept.append((k, v))):
+            for _ in range(steps):
+                before = len(self.taps)
+                res = act.work(goal, NS(state=self.where, frame=NS(width=2400)))
+                assert len(self.taps) - before <= 1, "one tap a step"
+                if res.status != WORKING:
+                    return res, kept
+        raise AssertionError("never finished")
+
+
+def test_the_days_are_the_games():
+    assert int(days_loaded(5401, 1, 433, 432)) == 13          # the harbour said 14
+    assert int(days_loaded(5401, 1, 811, 810)) == 25          # and 26
+    assert days_loaded(5401, 5017, 811, 810) == pytest.approx(6, abs=0.1)    # Cairo, 2026-12-30, with the hold full
+
+
+@pytest.mark.parametrize("days, ratio", [(9, "custom"), (20, "trade"), (40, "adventure")])
+def test_the_least_ratio_that_covers_the_leg(days, ratio):
+    harbour = Harbour()
+    res, kept = harbour.run(LoadSupplies(days))
+    assert (res.status, harbour.lit, kept) == (FINISHED, ratio, [("supply_ratio", ratio)])
+    assert "sell overload" not in harbour.taps
+
+
+def test_a_bigger_ratio_than_needed_is_taken_back():
+    harbour = Harbour(lit="adventure")
+    assert harbour.run(LoadSupplies(20))[0].status == FINISHED and harbour.lit == "trade"
+
+
+def test_with_the_hold_full_none_covers_it():
+    harbour = Harbour(goods=4600)
+    res, kept = harbour.run(LoadSupplies(20))
+    assert (res.status, harbour.lit) == (BLOCKED, "custom")
+    assert kept == [("supply_ratio", "custom")]
+
+
+def test_room_for_goods_sells_what_is_over():
+    harbour = Harbour(lit="trade", water=500, food=499)
+    res, _ = harbour.run(LoadSupplies())
+    assert (res.status, harbour.lit, harbour.water, harbour.food) == (FINISHED, "custom", 433, 432)
+    assert Harbour().run(LoadSupplies())[0].status == FINISHED
+
+
+def test_departing_leaves_the_supply_page_by_its_title():
+    harbour = Harbour()
+    harbour.where = "sub_menu:supply"
+    act = HarborActivity(readiness_fn=lambda: pytest.fail("looked for the button on the wrong page"))
+    menu = [NS(label="Supply", cx=250, cy=50), NS(label="Supply", cx=230, cy=160)]
+    tapped = []
+    with mock.patch("actions.ui.tap_element", lambda e, why="": tapped.append(e.cy)), \
+            mock.patch("vision.omniparser.parse_fast_cached", lambda f: menu):
+        res = act.work(Depart("Cairo"), NS(state=harbour.where, frame=NS(width=2400)))
+    assert (res.status, tapped) == (WORKING, [50])
+
+
+# ── the mission ──────────────────────────────────────────────────────────────
+
+def _steps(start, kind, supply_days=12.0, village="Qashqai Village", **params):
+    m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Balas Ruby", village=village,
+                      days_fn=sailing_days, supply_days=supply_days)
+    m._from, m._last_world = start, "port" if start else "village"
+    return m._runner_for(SubTask(id=kind, kind=kind, location="", params=params))
+
+
+def test_a_long_gather_asks_the_harbour_first():
+    first, room, _buy = _steps("Cape Town", "gather", port="Hangzhou")
+    assert isinstance(first, _DirectIfSupplied) and isinstance(room, _RoomForGoods)
+    assert isinstance(first.direct[0], _VoyageStep) and isinstance(first.otherwise[0], _RouteStep)
+    assert isinstance(_steps("Dover", "gather", port="Las Palmas")[0], _VoyageStep)
+
+
+def test_the_way_to_a_village_counts_the_way_back_to_a_harbour():
+    m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Balas Ruby",
+                      village="Qashqai Village", days_fn=sailing_days, supply_days=12.0)
+    m._from, m._last_world = "Hangzhou", "port"
+    first = m._runner_for(SubTask(id="v", kind="sail_to_village", location="",
+                                  params={"village": "Qashqai Village"}))[0]
+    assert isinstance(first, _DirectIfSupplied)
+    from brain.route_stops import days_to_a_harbour, position
+    way = sailing_days(position("Hangzhou"), position("Qashqai Village"))
+    assert first.days == pytest.approx(way + days_to_a_harbour("Qashqai Village"))
+
+
+def test_with_no_harbour_to_ask_nothing_changes():
+    assert not isinstance(_steps(None, "gather", port="Hangzhou")[0], _DirectIfSupplied)
+
+
+def test_after_the_village_it_is_the_nearest_port_and_a_route():
+    steps = _steps(None, "sail_to_sell", sell_port="Edinburgh")
+    assert [type(s) for s in steps[:3]] == [_VoyageStep, _RoomForGoods, _RouteStep]
+
+
+class Step:
+    status, reason = "running", ""
+
+    def __init__(self, name):
+        self.name = name
+
+    def next_goal(self, result, state):
+        if result is None:
+            return self.name
+        self.status = DONE
+
+
+@pytest.mark.parametrize("answer, way", [(FINISHED, "direct"), (BLOCKED, "route")])
+def test_the_harbours_answer_picks_the_way(answer, way):
+    leg = _DirectIfSupplied(20, [Step("direct")], [Step("route")])
+    assert leg.next_goal(None, NS()) == LoadSupplies(20)
+    assert leg.next_goal(ActivityResult(answer, {}), NS()) == way
+    assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) is None and leg.status == DONE
+
+
+@pytest.mark.parametrize("ratio, goal", [(None, None), ("custom", None), ("trade", LoadSupplies())])
+def test_the_harbour_is_visited_before_buying_only_after_a_bigger_ratio(ratio, goal):
+    with mock.patch("memory.observed_facts.recall", lambda k: ratio and (ratio, 9.0)):
+        step = _RoomForGoods()
+        assert step.next_goal(None, NS()) == goal
+    assert step.status == (DONE if goal is None else "running")

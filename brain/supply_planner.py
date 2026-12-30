@@ -137,6 +137,15 @@ DEFAULT_SUPPLY_DAYS: float = 12.0
 ROUTE_LEG_DAYS: float = 6.0             # user plans routes so no leg exceeds 6 days
 
 
+def days_loaded(capacity: int, goods: int, water: int, food: int) -> float:
+    """How long the supplies last that a harbour loads towards `water` and `food` with `goods` aboard.
+    Goods are never unloaded for them, so past the room that is left both are cut in proportion."""
+    room, asked = max(0, capacity - goods), water + food
+    if asked <= 0:
+        return 0.0
+    return min(water, food) * min(1.0, room / asked) / PER_DAY_EACH
+
+
 def village_reserve_days(supply_days: Optional[float]) -> float:
     """The supply a full hold does not eat into at a village, for a mission carrying `supply_days`."""
     return min(VILLAGE_LEG_RESERVE_DAYS, supply_days or VILLAGE_LEG_RESERVE_DAYS)

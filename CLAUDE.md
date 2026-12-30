@@ -862,6 +862,7 @@ Detail:
   routes cost 1,400 RED GEMS** and are never tapped; only routes the bot saved are deleted to free
   the slot.  The chart now rounds Cape Horn and closes what the game drew red
   (`closed_waters.json`).  **Off a route, a fleet under 5 days of supply with over 5 to sail puts in** at the port along the way that adds least (`brain/resupply.py`), placed by the HUD's lat/lon on a Mercator fit.
+  **While the hold has room, a long leg is sailed direct** (2026-12-30, no mission on it yet): `LoadSupplies` picks the harbour's Trade or Adventure tab, and Custom again before buying.
 - **★ The canals (BUILT, first voyage planned through one 2026-12-26: Doha → Edinburgh by Suez, 24 days against 39)** → `docs/smart_sailing.md`.  Suez to
   Port Said and Panama to Portobelo, crossed from the Immigration Office.  `RouteRunner` goes through one
   where it saves 4 days or more, so missions and `run_route.py` both do.  First use of a day is free, then

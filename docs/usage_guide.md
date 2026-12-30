@@ -71,8 +71,10 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   fleet sails with. Choose it by the longest leg between two ports: 5 where ports are close together,
   12 to cross an ocean. Fewer days leave more room for goods, 64 units for each day. Under 5 is taken
   as 5; without it the hold is planned for 12. **What the game loads is its own setting** (Harbor →
-  Supply → Set Ratio, 8% each of water and food = 13 days on 2026-12-30), and the bot does not change
-  it yet, so do not plan on fewer days than the game loads. Any leg the chart puts beyond N
+  Supply: Custom holds 13 days, Trade 25, Adventure 48 with an empty hold, on 2026-12-30). The bot
+  picks the tab and never changes its percentages, so do not plan on fewer days than Custom loads. On
+  the way to the materials and to the village, a leg beyond N days is sailed direct when Trade or
+  Adventure covers it (`docs/smart_sailing.md`). Any other leg the chart puts beyond N
   days is sailed by a route in the game's route planner, which resupplies at every stop. The first
   run plans each such route and keeps it, under the name the game gave it, for that leg (from
   where to where); later runs sailing the same leg sail the kept route. A

@@ -28,7 +28,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED
+from brain.dispatcher import (ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED, WORKING)
 
 
 # ── The goals ────────────────────────────────────────────────────────────────
@@ -50,6 +50,23 @@ class RecruitCrew:
 
     def __str__(self) -> str:
         return "recruit crew"
+
+
+@dataclass(frozen=True)
+class LoadSupplies:
+    """The supplies this harbour loads cover `days` of sailing, on the least of the game's saved ratios
+    that does (user, 2026-12-30). None: the ratio with the most room for goods, and no more aboard than
+    it allows, which is what a market wants before buying."""
+    days: Optional[float] = None
+
+    def __str__(self) -> str:
+        return (f"load supplies for {self.days:.0f} days" if self.days
+                else "leave the most room for goods")
+
+
+# The least supplies first. Combat carries ammunition, which nothing here needs.
+_RATIOS = ("custom", "trade", "adventure")
+_SUPPLY_PAGE = "sub_menu:supply"
 
 
 # The blockers this port knows how to answer, and what to do about each. A blocker with no
@@ -74,7 +91,7 @@ class HarborActivity:
     name = "harbor"
 
     SERVES = ("building:harbor", "building:harbour",
-              "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure")
+              "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure", _SUPPLY_PAGE)
 
     # A building, like the market: Back out, nothing else. Departing is WORK done here, not a
     # transition this dispatcher starts.
@@ -88,7 +105,7 @@ class HarborActivity:
     # run whatever the order is. So this absorbed every goal at the harbour and answered for
     # orders it cannot fill — the same latent bug VillageActivity had, and the reason
     # the port and the village were given GOALS explicitly from the start.
-    GOALS: tuple = (Depart, RecruitCrew)
+    GOALS: tuple = (Depart, RecruitCrew, LoadSupplies)
 
     def __init__(self, *, readiness_fn=None, depart_fn=None, recruit_fn=None,
                  look_fn=None, resolve_fn=None, ask=None) -> None:
@@ -98,6 +115,7 @@ class HarborActivity:
         self._look = look_fn
         self._resolve = resolve_fn
         self._ask = ask
+        self._too_little: tuple = (None, ())     # the goal, and the ratios that do not cover it
 
     # ── the one entry point ──────────────────────────────────────────────────
     def work(self, goal: Any, state: Any) -> ActivityResult:
@@ -106,11 +124,69 @@ class HarborActivity:
             return ActivityResult(UNRECOGNISED, {"state": where},
                                   detail=f"not in a harbour ({where!r})")
 
+        if isinstance(goal, LoadSupplies):
+            return self._load_supplies(goal, where, getattr(state, "frame", None))
+        if where == _SUPPLY_PAGE:
+            # The harbour's other work is on its main page, and the title leads back to it.
+            return self._tap("supply", state.frame, "back to the harbour's main page", title=True)
         if isinstance(goal, Depart):
             return self._try_depart(goal)
         if isinstance(goal, RecruitCrew):
             return self._recruit_crew(goal)
         return ActivityResult(BLOCKED, {}, detail=f"the harbour cannot serve {goal!r}")
+
+    # ── supplies ─────────────────────────────────────────────────────────────
+    def _load_supplies(self, goal: LoadSupplies, where: str, frame) -> ActivityResult:
+        """ONE TAP A STEP: open the page, pick a ratio, sell what is over it."""
+        from actions import ui
+        from brain.supply_planner import days_loaded
+        from vision.omniparser import parse_fast_cached
+        from vision.region_detectors.supply_page import read_supply_page
+        if where != _SUPPLY_PAGE:
+            return self._tap("supply", frame, "the Supply page")
+        page = read_supply_page(frame, list(parse_fast_cached(frame)))
+        if page is None:
+            return ActivityResult(UNREAD, {}, detail="the supply page is not read")
+
+        too_little = self._too_little[1] if self._too_little[0] == goal else ()
+        if goal.days and page.lit in _RATIOS and page.lit not in too_little:
+            target = page.water[1], page.food[1]
+            lasts = days_loaded(page.capacity, page.goods, *target)
+            logger.info(f"[harbor] {page.lit} loads {target} with {page.goods} goods aboard: "
+                        f"{lasts:.0f} days, for {goal.days:.0f}")
+            if lasts < goal.days:
+                too_little += (page.lit,)
+        self._too_little = (goal, too_little)
+        left = [r for r in _RATIOS if r not in too_little]
+        wanted = left[0] if left else _RATIOS[0]
+        if page.lit != wanted:
+            ui.tap_element(page.tabs[wanted], why=f"the {wanted} ratio: {goal}")
+            if left:
+                return ActivityResult(WORKING, {"did": f"picked {wanted}"}, detail=str(goal))
+        elif left and not goal.days and page.overloaded:
+            if page.sell_overload is None:
+                return ActivityResult(UNREAD, {}, detail="Sell Overload is not seen")
+            ui.tap_element(page.sell_overload, why="supplies beyond the ratio take the goods' room")
+            return ActivityResult(WORKING, {"did": "sold the overload"}, detail=str(goal))
+        self._too_little = (None, ())
+        _remember_the_ratio(wanted)
+        if not left:
+            why = f"no ratio covers {goal.days:.0f} days with {page.goods} goods aboard"
+            return ActivityResult(BLOCKED, {"stopped_because": why}, detail=why)
+        return ActivityResult(FINISHED, {"ratio": wanted}, detail=str(goal))
+
+    @staticmethod
+    def _tap(label: str, frame, why: str, title: bool = False) -> ActivityResult:
+        """The harbour's menu item called `label`, or the page's title, which is above the menu."""
+        from actions import ui
+        from vision.omniparser import parse_fast_cached
+        found = sorted((e for e in parse_fast_cached(frame)
+                        if (e.label or "").strip().lower() == label and e.cx < frame.width * 0.3),
+                       key=lambda e: e.cy)
+        if not found or (title and len(found) < 2):
+            return ActivityResult(UNREAD, {}, detail=f"{label!r} is not seen: {why}")
+        ui.tap_element(found[0], why=why)
+        return ActivityResult(WORKING, {"did": f"tapped for {why}"}, detail=why)
 
     # ── depart ───────────────────────────────────────────────────────────────
     def _try_depart(self, goal: Depart) -> ActivityResult:
@@ -189,6 +265,11 @@ class HarborActivity:
         res = resolve(u, decide=decider(situation, ask=self._ask)) or {}
         logger.info(f"[harbor] dialog: {res.get('reason')}")
         return res.get("action")
+
+
+def _remember_the_ratio(name: str) -> None:
+    from memory.observed_facts import remember
+    remember("supply_ratio", name)
 
 
 # ── the defaults, which touch the device ─────────────────────────────────────
