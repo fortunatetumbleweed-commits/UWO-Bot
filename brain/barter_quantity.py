@@ -219,7 +219,7 @@ def plan_barter_rounds(output_per_round: int,
     (what `buy_to_goal` wants — it does its own owned pre-check at the market), and
     `buy_targets` = that minus `materials_on_hand` for callers that already know it."""
     on_hand = dict(materials_on_hand or {})
-    cushion = max(0.0, float(cushion))
+    cushion = asked = max(0.0, float(cushion))
     per_round_in = sum(int(q) for q in needs.values())
     peak = max(per_round_in, int(output_per_round))
     reserved = math.ceil(peak * (1.0 + cushion))
@@ -303,7 +303,13 @@ def plan_barter_rounds(output_per_round: int,
             best, rounds = k, n                      # strictly better, so take it
     limited_by = "space" if rounds < allowed else "rounds"
 
-    total_needs = {m: math.ceil(int(q) * rounds * (1.0 + cushion)) for m, q in needs.items()}
+    # THE CUSHION HAS TO FIT TOO. Over it, the material bought last is the one that comes up short, and
+    # that one decides the rounds: nine of Mastic with 15% more is 5,364 units for a hold of 4,900.
+    if rounds and per_round_in:
+        room = (int(free_space) + funded * per_round_in) / (rounds * per_round_in) - 1.0
+        cushion = min(cushion, max(0.0, room))
+    total_needs = {m: math.floor(int(q) * rounds * (1.0 + cushion) + 1e-6) if cushion < asked
+                   else math.ceil(int(q) * rounds * (1.0 + cushion)) for m, q in needs.items()}
     buy_targets = {m: max(0, q - int(on_hand.get(m, 0))) for m, q in total_needs.items()}
     # `best` is the SIMULATED yield, not `rounds x output_per_round`. Those parted company
     # when rounds stopped being sized so the whole output fits: at Hutu the nominal product of

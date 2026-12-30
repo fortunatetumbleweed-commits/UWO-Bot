@@ -190,3 +190,17 @@ def test_a_new_good_in_the_last_row_is_closed_by_the_end_of_the_list(monkeypatch
               types.SimpleNamespace(good="Holiday Cookie", materials={"Flour": 191})]
     assert _target_complete(trades, "Holiday Cookie", "Svear Village", list_ended) is list_ended
     assert _target_complete(trades, "Meteorite", "Svear Village")
+
+
+def test_the_closeout_page_is_left_for_the_trade_list(monkeypatch):
+    """Nubia Village's barter tab opened on `Closeout` (2026-12-29), and it was scrolled as the list."""
+    act = _act(C.VILLAGE_INFO_BARTER)
+    act = act[0] if isinstance(act, tuple) else act
+    showing, taps = [True], []
+    monkeypatch.setattr(act, "_closeout_is_showing", lambda: showing[0])
+    monkeypatch.setattr(act, "_switch_to_trade_list", lambda: taps.append(1))
+    act._base = {"rounds": 5}
+    assert act._on_village_info_barter(GOAL).status == WORKING
+    assert taps and not act._screens
+    act._on_village_info_barter(GOAL), act._on_village_info_barter(GOAL)
+    assert act._on_village_info_barter(GOAL).status == BLOCKED and len(taps) == 3

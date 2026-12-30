@@ -1,0 +1,10 @@
+{
+  "why": "Rivers ships sail that sea.png is too coarse to show. Each is a line of its cells (row, column).",
+  "rivers": [
+    {
+      "name": "the Nile, Cairo to Nubia Village",
+      "cells": [[360, 957], [365, 957], [407, 973]],
+      "seen": "the fleet sailed it from Cairo upstream on 2026-06-02; the world map draws Nubia Village on it"
+    }
+  ]
+}

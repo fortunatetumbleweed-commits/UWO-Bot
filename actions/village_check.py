@@ -581,6 +581,7 @@ _SCROLL_X, _SCROLL_Y = 2080, 880
 # detection, and nothing has been measured about those.
 _TRADE_LIST_ICON_CONF = 0.18
 _PANEL_MARGIN = 15
+_BADGE_WHITE = 225                          # darkest channel of a quantity's own digits
 
 
 def _panel_bounds(elements):
@@ -656,8 +657,16 @@ def fill_missing_row_quantities(frame, elements) -> list:
                min(frame.width, bx2), min(frame.height, int(name_el.y1) + pitch))
         try:
             crop = frame.crop(box)
-            up = crop.resize((crop.width * 4, crop.height * 4), Image.LANCZOS)
-            toks = _get_reader().readtext(_np.array(up), detail=1)
+            # THE DIGITS ARE WHITE AND THE PICTURE BEHIND THEM IS NOT. Read together, a fork's
+            # handle beside Silverware's 166 came back as a "1": 1,166 of it a round (Nubia
+            # Village, 2026-12-29). The whole tile is read only where the white alone says nothing.
+            white = _np.asarray(crop.convert("RGB")).min(axis=2) > _BADGE_WHITE
+            digits_only = Image.fromarray(_np.where(white, 0, 255).astype("uint8")).convert("RGB")
+            for picture in (digits_only, crop):
+                up = picture.resize((crop.width * 4, crop.height * 4), Image.LANCZOS)
+                toks = _get_reader().readtext(_np.array(up), detail=1)
+                if any(_re.search(r"\d", t) for _b, t, _c in toks):
+                    break
         except Exception as exc:
             logger.warning(f"[village_check] could not re-read the badge for {label!r}: {exc}")
             continue

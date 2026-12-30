@@ -35,3 +35,12 @@ def test_every_port_but_one_is_on_the_water():
              json.loads((_DIR / "port_coordinates.json").read_text())["ports"].values()]
     assert [n for n in names if _days("Karibib", n) is None] == ["Arviat"]
     assert _days("Port Pirie", "Hobart") < 5
+
+
+def test_nubia_village_is_reached_up_the_nile_and_not_through_suez():
+    from brain.canals import crossing
+    from brain.sea_distance import village_position
+    nubia = village_position("Nubia Village")
+    for port in ("Cairo", "London"):
+        assert crossing(port_position(port), nubia) is None
+    assert sailing_days(port_position("Cairo"), nubia) < 4

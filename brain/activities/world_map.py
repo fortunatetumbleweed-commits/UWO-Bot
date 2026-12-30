@@ -322,6 +322,7 @@ class WorldMapActivity:
         self._pending_query = None
         self._scrolls = 0
         self._rewinds = 0
+        self._to_trade_list = 0
         # The remote check accumulates ACROSS TICKS — one screen read, one scroll, repeat.
         # It belongs to this goal, not to the activity: the registry reuses one instance, so
         # screens kept across goals would merge one village's list into another's.
@@ -376,6 +377,7 @@ class WorldMapActivity:
             self._top_seen = False
             self._rewind_prev = None
             self._rewinds = 0
+            self._to_trade_list = 0
 
         # THE ROUTE PLANNER HIDES THE TABS, so it is asked before the tab is: the planner, its
         # cards and the route list are `brain.activities.route_planner`'s.
@@ -913,6 +915,16 @@ class WorldMapActivity:
             self._switch_to_base()
             return ActivityResult(WORKING, {"did": "switched to the base tab"},
                                   detail=str(goal))
+
+        # THE BARTER TAB HAS TWO PAGES, and the trades are on only one of them. Nubia Village's opened
+        # on `Closeout`, which was scrolled as if it were the list (live 2026-12-29).
+        if self._closeout_is_showing():
+            if self._to_trade_list >= _MAX_TRADE_LIST_TAPS:
+                return ActivityResult(BLOCKED, {"village": goal.village},
+                                      detail="the Trade List page does not open")
+            self._to_trade_list += 1
+            self._switch_to_trade_list()
+            return ActivityResult(WORKING, {"did": "switched to the trade list"}, detail=str(goal))
 
         screen = self._read_trade_screen()
         if screen is not None:
@@ -2126,6 +2138,33 @@ class WorldMapActivity:
         from actions import ui
         ui.tap_text(self._frame(), "barter", why="Village Info -> Barter tab")
 
+    def _closeout_is_showing(self) -> bool:
+        """Is `Closeout` the lit page of the Barter tab? False when it cannot be told: the read then
+        goes on as it always did."""
+        if self._read_screen_fn is not None:
+            return False
+        from actions.sail_actions import selected_tab_index
+        from vision.omniparser import parse_fast_cached
+        try:
+            frame = self._frame()
+            named = [((e.label or "").strip().lower(), (e.x1 + e.x2) // 2, (e.y1 + e.y2) // 2, e)
+                     for e in parse_fast_cached(frame) or []]
+            trades = next((n for n in named if n[0] == "trade list"), None)
+            # beside it, not the column of the same name lower down
+            closeout = next((n for n in named if trades and n[0] == "closeout"
+                             and trades[3].y1 < n[2] < trades[3].y2), None)
+            if closeout is None:
+                return False
+            points = [trades[1:3], closeout[1:3]]
+            return selected_tab_index(frame, points, trailing_toggles=0) == 1
+        except Exception as exc:                    # noqa: BLE001 — a look, not a decision
+            logger.debug(f"[world_map] the barter page did not read: {exc}")
+            return False
+
+    def _switch_to_trade_list(self) -> None:
+        from actions import ui
+        ui.tap_text(self._frame(), "trade list", why="Village Info -> Barter -> Trade List")
+
     def _read_trade_screen(self):
         if self._read_screen_fn is not None:
             return self._read_screen_fn()
@@ -2542,6 +2581,7 @@ _MAX_LIST_SCROLLS = 8
 # whose top cannot be measured costs a few ticks rather than the whole read. Svear's five goods
 # take five rewinds from the bottom and a sixth to see that it stopped (2026-12-13).
 _MAX_REWINDS = 8
+_MAX_TRADE_LIST_TAPS = 3
 
 # WHICH GOAL EACH SCREEN ANSWERS FOR. The world map serves four errands and has eight
 # sub-screens, and a handler is written for ONE errand — but only two of them checked, so the

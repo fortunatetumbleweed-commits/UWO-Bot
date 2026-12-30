@@ -53,6 +53,12 @@ def _chart() -> np.ndarray:
     for area in _closed().get("areas", ()):
         (r0, r1), (c0, c1) = area["rows"], area["cols"]
         sea[r0:r1, c0:c1] = False
+    # RIVERS ARE TOO NARROW FOR THE PICTURE. Without the Nile, Nubia Village was placed on the Red Sea
+    # and reached through the Suez canal (2026-12-29).
+    from skimage.draw import line
+    for river in json.loads((_DIR / "rivers.json").read_text())["rivers"]:
+        for (r0, c0), (r1, c1) in zip(river["cells"], river["cells"][1:]):
+            sea[line(r0, c0, r1, c1)] = True
     return sea
 
 

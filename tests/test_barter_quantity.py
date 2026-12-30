@@ -347,3 +347,14 @@ def test_the_daily_allowance_still_binds_when_space_is_ample():
     plan = _hutu(1_000_000, rounds_remaining=3)
     assert plan.rounds == 3
     assert plan.limited_by == "rounds"
+
+
+def test_the_cushion_never_asks_for_more_than_the_hold_carries():
+    from brain.barter_quantity import plan_two_days
+    needs = {"Silverware": 166, "Coffee": 166, "Wine": 186}
+    plan = plan_two_days(554, needs, 5, 5, 4900)
+    assert plan.rounds == 9
+    assert sum(plan.total_needs.values()) <= 4900
+    assert all(plan.total_needs[m] >= 9 * q for m, q in needs.items())
+    roomy = plan_two_days(554, needs, 2, 2, 4900)               # room to spare: the full 15%
+    assert roomy.total_needs["Wine"] == 856
