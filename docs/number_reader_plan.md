@@ -70,6 +70,26 @@ box cut short at the bottom does no harm.
    thumbnail number on the held-back market pages, some thousands, is read too, and each one where the reader
    is sure and the saved text says otherwise is looked at by eye.
 
+## Results (2026-12-30, limits fixed before in `ab7309a`)
+
+`python -m tools.number_reader_check`, each set read once. Right / nothing or unsure / wrong / no reader:
+
+| Set | Kind | Today's reader | Matcher |
+|---|---|---|---|
+| the 293 | stock, 58 | 54 / 0 / 4 / 0 | 58 / 0 / 0 |
+| the 293 | cargo, 28 | 20 / 7 / 0 / 1 | 28 / 0 / 0 |
+| the 293 | good, 22 | 22 / 0 / 0 / 0 | 9 / 13 / 0 |
+| the 55 | cargo, 23 | 14 / 3 / 2 / 4 | 20 / 3 / 0 |
+| the 55 | stock, 22 | 19 / 2 / 1 / 0 | 21 / 1 / 0 |
+
+16 of the 17 unsure were never read: the parse has no box for that tile. The barter panel's is boxed as the whole
+output row, 556 px wide, and the discard card as one picture. The other is a 580 on a spoon.
+
+`python -m tools.number_reader_check all`: 1,866 held-back frames, 9,397 sure readings. 8,152 are as saved; 117
+differ from the saved text (14 different numbers) and the matcher is right in all of them, by eye; 1,128 have no
+saved number, and of a random 150 looked at all are right. The same tile is often on many frames, so these are far
+fewer than 9,397 different numbers.
+
 ## Order
 
 Thumbnails on 121 px tiles; then the 91 px tiles of the Trade List, whose shapes are cut at their own size;
