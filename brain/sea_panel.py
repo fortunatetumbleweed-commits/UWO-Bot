@@ -42,8 +42,9 @@ def row_beside(panel, elements: Sequence[Any], place: str) -> Optional[Tuple[int
     want = fold_name(place)
     if "village" not in want:
         want += " village"
-    # A ROW IS A LIST ITEM OF TWO LINES (user, 2026-12-30): the name, `???` if never entered, and
-    # BELOW it the distance or `Nearby`. The parse returns the whole item, or the bare name.
+    # A ROW IS A LIST ITEM OF TWO LINES (user, 2026-12-30): the name at the left, `???` if never
+    # entered, and BELOW it at the right the distance or `Nearby`. So the two are paired by height
+    # and not by x. The parse returns the whole item, or the bare name.
     names = [(e.label or "", round((e.x1 + e.x2) / 2), round((e.y1 + e.y2) / 2)) for e in elements
              if x0 <= (e.x1 + e.x2) / 2 <= x1 and e.y1 > panel.season_row[1]]
     for label, x, y in [*panel.rows, *names]:
