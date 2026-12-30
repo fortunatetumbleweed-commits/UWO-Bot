@@ -5,7 +5,7 @@
                                                  # and the saved text says otherwise go on a page to look at
 
 The tile a number stands on is found on the frame: a goods card by `detect_goods_tiles`, any other tile by the
-box saved from the parse. `python -m tools.number_today` must have run first; its readings are the other column.
+box saved from the parse, or on the discard card and the barter panel by `thumbnails`. `python -m tools.number_today` must have run first; its readings are the other column.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw
 from tools.frame_index import rows
 from tools.number_check_set import PAGE, SPOON, frame_path, truth
 from tools.number_today import OUT as TODAY, wanted
-from vision.number_reader import Reading, picture_of_card, picture_of_tile, read_number
+from vision.number_reader import Reading, picture_of_card, picture_of_tile, read_number, thumbnails
 from vision.region_detectors.goods_tiles import detect_goods_tiles
 
 KINDS = ("stock", "cargo", "good")                    # what stands on a 121 px thumbnail
@@ -65,7 +65,7 @@ def check(name: str, those: list[dict], took: list[float]) -> list[dict]:
             elements = json.loads(saved.read_text())["omni"] if saved.exists() else []
             seen[row["frame"]] = np.asarray(image), tiles(image, elements)
         frame, found = seen[row["frame"]]
-        box = tile_of(row, found)
+        box = tile_of(row, found) or tile_of(row, [("light card", b) for b in thumbnails(frame)])
         start = time.perf_counter()
         read = read_number(frame, box) if box else Reading(None, "no tile was found here")
         took.append(time.perf_counter() - start)

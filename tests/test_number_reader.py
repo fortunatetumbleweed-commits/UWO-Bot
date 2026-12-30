@@ -69,3 +69,27 @@ def test_the_box_of_a_tile_is_taken_from_its_right_edge():
 def test_it_needs_no_torch():
     code = "import sys, vision.number_reader; sys.exit('torch' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def _card(ground=(240, 238, 236)):
+    """A light card on a dark screen with two pictures on it, and a third behind it, dimmed."""
+    frame = np.full((600, 900, 3), 30, np.uint8)
+    frame[50:450, 100:800] = ground
+    for x, y in ((150, 100), (400, 100)):
+        frame[y:y + 121, x:x + 121] = 60
+        frame[y + 20:y + 60, x + 20:x + 90] = 230                     # a light thing in the picture
+    frame[470:596, 100:800] = [v // 2 for v in ground]
+    frame[472:593, 200:321] = 20
+    return frame
+
+
+def test_pictures_are_found_on_a_light_card_and_not_behind_it():
+    assert nr.thumbnails(_card()) == [(150, 100, 271, 221), (400, 100, 521, 221)]
+    assert nr.thumbnails(_card((216, 206, 196)), within=(300, 60, 700, 400)) == [(400, 100, 521, 221)]
+
+
+def test_the_picture_beside_a_line_is_the_nearest_on_its_left():
+    from types import SimpleNamespace as Line
+    found = nr.thumbnails(_card())
+    assert nr.picture_beside(found, Line(x1=540, y1=140, x2=700, y2=165)) == found[1]
+    assert nr.picture_beside(found, Line(x1=540, y1=300, x2=700, y2=330)) is None

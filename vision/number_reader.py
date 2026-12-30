@@ -36,6 +36,9 @@ _PICTURE = 121                        # a thumbnail's side
 _LAST_AT = (100, 93)                  # x, y from the picture's top left corner
 _REACH = (16, 14)
 
+_LIGHT = 165                          # the least a card's own ground has in any colour: 196 and 236, dimmed 98
+_SIDE_OFF = 4                         # px a picture's measured side may differ from 121
+
 _FITS = 0.93                          # a digit is there
 _EMPTY = 0.85                         # no digit is there; between the two nobody knows
 _CLEARER = 0.05                       # by how much the best digit beats the next
@@ -174,3 +177,31 @@ def read_number(frame, tile: Sequence[int]) -> Reading:
     if len(text) > 1 and text[0] == "0":
         return unsure(f"{text} begins with a 0")
     return Reading(int(text), "", fit, clearer, rest, at)
+
+
+def thumbnails(frame, within: Optional[Sequence[int]] = None) -> list[tuple[int, int, int, int]]:
+    """Every picture of 121 px that stands on a LIGHT card, found by its own edges: what is dark, square and has
+    light all round it. For the screens where the parser gives no box for the tile, the discard card and the
+    barter panel. Whatever lies behind a dialog is dimmed, so nothing there is found.
+
+    `within` (x1, y1, x2, y2) is where to look. Top to bottom, then left to right."""
+    import cv2
+
+    x0, y0, x1, y1 = (int(v) for v in within) if within is not None else (0, 0, 10 ** 6, 10 ** 6)
+    seen = np.asarray(frame.convert("RGB") if hasattr(frame, "convert") else frame)[max(y0, 0):y1, max(x0, 0):x1]
+    dark = (seen.min(axis=2) < _LIGHT).astype(np.uint8)
+    _count, _labels, stats, _middles = cv2.connectedComponentsWithStats(dark, connectivity=4)
+    out = []
+    for x, y, wide, high, _area in stats[1:]:
+        if abs(wide - _PICTURE) <= _SIDE_OFF and abs(high - _PICTURE) <= _SIDE_OFF:
+            left, top = int(x + wide) - _PICTURE + max(x0, 0), int(y) + max(y0, 0)
+            out.append((left, top, left + _PICTURE, top + _PICTURE))
+    return sorted(out, key=lambda b: (b[1], b[0]))
+
+
+def picture_beside(pictures: Sequence[tuple], line) -> Optional[tuple[int, int, int, int]]:
+    """Of `pictures`, the one left of a line of text (an element), at its height: the good being made on the
+    barter panel stands left of `Trade Quantity`. The nearest if there are several."""
+    middle = (line.y1 + line.y2) / 2
+    level = [b for b in pictures if b[1] - 15 < middle < b[3] + 15 and b[0] < line.x2]
+    return max(level, key=lambda b: b[0], default=None)
