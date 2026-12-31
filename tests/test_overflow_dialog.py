@@ -150,6 +150,22 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(cargo[0].resource, "water")
 
 
+class AnIgnoredTapIsRepeated(unittest.TestCase):
+    """Hutu, 2026-12-31: one tap on the Pig was ignored, and 194 Groundnut were given up."""
+
+    def test_the_tile_is_identified_on_the_second_tap(self):
+        from unittest import mock
+        from actions import overflow_dialog as od
+        taps = []
+        tile = types.SimpleNamespace(qty=1005, element="the Pig's tile")
+        card = types.SimpleNamespace(name="Pig", held=1005, cancel=None)
+        with mock.patch.object(od, "_opened", side_effect=[None, card]):
+            found = od.probe_tiles(None, None, types.SimpleNamespace(tiles=[tile]), omni_fn=None,
+                                   ui=types.SimpleNamespace(tap_element=lambda e, **_k: taps.append(e)))
+        self.assertEqual([f["name"] for f in found], ["Pig"])
+        self.assertEqual(taps, ["the Pig's tile"] * 2)
+
+
 if __name__ == "__main__":
     unittest.main()
 

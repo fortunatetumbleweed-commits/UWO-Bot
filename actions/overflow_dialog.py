@@ -288,8 +288,11 @@ def probe_tiles(capture_fn, tap_fn, state: OverflowState, *, omni_fn, ui,
     for tile in state.tiles[:max_tiles]:
         if tile.element is None:
             continue
-        ui.tap_element(tile.element, dwell="dialog", why=f"identify the {tile.qty}-unit tile")
-        dc = _opened(omni_fn, capture_fn)
+        for _attempt in range(_DISCARD_TAPS):   # an ignored tap cost 194 Groundnut (2026-12-31)
+            ui.tap_element(tile.element, dwell="dialog", why=f"identify the {tile.qty}-unit tile")
+            dc = _opened(omni_fn, capture_fn)
+            if dc is not None:
+                break
         if dc is None or not dc.name:
             # ONE TILE ALWAYS LANDS HERE, AND IT IS NOT A FAULT: the game makes the tile of
             # the good being RECEIVED inert, so tapping the barter output opens nothing
