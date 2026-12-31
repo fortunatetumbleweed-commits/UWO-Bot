@@ -317,6 +317,43 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
         res, _probed, _typed = self._run(spare=[(378, 81), (189, 0), (378, 0)])
         self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 426)], 0))
 
+    def test_a_little_supply_does_not_hide_the_spare_materials(self):
+        """Turk Village, 2026-12-31: 24 Water and 17 Food went, and 292 Mastic, beside 265 spare."""
+        import actions.overflow_dialog as od
+        from actions.overflow_dialog import CargoTile, OverflowState
+        row = [("Water", 248), ("Food", 241), ("Silverware", 1192), ("Wine", 600), ("Coffee", 380),
+               ("Mastic", 4089)]
+        tiles = [CargoTile(qty=q, element=_el(n)) for n, q in row]
+        name_at = {id(t): n for t, (n, _q) in zip(tiles, row)}
+        card = OverflowState(pending=333, cargo_used=5401, cargo_capacity=5401, tiles=tiles,
+                             receive=_el("Receive"))
+        gone, open_card = [], []
+
+        def tap(el, why="", **_k):
+            if why.startswith("discard ") and why.split()[1].isalpha():
+                open_card[:] = [next(t for t in tiles if t.element is el)]
+            return True
+
+        def opened(*_a):
+            t = open_card[0]
+            return types.SimpleNamespace(name=name_at[id(t)], held=t.qty, qty_field=_el("q"),
+                                         ok=_el("Ok"), cancel=None)
+        with mock.patch.object(od, "read_overflow", return_value=card), \
+                mock.patch.object(od, "_opened", opened), \
+                mock.patch.object(od, "read_discard", opened), \
+                mock.patch.object(od, "is_discard_dialog", return_value=False), \
+                mock.patch.object(od, "nothing_waits", return_value=False), \
+                mock.patch.object(od, "probe_tiles", lambda _c, _t, st, **_k: [
+                    {"name": name_at[id(t)], "qty": t.qty, "tile": t} for t in st.tiles
+                    if name_at[id(t)] != "Mastic"]):
+            res = clear_overflow(output_good="Mastic", reserves={"water": 224, "food": 224},
+                                 needs_per_round={"Silverware": 186, "Wine": 78, "Coffee": 52},
+                                 last_round=False, spare=[(1192, 0), (600, 170), (380, 95)],
+                                 capture_fn=lambda: None, tap_fn=lambda *a: None,
+                                 omni_fn=lambda _i: [], type_qty_fn=lambda n, **_k: gone.append(n) or True,
+                                 ui_mod=types.SimpleNamespace(tap_element=tap))
+        self.assertEqual(dict(res["discarded"]), {"Wine": 170, "Coffee": 95, "Water": 24, "Food": 17})
+
     def test_supply_at_the_reserve_gives_nothing(self):
         row = [("Water", 150), ("Food", 150)] + self.ROW[2:]
         res, _probed, _typed = self._run(row=row)

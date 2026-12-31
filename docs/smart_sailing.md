@@ -199,8 +199,10 @@ departure loads what the picked one says:
 * **Before a gather or village leg** beyond the mission's days, `LoadSupplies(days)`
   (`brain/activities/harbor.py`) stays on the tab already picked when that covers it with the goods
   aboard, and otherwise picks the least tab that does; a village
-  leg adds the days back to a harbour. When none does, the leg is a planned route as before. Not
-  asked when a canal shortens the way, or when the village's port is on the way and is called at.
+  leg adds the days back to a harbour. When none does, the leg is a planned route, or the village's port
+  is called at first. The way home from the village's port asks it too, and a canal's longer side counts
+  as the leg. "The mission's days" are what is aboard, unless the command names them
+  (`docs/profit_per_hour.md`).
 * **At the first port after the village, and before buying what would not fit** beside the supplies
   the picked tab loads, `LoadSupplies()` puts Custom back and presses `Sell Overload`. The whole hold
   counts and not the tab's share of it, because goods are bought with Apply Load Ratio off (a box left

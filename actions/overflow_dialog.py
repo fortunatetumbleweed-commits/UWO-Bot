@@ -606,8 +606,6 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
               if last_round is False and _needs_map(needs_per_round)
               and pending_before >= _WORTH_A_SUPPLY_DUMP
               and sum(n for _t, n in early) < pending_before else [])
-    if supply:
-        early = []        # 81 spare units hid 400 of spare supply, and 148 cookies went (2026-12-30)
     if last_round is False and not early and not supply:
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
@@ -619,15 +617,16 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                           "spending supply or a round's materials"}
 
     found = probe_tiles(capture_fn, tap_fn,
-                        replace(state, tiles=[t for t, _n in early]) if early
-                        else replace(state, tiles=supply) if supply else state,
+                        replace(state, tiles=[t for t, _n in early] + supply)
+                        if early or supply else state,
                         omni_fn=omni_fn, ui=ui_mod)
     # Decided BEFORE anything is discarded, and logged WITH ITS REASON, because it is the
     # one judgement here that can cost a whole round's product if it is wrong either way.
     if early:
         last = False
         why = ("rounds remain, and these are more than they can use: "
-               f"{[(t.qty, n) for t, n in early]} (aboard, spare)")
+               f"{[(t.qty, n) for t, n in early]} (aboard, spare)"
+               + (", with supply above the reserve for the rest" if supply else ""))
     elif supply:
         last = False
         why = (f"rounds remain, and {pending_before} pending is worth supply above the "
@@ -661,6 +660,14 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         plan = [DumpAction(f["name"], min(units[id(f["tile"])], f["qty"]), None)
                 for f in found if _norm(f["name"]) in _needs_map(needs_per_round)]
         shortfall = max(0, pending_before - sum(d.qty for d in plan))
+        if supply and shortfall:
+            # BOTH, WHERE NEITHER IS ENOUGH: one used to stand in for the other. 81 spare units hid 400
+            # of supply at Svear, and then 41 of supply hid 265 of material at Turk Village, where 292
+            # Mastic went (2026-12-30 and 31).
+            more, shortfall = plan_for_overflow(replace(state, pending=shortfall), found,
+                                                output_good=output_good, reserves=reserves,
+                                                needs_per_round=needs_per_round, last_round=False)
+            plan += more
     else:
         plan, shortfall = plan_for_overflow(state, found, output_good=output_good,
                                             reserves=reserves,

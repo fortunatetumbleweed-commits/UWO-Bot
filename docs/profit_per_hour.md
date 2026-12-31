@@ -52,7 +52,8 @@ and no configuration does either (user, 2026-12-31). Before, it was called at wh
 **3. Discarding.** Discard what is worth least a unit first, while what comes in is worth more. Test cases:
 - 972 Silverware for 129 Mastic (Turk Village, 00:03): refused, it was five more rounds.
 - 265 Coffee and Wine no round could use, against 333 Mastic waiting (09:04 the same day): discarded. The
-  rules took 41 supplies instead and 292 Mastic were lost, 4.6M.
+  rules took 41 supplies instead and 292 Mastic were lost, 4.6M. FIXED 2026-12-31: spare materials go
+  first, and supply above the days kept covers the rest.
 
 **4. Buying.** The last batch is bought whole when `the extra units x their price` is less than `the minute
 an exact amount takes`, and the hold has room. Naples, 08:00: 72 Silverware, 70,000 ducats, against 60 s.
