@@ -100,6 +100,12 @@ class _VoyageStep:
                 self._check_we_are_where_we_meant_to_be()
         return goal
 
+    def never_sailed(self) -> bool:
+        """Is the fleet still where this voyage was to begin: no course taken, no sea seen, no port put
+        in at on the way?"""
+        sail = self._sail
+        return sail is None or not (sail._seen_sea or sail._departure_ok or sail._resupplied)
+
     def _check_we_are_where_we_meant_to_be(self) -> None:
         """The step's own postcondition: getting somewhere means being THERE.
 
@@ -242,7 +248,11 @@ class _RoomForGoods:
 class _DirectIfSupplied:
     """A long leg (user, 2026-12-30): sail it direct when one of the harbour's ratios covers it with the
     goods that are aboard, and `otherwise` when none does. The harbour answers, because it shows them. A
-    route then has no leg longer than what they leave room for lasts."""
+    route then has no leg longer than what they leave room for lasts.
+
+    `otherwise` is also the way when the game refuses the direct course and the fleet has not left: some
+    waters take a higher ice breaking or momentum than it has (user, 2026-12-31). Once, and never for a
+    voyage that failed on its way."""
 
     days: float
     direct: list
@@ -251,7 +261,8 @@ class _DirectIfSupplied:
     status: str = RUNNING
     reason: str = ""
     _ask: Any = None
-    _steps: Optional[list] = None
+    _steps: Optional[list] = None        # given at the start: the supplies are aboard, no harbour is asked
+    _refused: str = ""                   # why the direct course was not to be had
 
     def next_goal(self, result, state):
         if self._steps is None:
@@ -274,9 +285,20 @@ class _DirectIfSupplied:
             if goal is not None:
                 return goal
             step, result = self._steps.pop(0), None
-            if step.status != DONE:
-                self.status, self.reason = FAILED, step.reason
-                return None
+            if step.status == DONE:
+                continue
+            if isinstance(step, _VoyageStep) and step.kind != "route" and step.never_sailed() \
+                    and not self._refused:
+                logger.warning(f"[mission_runner] {step.destination}: {step.reason} — by a route instead")
+                self._refused, self._steps = step.reason, list(self.otherwise)
+                for s in self._steps:
+                    if isinstance(s, _RouteStep):       # what is aboard lasts the whole way
+                        s.leg_days = max(s.leg_days, int(self.days))
+                continue
+            self.status, self.reason = FAILED, step.reason
+            if self._refused:
+                self.reason = f"{self._refused}; and by a route: {step.reason}"
+            return None
         self.status = DONE
         return None
 
@@ -1510,6 +1532,9 @@ class MissionRunner:
                 p["village"], direct, to_village,
                 back=days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0)
             if to_village is usual and self._from:
+                if self.chain:                  # a restart in the harbour, the supplies aboard
+                    to_village = [_DirectIfSupplied(self._carried(), direct,
+                                                    [self._route_to(p["village"])], _steps=usual)]
                 # The village has no harbour to sell supplies at. At Svear on 2026-12-30 the fleet came
                 # with Trade's 1,621 aboard and 307 cookies found no room.
                 aboard = self._goods_aboard()

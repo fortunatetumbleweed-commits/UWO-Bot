@@ -1,6 +1,17 @@
 {
-  "why": "Routes for a mission's last leg, planned and saved before anything is bought (brain/barter_chain_command.py). `stops` are the user's; `ice` says the fleet is refitted for the ice waters, which stay closed to every other mission (closed_waters.json).",
+  "why": "Routes for a mission's last leg, planned and saved before anything is bought (brain/barter_chain_command.py). `stops` are the user's, and the first ones tried when that leg is planned (route_planner.known_stops); `ice` says the fleet is refitted for the ice waters, which stay closed to every other mission (closed_waters.json).",
   "routes": [
+    {
+      "from": "Tainan",
+      "to": "Dene Village",
+      "stops": [
+        "Edo",
+        "Korf",
+        "Dene Village"
+      ],
+      "ice": true,
+      "seen": "2026-12-31, user: from Amis to Dene round the waters that take a high momentum, by a port in Japan and, if needed, Korf. Tainan is the harbour beside Amis. Used when the game refuses the direct course"
+    },
     {
       "from": "Dene Village",
       "to": "Port Said",
