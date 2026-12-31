@@ -18,12 +18,14 @@ THE SEA GOES ON SOUTH OF CAPE HORN. The picture stops at Ushuaia's row, with Tie
 its bottom edge, so no voyage could round the Horn and Ushuaia to Lima came out 63 days; the game's
 route planner made it 8 (2026-12-17). Rows of open sea are added below.
 
-WATERS THIS FLEET CANNOT SAIL are closed (`closed_waters.json`), each with what the game showed.
+WATERS THIS FLEET CANNOT SAIL are closed (`closed_waters.json`), each with what the game showed. A
+mission for a fleet refitted for ice says so itself, with `ice_open()`; nothing else sails there.
 """
 from __future__ import annotations
 
 import json
 import math
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional, Tuple
@@ -37,6 +39,8 @@ _ICON = 32                     # the chart's first row is 60 px above y=0; a por
 DAYS_PER_CELL = 0.035
 _NEAR_WATER = 25               # cells; a place further inland than this is one the chart cannot place
 _SOUTH_OF_THE_HORN = 20        # rows of open sea below the picture
+_ICE = ("the Northwest Passage",)      # the closed areas a fleet refitted for ice may sail
+_ice_is_open = False
 
 
 @lru_cache(maxsize=1)
@@ -51,6 +55,8 @@ def _chart() -> np.ndarray:
     sea = np.asarray(Image.open(_DIR / "sea.png").convert("L")) > 127
     sea = np.vstack([sea, np.ones((_SOUTH_OF_THE_HORN, sea.shape[1]), bool)])
     for area in _closed().get("areas", ()):
+        if _ice_is_open and area["name"] in _ICE:
+            continue
         (r0, r1), (c0, c1) = area["rows"], area["cols"]
         sea[r0:r1, c0:c1] = False
     # RIVERS ARE TOO NARROW FOR THE PICTURE. Without the Nile, Nubia Village was placed on the Red Sea
@@ -60,6 +66,27 @@ def _chart() -> np.ndarray:
         for (r0, c0), (r1, c1) in zip(river["cells"], river["cells"][1:]):
             sea[line(r0, c0, r1, c1)] = True
     return sea
+
+
+@contextmanager
+def ice_open(is_open: bool = True):
+    """The chart with the ice waters open, for one mission whose fleet was refitted for them. Outside
+    the block they are closed as before; every distance kept is dropped on the way in and out."""
+    global _ice_is_open
+    before, _ice_is_open = _ice_is_open, is_open
+    _forget_the_distances()
+    try:
+        yield
+    finally:
+        _ice_is_open = before
+        _forget_the_distances()
+
+
+def _forget_the_distances() -> None:
+    from brain.canals import crossing
+    from brain.route_stops import days_kept_at
+    for kept in (_chart, _nearest_water, _cells_from, sailing_days, crossing, days_kept_at):
+        kept.cache_clear()
 
 
 def is_closed(name: Optional[str]) -> bool:
@@ -137,13 +164,17 @@ def _water_cell(at) -> Optional[Tuple[int, int]]:
 
 
 @lru_cache(maxsize=8)               # four of them are the canals' ends
-def _cells_from(cell) -> np.ndarray:
+def _cells_from(cell, by_latitude: bool = False) -> np.ndarray:
     """Cells of water between `cell` and everywhere else; inf where no ship can go."""
     from skimage.graph import MCP_Geometric
     sea = _chart()
     w = sea.shape[1]
     # THE WORLD IS ROUND: two copies side by side, so a voyage may cross the chart's edge.
-    cost = np.where(np.hstack([sea, sea]), 1.0, -1.0)
+    each = 1.0
+    if by_latitude:                 # a Mercator map draws a mile at latitude L 1/cos(L) as long
+        y = (np.arange(len(sea)) * _CELL - _ICON) / _PX
+        each = (1 / np.cosh((y - _SOUTH[0]) / _SOUTH[1]))[:, None]
+    cost = np.where(np.hstack([sea, sea]), each, -1.0)
     far, _ = MCP_Geometric(cost).find_costs([cell, (cell[0], cell[1] + w)])
     return np.minimum(far[:, :w], far[:, w:])
 
@@ -156,4 +187,14 @@ def sailing_days(origin, to) -> Optional[float]:
     if a is None or b is None:
         return None
     cells = float(_cells_from(a)[b])
+    return cells * DAYS_PER_CELL if np.isfinite(cells) else None
+
+
+def days_by_latitude(origin, to) -> Optional[float]:
+    """`sailing_days` with the map's stretch towards the poles taken out: how long the voyage is by the
+    clock. FOR TIMES ONLY. What must be aboard is still counted on the longer `sailing_days`."""
+    a, b = _water_cell(origin), _water_cell(to)
+    if a is None or b is None:
+        return None
+    cells = float(_cells_from(a, True)[b])
     return cells * DAYS_PER_CELL if np.isfinite(cells) else None

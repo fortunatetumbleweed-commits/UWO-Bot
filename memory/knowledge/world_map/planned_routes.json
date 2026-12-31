@@ -1,0 +1,17 @@
+{
+  "why": "Routes for a mission's last leg, planned and saved before anything is bought (brain/barter_chain_command.py). `stops` are the user's; `ice` says the fleet is refitted for the ice waters, which stay closed to every other mission (closed_waters.json).",
+  "routes": [
+    {
+      "from": "Dene Village",
+      "to": "Port Said",
+      "stops": [
+        "Cambridge Bay",
+        "Nutak",
+        "Lisboa",
+        "Port Said"
+      ],
+      "ice": true,
+      "seen": "planned with the user, 2026-12-31"
+    }
+  ]
+}

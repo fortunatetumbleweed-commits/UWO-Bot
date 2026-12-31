@@ -2180,7 +2180,7 @@ class WorldMapActivity:
             return self._read_screen_fn()
         from actions.village_check import parse_trade_list, trade_list_elements
         try:
-            return parse_trade_list(trade_list_elements(self._frame()))
+            return parse_trade_list(trade_list_elements(self._frame()), self._frame())
         except Exception as exc:
             logger.debug(f"[world_map] trade screen unreadable: {exc}")
             return None

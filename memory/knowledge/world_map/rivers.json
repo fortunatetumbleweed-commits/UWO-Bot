@@ -5,6 +5,11 @@
       "name": "the Nile, Cairo to Nubia Village",
       "cells": [[360, 957], [365, 957], [407, 973]],
       "seen": "the fleet sailed it from Cairo upstream on 2026-06-02; the world map draws Nubia Village on it"
+    },
+    {
+      "name": "the Paraná, the Río de la Plata to Bororó Village",
+      "cells": [[697, 536], [663, 531], [657, 533], [656, 545], [643, 551], [628, 561], [624, 567], [612, 572]],
+      "seen": "2026-12-31: the world map draws Bororó Village at its head; the last stretch to the sea is not in that view"
     }
   ]
 }

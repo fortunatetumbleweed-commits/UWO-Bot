@@ -1140,5 +1140,248 @@
       "event": null
     },
     "notes": ""
+  },
+  "pipe": {
+    "good": "Pipe",
+    "season": "",
+    "inputs": [
+      {
+        "material": "Ebony",
+        "ratio": 52,
+        "source_ports": [
+          "Ambon",
+          "Brunei",
+          "Jakarta"
+        ],
+        "source_villages": []
+      },
+      {
+        "material": "Guinea Pig",
+        "ratio": 42,
+        "source_ports": [],
+        "source_villages": [
+          "Bororó Village",
+          "Sirionó Village"
+        ]
+      },
+      {
+        "material": "Reeves's muntjac",
+        "ratio": 42,
+        "source_ports": [],
+        "source_villages": [
+          "Amis Village"
+        ]
+      }
+    ],
+    "village_inputs": {
+      "dene_village": [
+        {
+          "material": "Ebony",
+          "ratio": 52,
+          "source_ports": [
+            "Ambon",
+            "Brunei",
+            "Jakarta"
+          ],
+          "source_villages": []
+        },
+        {
+          "material": "Guinea Pig",
+          "ratio": 42,
+          "source_ports": [],
+          "source_villages": [
+            "Bororó Village",
+            "Sirionó Village"
+          ]
+        },
+        {
+          "material": "Reeves's muntjac",
+          "ratio": 42,
+          "source_ports": [],
+          "source_villages": [
+            "Amis Village"
+          ]
+        }
+      ]
+    },
+    "villages": [
+      "Dene Village"
+    ],
+    "output_per_round": {
+      "Neutral": 339
+    },
+    "preconditions": {
+      "amity_min": null,
+      "trade_level_min": null,
+      "negotiation_expertise_min": null,
+      "guild": null,
+      "event": null
+    },
+    "notes": "Read from the game on 2026-12-31."
+  },
+  "guinea_pig": {
+    "good": "Guinea Pig",
+    "season": "",
+    "inputs": [
+      {
+        "material": "Squash",
+        "ratio": 63,
+        "source_ports": [
+          "Nassau",
+          "San Juan",
+          "Santo Domingo"
+        ],
+        "source_villages": []
+      },
+      {
+        "material": "Goat",
+        "ratio": 126,
+        "source_ports": [
+          "Las Palmas",
+          "Santa Island"
+        ],
+        "source_villages": []
+      },
+      {
+        "material": "Mate Tea",
+        "ratio": 63,
+        "source_ports": [
+          "Cartagena",
+          "Porlamar"
+        ],
+        "source_villages": []
+      }
+    ],
+    "village_inputs": {
+      "bororó_village": [
+        {
+          "material": "Squash",
+          "ratio": 63,
+          "source_ports": [
+            "Nassau",
+            "San Juan",
+            "Santo Domingo"
+          ],
+          "source_villages": []
+        },
+        {
+          "material": "Goat",
+          "ratio": 126,
+          "source_ports": [
+            "Las Palmas",
+            "Santa Island"
+          ],
+          "source_villages": []
+        },
+        {
+          "material": "Mate Tea",
+          "ratio": 63,
+          "source_ports": [
+            "Cartagena",
+            "Porlamar"
+          ],
+          "source_villages": []
+        }
+      ]
+    },
+    "villages": [
+      "Bororó Village",
+      "Sirionó Village"
+    ],
+    "output_per_round": {
+      "Neutral": 572
+    },
+    "preconditions": {
+      "amity_min": null,
+      "trade_level_min": null,
+      "negotiation_expertise_min": null,
+      "guild": null,
+      "event": null
+    },
+    "notes": "Read from the game on 2026-12-31."
+  },
+  "reeves's_muntjac": {
+    "good": "Reeves's muntjac",
+    "season": "",
+    "inputs": [
+      {
+        "material": "Pig",
+        "ratio": 73,
+        "source_ports": [
+          "Faro",
+          "Gijón",
+          "Prey Nokor"
+        ],
+        "source_villages": []
+      },
+      {
+        "material": "Goose",
+        "ratio": 146,
+        "source_ports": [
+          "Den Helder",
+          "Arkhangelsk",
+          "Barrow"
+        ],
+        "source_villages": []
+      },
+      {
+        "material": "Chicken",
+        "ratio": 146,
+        "source_ports": [
+          "Banjarmasin",
+          "Portobelo",
+          "Zadar"
+        ],
+        "source_villages": []
+      }
+    ],
+    "village_inputs": {
+      "amis_village": [
+        {
+          "material": "Pig",
+          "ratio": 73,
+          "source_ports": [
+            "Faro",
+            "Gijón",
+            "Prey Nokor"
+          ],
+          "source_villages": []
+        },
+        {
+          "material": "Goose",
+          "ratio": 146,
+          "source_ports": [
+            "Den Helder",
+            "Arkhangelsk",
+            "Barrow"
+          ],
+          "source_villages": []
+        },
+        {
+          "material": "Chicken",
+          "ratio": 146,
+          "source_ports": [
+            "Banjarmasin",
+            "Portobelo",
+            "Zadar"
+          ],
+          "source_villages": []
+        }
+      ]
+    },
+    "villages": [
+      "Amis Village"
+    ],
+    "output_per_round": {
+      "Neutral": 666
+    },
+    "preconditions": {
+      "amity_min": null,
+      "trade_level_min": null,
+      "negotiation_expertise_min": null,
+      "guild": null,
+      "event": null
+    },
+    "notes": "Read from the game on 2026-12-31."
   }
 }

@@ -134,5 +134,60 @@
       "Goldenseal"
     ],
     "locked_goods": []
+  },
+  "dene_village": {
+    "name": "Dene Village",
+    "lat": null,
+    "lon": null,
+    "amity": "Neutral",
+    "amity_points": null,
+    "barter_rounds_total": 5,
+    "barter_rounds_remaining": null,
+    "eligible_goods": [
+      "Pipe",
+      "Qulliq"
+    ],
+    "locked_goods": [],
+    "entered": true
+  },
+  "amis_village": {
+    "name": "Amis Village",
+    "lat": null,
+    "lon": null,
+    "amity": "Neutral",
+    "amity_points": null,
+    "barter_rounds_total": 5,
+    "barter_rounds_remaining": null,
+    "eligible_goods": [
+      "Reeves's muntjac"
+    ],
+    "locked_goods": [],
+    "entered": true
+  },
+  "bororó_village": {
+    "name": "Bororó Village",
+    "lat": null,
+    "lon": null,
+    "amity": null,
+    "amity_points": null,
+    "barter_rounds_total": null,
+    "barter_rounds_remaining": null,
+    "eligible_goods": [
+      "Guinea Pig"
+    ],
+    "locked_goods": [],
+    "entered": true
+  },
+  "sirionó_village": {
+    "name": "Sirionó Village",
+    "lat": null,
+    "lon": null,
+    "amity": null,
+    "amity_points": null,
+    "barter_rounds_total": null,
+    "barter_rounds_remaining": null,
+    "eligible_goods": [],
+    "locked_goods": [],
+    "entered": false
   }
 }

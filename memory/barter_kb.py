@@ -153,7 +153,9 @@ class Village:
     barter_rounds_total: Optional[int] = None
     barter_rounds_remaining: Optional[int] = None
     eligible_goods: list[str] = field(default_factory=list)  # currently barterable
-    locked_goods: list[str] = field(default_factory=list)    # shown but amity-locked
+    locked_goods: list[str] = field(default_factory=list)    # shown, and not to be bartered yet
+    # Has this account been in it? An unentered village's trades are all "???". None: nobody knows.
+    entered: Optional[bool] = None
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -63,6 +63,7 @@ class VillageTrade:
     good: str
     obtain: int                     # units received per exchange round (volatile — 6h refresh)
     materials: dict = field(default_factory=dict)   # {material: need_qty} (qty volatile)
+    locked: bool = False            # a red band with a padlock and "+" lies over its picture
 
 
 # Category pills sit in the same column as the row NAME ("Wares", "Jewelry", …), so the
@@ -316,6 +317,7 @@ class TradeRow:
     qty: int
     is_material: bool
     y: int = 0
+    locked: bool = False
 
     @property
     def key(self) -> tuple:
@@ -324,7 +326,23 @@ class TradeRow:
         return (self.name, self.qty, self.is_material)
 
 
-def parse_trade_rows(elements) -> list[TradeRow]:
+def _is_locked(frame, tile) -> bool:
+    """Does the red band with the padlock lie across this good's picture? Read, NEVER tapped: what its
+    "+" does is not known. The band is some 30 px high and as wide as the picture (Shell Ornament at
+    Bororó, 2026-12-31), and one flat red, which a red good is not."""
+    if frame is None:
+        return False
+    import numpy as np
+    # A box is the whole picture or only the number in its bottom right corner: both end there.
+    x2, y2 = int(tile.x2), int(tile.y2)
+    crop = np.asarray(frame.convert("RGB").crop((x2 - 110, y2 - 125, x2, y2))).astype(int)
+    band = np.median(crop, axis=1, keepdims=True)          # one flat red; the padlock and "+" are the rest
+    red = (band[..., 0] > 150) & (band[..., 0] - band[..., 1] > 70) & (band[..., 0] - band[..., 2] > 70)
+    flat = (np.abs(crop - band).max(axis=2) < 20).mean(axis=1) > 0.5
+    return int((red[:, 0] & flat).sum()) >= 15
+
+
+def parse_trade_rows(elements, frame=None) -> list[TradeRow]:
     """ONE screen of the Trade List as a flat, top-to-bottom list of rows.
 
     Adjacent duplicates are dropped here rather than left to the caller: OmniParser returns
@@ -398,7 +416,8 @@ def parse_trade_rows(elements) -> list[TradeRow]:
         else:
             is_material = tile.x1 - base > _INDENT_PX
         out.append(TradeRow(name=name, qty=int(tile.label.replace(",", "")),
-                            is_material=is_material, y=tile.y1))
+                            is_material=is_material, y=tile.y1,
+                            locked=not is_material and _is_locked(frame, tile)))
     from actions.trade_list_stitch import dedupe_adjacent
     return dedupe_adjacent(out)
 
@@ -412,7 +431,7 @@ def rows_to_trades(rows) -> list[VillageTrade]:
             cur = None                      # an unreadable row ends the current recipe
             continue
         if not r.is_material:
-            cur = VillageTrade(good=r.name, obtain=r.qty)
+            cur = VillageTrade(good=r.name, obtain=r.qty, locked=r.locked)
             out.append(cur)
         else:
             if cur is None:
@@ -422,14 +441,14 @@ def rows_to_trades(rows) -> list[VillageTrade]:
     return out
 
 
-def parse_trade_list(elements) -> list[VillageTrade]:
+def parse_trade_list(elements, frame=None) -> list[VillageTrade]:
     """Parse ONE screen of the Village Info -> Barter -> Trade List into VillageTrade rows.
 
     Kept for callers that read a single screen. A multi-screen read should go through
     `parse_trade_rows` + `trade_list_stitch.stitch_screens`, which does not have to guess
     what a recipe split across the fold belongs to.
     """
-    return rows_to_trades(parse_trade_rows(elements))
+    return rows_to_trades(parse_trade_rows(elements, frame))
 
 
 _SAME_GOOD = 0.9              # "Reeves'$ muntjac" and "Reeves's muntjac": 0.94
@@ -501,6 +520,7 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
                     order.append(t.good)
                 acc[t.good].materials.update(t.materials)
                 acc[t.good].obtain = acc[t.good].obtain or t.obtain
+                acc[t.good].locked = acc[t.good].locked or t.locked
                 last = t.good
                 seen_named = True
             else:
@@ -1363,6 +1383,8 @@ def write_back_invariants(check: VillageCheck) -> None:
                          amity_points=(check.amity_points or (None,))[0],
                          barter_rounds_total=check.barters_total,
                          barter_rounds_remaining=check.rounds_remaining,
-                         eligible_goods=[t.good for t in check.trades]))
+                         eligible_goods=[t.good for t in check.trades],
+                         locked_goods=[t.good for t in check.trades if getattr(t, "locked", False)],
+                         entered=True))             # an unentered village shows no trades
     logger.info(f"[village_check] KB updated: {len(check.trades)} recipe(s) + village "
                 f"{check.village}")
