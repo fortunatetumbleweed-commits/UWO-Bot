@@ -53,7 +53,7 @@ _BOTTOM_ZONE  = 80     # tile-relative y threshold: above → name/category zone
 
 _CATEGORIES = frozenset([
     "liquor", "wares", "fabrics", "metals", "spices", "food", "foods",
-    "dyes", "crafts", "artworks", "artwork", "craft", "metal",
+    "dye", "dyes", "crafts", "artworks", "artwork", "craft", "metal",
     "livestock", "weapons", "firearms", "medicines", "medicine",
     "textile", "textiles", "sundries", "sundry", "ores", "ore",
     "perfumes", "perfume", "jewelry", "jewelries", "seasonings",

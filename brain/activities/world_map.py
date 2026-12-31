@@ -405,7 +405,10 @@ class WorldMapActivity:
         # read it stops nothing that this goal does not need it for (`_shows_what_is_needed`).
         # A village is steered to on the Port tab first (`map_steering`).
         wanted_tab = self._steering.tab or self._TAB_FOR.get(goal.kind, "port")
-        if not self._ensure_tab(wanted_tab, goal):
+        # THE SCHEDULE'S BUTTON IS ON THE PORT AND THE EXPLORE TAB, and a panel at the right leaves it
+        # clear: changing the tab only shut the village panel (user, 2026-12-31).
+        in_reach = isinstance(goal, ReadEventSchedule) and self._shows_what_is_needed(goal)
+        if not in_reach and not self._ensure_tab(wanted_tab, goal):
             return ActivityResult(UNREAD, {"tab": wanted_tab},
                                   detail=f"could not select the {wanted_tab!r} tab — refusing "
                                          "to read another tab's rail")
@@ -486,6 +489,9 @@ class WorldMapActivity:
             return self._look_for_a_boom(goal)
         if isinstance(goal, ReadBoomOffer) and local in self._BOOM_CONTEXTS:
             return self._read_the_boom_offer(goal)
+
+        if in_reach and local != _ctx.EVENT_SCHEDULE:
+            return self._open_the_schedule(goal)
 
         entry = self._HANDLERS.get(local)
         if entry is None:

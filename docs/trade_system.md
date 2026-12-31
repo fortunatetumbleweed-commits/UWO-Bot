@@ -147,6 +147,12 @@ fleet at a village sails to the nearest port first.
 
 First live event sale: **1,644 Box of Nutmeg at 211% → +595,535,712 ducats.**
 
+**What to sell at a bazaar** (user, 2026-12-31). The scales icon on a row of the schedule opens *Event
+Recommendations*: every bazaar to come, its expected price range, and the goods players sold most at
+that port's past bazaars with each one's share (Dublin, Jewelry: Balas Ruby 96%, 150-160%). The list is
+empty for a port with no such bazaar behind it. The pin on the row opens Location Info, whose Move
+sails. Read by hand so far; the bot does not use it yet.
+
 **Reading the schedule.** World map → *Trade Event Schedule* (bottom-left). The table is
 `Market Event | Trade Goods | Fixed-term | Location`, read column-anchored by
 `vision/trade_event_reader.py`. **Times are Korean (UTC+9)** — not local, not in-world — so

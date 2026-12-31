@@ -202,6 +202,16 @@ class TestTheScheduleIsOpenedReadAndClosed:
             assert res.status == FINISHED and res.observed["events"] == ["a bazaar"]
             assert act.work(ReadEventSchedule(), here).status == WORKING      # next time, read afresh
 
+    def test_a_village_panel_is_left_open_and_the_tab_alone(self):
+        """The button is in the clear beside it; changing tabs shut the panel (user, 2026-12-31)."""
+        act, taps = self._map([NS(label="Trade Event", cx=250, cy=920)])
+        tabs = []
+        act._require_tab, act._context_fn = (lambda t: tabs.append(t) or True), None
+        act._classify = lambda _s: "village_info_barter"
+        with self._p:
+            assert act.work(ReadEventSchedule(), NS(state="world_map", frame=object())).status == WORKING
+        assert taps == [(250, 920)] and tabs == []
+
     def test_no_button_and_no_rows_are_looked_at_again(self):
         act, taps = self._map([], events=())
         with self._p, mock.patch("vision.trade_event_reader.schedule_dialog_present", return_value=True):
