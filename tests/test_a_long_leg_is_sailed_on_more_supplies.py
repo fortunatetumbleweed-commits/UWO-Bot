@@ -138,7 +138,8 @@ def test_with_no_harbour_to_ask_nothing_changes():
 
 def test_after_the_village_it_is_the_nearest_port_and_a_route():
     steps = _steps(None, "sail_to_sell", sell_port="Edinburgh")
-    assert [type(s) for s in steps[:3]] == [_VoyageStep, _RoomForGoods, _RouteStep]
+    assert [type(s) for s in steps[:2]] == [_VoyageStep, _DirectIfSupplied]
+    assert [type(s) for s in steps[1].otherwise] == [_RoomForGoods, _RouteStep]
 
 
 class Step:

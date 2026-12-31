@@ -121,19 +121,26 @@ def _leg(origin: str, to: str) -> str:
     return f"{origin} -> {to}"
 
 
-def kept_route(origin: str, to: str) -> Optional[str]:
+def kept_route(origin: str, to: str, leg_days: float = 12) -> Optional[str]:
+    """The route kept for this leg, if `leg_days` of supply last for its longest one."""
     from brain.sail_runner import _same_place
     for leg, name in kept_routes().items():
         start, _, end = leg.partition(" -> ")
         if end and _same_place(start, origin) and _same_place(end, to):
-            return name
+            # Routes saved before their legs were written down were planned for 12 days.
+            needs = _bot_routes_file().get("needs", {}).get(leg, 12)
+            if needs <= leg_days:
+                return name
+            logger.info(f"[route] {name!r} has a leg of {needs:g} days, and the fleet carries "
+                        f"{leg_days:g} — not sailing it")
     return None
 
 
-def keep_route(origin: str, to: str, name: str) -> None:
+def keep_route(origin: str, to: str, name: str, needs: float = 12) -> None:
+    """`needs`: the days of supply the route's longest leg takes."""
     kept = {d: n for d, n in kept_routes().items() if n != name}
     kept[_leg(origin, to)] = name
-    _write_bot_routes(bot_routes() + [name], kept)
+    _write_bot_routes(bot_routes() + [name], kept, needs={_leg(origin, to): needs})
 
 
 def forget_route(name: str) -> None:
@@ -153,19 +160,22 @@ def known_stops(origin: str, to: str) -> List[str]:
 
 
 def _write_bot_routes(names: List[str], kept: Optional[dict] = None,
-                      stops: Optional[dict] = None) -> None:
+                      stops: Optional[dict] = None, needs: Optional[dict] = None) -> None:
     kept = kept_routes() if kept is None else kept
     stops = {**_bot_routes_file().get("stops", {}), **(stops or {})}
+    needs = {**_bot_routes_file().get("needs", {}), **(needs or {})}
     names = sorted(set(names))
     _BOT_ROUTES.write_text(json.dumps({
         "why": "Routes this bot may delete from the game's route list to free a slot: the ones it "
                "saved, and any the user gave it. A route the user did not give it never is. "
                "`kept` are the routes saved for a destination, to be sailed again; they are "
                "deleted last. `stops` are the stops of each leg's last route, kept after the route "
-               "is deleted so that it is planned again without a search.",
+               "is deleted so that it is planned again without a search. `needs` are the days of "
+               "supply the longest leg of a kept route takes.",
         "routes": names,
         "kept": {d: n for d, n in kept.items() if n in names},
-        "stops": stops}, indent=2) + "\n")
+        "stops": stops,
+        "needs": {d: n for d, n in needs.items() if kept.get(d) in names}}, indent=2) + "\n")
 
 
 def _may_delete(rows) -> list:

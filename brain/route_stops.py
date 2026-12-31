@@ -11,6 +11,7 @@ planner's own "⚑ Nd" says whether it is; the activity takes it back when it is
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Iterable, List, Optional, Tuple
 
 from brain import sea_distance as sd
@@ -30,12 +31,68 @@ def is_village(name: str) -> bool:
     return sd.port_position(name) is None and sd.village_position(name) is not None
 
 
+def on_the_chart(name: str) -> bool:
+    """Whether the chart can measure from `name`: a village deep inland it cannot."""
+    at = position(name)
+    return at is not None and sd.sailing_days(at, at) is not None
+
+
 def days_to_a_harbour(village: str) -> float:
     """The chart's days from the village to the port nearest it by sea: what the fleet must still
     have aboard when it gets there, a village having no harbour to supply at."""
     at = sd.village_position(village)
     near = sorted(sd.all_ports().values(), key=lambda p: (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2)[:8]
     return min((d for d in (sd.sailing_days(at, p) for p in near) if d is not None), default=0.0)
+
+
+def longest_stretch(here: str, to: str) -> Optional[float]:
+    """The chart's days of the longest leg a voyage cannot avoid, with every port on the way to supply
+    at, and never under the 5 the fleet keeps: how much must be aboard for a route to exist at all.
+    None when the chart finds no way."""
+    from brain.supply_planner import MIN_SUPPLY_DAYS
+    whole = sd.sailing_days(position(to), position(here))
+    if whole is None:
+        return None
+    leg = MIN_SUPPLY_DAYS
+    while leg < whole:
+        at, passed = here, set()
+        while at != to:
+            passed.add(at)
+            at = next(iter(next_stops(at, to, leg, passed, reach=leg)), None)
+            if at is None:
+                break
+        else:
+            return leg
+        leg += 1
+    return max(MIN_SUPPLY_DAYS, whole)
+
+
+# A stop on the way home costs the course, the harbour and maybe a route to plan: some 8 minutes. A day
+# of supply takes 64 of the 4,900 slots a full hold sells from, and a run of 3.5 hours loses 1.3% of
+# itself with them: 2.7 minutes. Both are parts of the same profit, so the price of the good drops out.
+A_STOP_IN_DAYS = 3.0
+
+
+@lru_cache(maxsize=64)
+def days_kept_at(village: str, sell_port: Optional[str]) -> float:
+    """The days of supply a full hold leaves room for at the village (docs/profit_per_hour.md).
+
+    At least the way back to a harbour, the longest leg the way home cannot avoid, and 5. The whole way
+    home when that is so little more that a stop would cost more than the goods left behind."""
+    from brain.canals import crossing
+    from brain.supply_planner import MIN_SUPPLY_DAYS, VILLAGE_LEG_RESERVE_DAYS
+    at, there = sd.village_position(village), sd.port_position(sell_port)
+    if not on_the_chart(village):
+        return VILLAGE_LEG_RESERVE_DAYS             # the chart cannot place it
+    least = max(MIN_SUPPLY_DAYS, days_to_a_harbour(village))
+    if there is None:
+        return least
+    way, home = crossing(at, there), sd.sailing_days(there, at)
+    parts = [(village, way.enter), (way.leave, sell_port)] if way else [(village, sell_port)]
+    least = max([least, *(longest_stretch(a, b) or 0.0 for a, b in parts)])
+    if way is None and home is not None and least < home <= least + A_STOP_IN_DAYS:
+        return home
+    return least
 
 
 def next_stops(here: str, to: str, leg_days: float, refused: Iterable[str] = (),

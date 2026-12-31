@@ -1204,8 +1204,8 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
     (user, 2026-09-10: *"if it is not the last round, just receive"*)."""
     def jettison(pending: int) -> dict:
         from actions.overflow_dialog import clear_overflow
-        from brain.supply_planner import supply_needed_each, village_reserve_days
-        reserve = supply_needed_each(village_reserve_days(supply_days))
+        from brain.supply_planner import VILLAGE_LEG_RESERVE_DAYS, supply_needed_each
+        reserve = supply_needed_each(supply_days or VILLAGE_LEG_RESERVE_DAYS)
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
                              rounds_after=rounds_after,

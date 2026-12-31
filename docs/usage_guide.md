@@ -67,23 +67,9 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   Start it so that the fleet arrives 20 minutes to 3 hours before the reset: earlier than that it stops
   and says when to start, later it does an ordinary run. With `sell at the bazaar` it leaves in time
   for it. Details: `docs/barter_command_flow.md`. Not run live yet
-- `, carrying <N> days of supply` (after the rest, optional) — how many days of water and food the
-  fleet sails with. Choose it by the longest leg between two ports: 5 where ports are close together,
-  12 to cross an ocean. Fewer days leave more room for goods, 64 units for each day. Under 5 is taken
-  as 5; without it the hold is planned for 12. **What the game loads is its own setting** (Harbor →
-  Supply: Custom holds 13 days, Trade 25, Adventure 48 with an empty hold, on 2026-12-30). The bot
-  picks the tab and never changes its percentages, so do not plan on fewer days than Custom loads. On
-  the way to the materials and to the village, a leg beyond N days is sailed direct when Trade or
-  Adventure covers it (`docs/smart_sailing.md`). Any other leg the chart puts beyond N
-  days is sailed by a route in the game's route planner, which resupplies at every stop. The first
-  run plans each such route and keeps it, under the name the game gave it, for that leg (from
-  where to where); later runs sailing the same leg sail the kept route. A
-  village beyond N days is the last stop of a route of its own. A village cannot
-  resupply, so on shorter ways the fleet supplies at the village's nearest port first when the way to the village
-  and on to that port is beyond N days, or when that port is on the way anyway (it adds a day or
-  less), and sails to the village from there. Routes use the Route
-  tab's slots (see section 3): the bot deletes only routes it saved or that you listed in
-  `memory/knowledge/world_map/bot_routes.json`.
+- `, carrying <N> days of supply` (after the rest, optional): fixes the days of water and food the fleet
+  carries, never under 5. Leave it out and they are calculated for each voyage
+  (`docs/profit_per_hour.md`), which is the usual case.
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
 `qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`, `svear_cookie_bergen`,

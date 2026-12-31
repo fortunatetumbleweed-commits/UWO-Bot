@@ -240,9 +240,9 @@ class _RoomForGoods:
 
 @dataclass
 class _DirectIfSupplied:
-    """A long leg while the hold still has room (user, 2026-12-30): sail it direct on more supplies when
-    one of the harbour's ratios covers it, and the way it was sailed before when none does. The harbour
-    answers, because it shows the goods aboard."""
+    """A long leg (user, 2026-12-30): sail it direct when one of the harbour's ratios covers it with the
+    goods that are aboard, and `otherwise` when none does. The harbour answers, because it shows them. A
+    route then has no leg longer than what they leave room for lasts."""
 
     days: float
     direct: list
@@ -260,8 +260,15 @@ class _DirectIfSupplied:
             goal = self._ask.next_goal(result, state)
             if goal is not None:
                 return goal
-            self._steps, result = list(self.direct if self._ask.status == DONE
-                                       else self.otherwise), None
+            if self._ask.status == DONE:
+                self._steps = list(self.direct)
+            else:
+                from brain.supply_planner import days_aboard
+                self._steps, lasts = list(self.otherwise), days_aboard()
+                for step in self._steps:
+                    if isinstance(step, _RouteStep) and lasts is not None:
+                        step.leg_days = min(step.leg_days, round(lasts))
+            result = None
         while self._steps:
             goal = self._steps[0].next_goal(result, state)
             if goal is not None:
@@ -306,9 +313,11 @@ class MissionRunner:
     min_supply_days: Optional[float] = None
     # Days by sea between two positions. Without it the next gather is simply the nearest.
     days_fn: Optional[Callable] = None
-    # The days of supply the fleet carries (user, 2026-12-18). A leg the chart puts beyond them
-    # is sailed by a route the game resupplies on; None sails every leg straight.
+    # The days of supply the command names (user, 2026-12-30). None, the usual case: each leg is
+    # weighed against what is aboard, `_carried` (docs/profit_per_hour.md).
     supply_days: Optional[float] = None
+    # The days a full hold leaves room for at the village, `route_stops.days_kept_at`.
+    village_days: Optional[float] = None
     # Units of the good the plan expects from the village; None when no plan was made.
     output: Optional[int] = None
     # A barter over two days: {"reset", "leave_by", "rounds_a_day"}, see `brain.two_day_barter`.
@@ -1220,6 +1229,29 @@ class MissionRunner:
             return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good)
         return _OneGoalLeg(SellHold(exclude=tuple(self.keep)))
 
+    def _carried(self) -> float:
+        """The days of supply the leg can count on: what the village left room for, what the command
+        names, or what the harbour loads beside the materials aboard."""
+        from brain.supply_planner import DEFAULT_SUPPLY_DAYS, days_aboard
+        if not self._from and self._last_world == "village":
+            return self._kept_at_the_village()
+        return (self.supply_days or days_aboard(sum(self._materials_aboard.values()))
+                or DEFAULT_SUPPLY_DAYS)
+
+    def _kept_at_the_village(self) -> float:
+        from brain.supply_planner import village_reserve_days
+        return self.village_days or village_reserve_days(self.supply_days)
+
+    def _longest_leg(self, start, there) -> Optional[float]:
+        """The days that must be aboard to sail it without a stop: by a canal, the longer side of it."""
+        from brain.canals import crossing
+        from brain.sea_distance import port_position, sailing_days
+        way = crossing(start, there)
+        if way is None:
+            return self.days_fn(start, there)
+        return max(sailing_days(port_position(way.enter), start),
+                   sailing_days(port_position(way.leave), there))
+
     def _too_far(self, destination: str) -> bool:
         """Beyond the supplies by the chart (an upper bound), so sailed by a route. So is a leg a
         canal shortens, however short: `RouteRunner` is what takes the fleet through one."""
@@ -1235,17 +1267,15 @@ class MissionRunner:
             return False
         if crossing(start, there) is not None:
             return True
-        if self.supply_days is None:
-            return False
         days = self.days_fn(start, there)
-        return days is not None and days > self.supply_days
+        return days is not None and days > self._carried()
 
     def _no_way_back(self, village: str) -> bool:
         """Should the fleet supply at the village's nearest port first? A village has no harbour
         (user, 2026-12-18): the leg there and the leg from there to its nearest port are sailed on
         what was loaded at the last port. Yes when the two together are beyond the supplies, and
         yes when that port is on the way anyway."""
-        if self.supply_days is None or self.days_fn is None:
+        if self.days_fn is None:
             return False
         from brain.sea_distance import village_position
         start, at = self._start_of_leg(), village_position(village)
@@ -1256,9 +1286,9 @@ class MissionRunner:
         to_port = self.days_fn(start, self.coords[port])
         if there is None or back is None:
             return False
-        if there + back > self.supply_days:
+        if there + back > self._carried():
             logger.info(f"[mission_runner] {village} is {there:.1f} days out and {back:.1f} more "
-                        f"to {port}, beyond {self.supply_days:g} days of supply — supplying at "
+                        f"to {port}, beyond {self._carried():.0f} days of supply — supplying at "
                         f"{port} first")
             return True
         # ON THE WAY, IT COSTS NOTHING (user, 2026-12-18): Portobelo to Tucano is 9.8 days, and by
@@ -1268,24 +1298,41 @@ class MissionRunner:
             return True
         return False
 
-    def _route_to(self, place: str) -> _RouteStep:
-        return _RouteStep(place, *(() if self.supply_days is None else (self.supply_days,)))
+    def _route_to(self, place: str, leg_days: Optional[float] = None) -> _RouteStep:
+        from brain.supply_planner import DEFAULT_SUPPLY_DAYS
+        return _RouteStep(place, leg_days or self.supply_days or DEFAULT_SUPPLY_DAYS)
+
+    def _way_home(self, start: Optional[str], port: str) -> list:
+        """From a harbour to the sale, the hold full of what the village gave. The harbour says whether
+        the supplies that fit beside it last the whole way; a route goes by what does fit."""
+        from brain.canals import crossing
+        from brain.supply_planner import MIN_SUPPLY_DAYS
+        here, there = self._position(start), self._position(port)
+        days = self._longest_leg(here, there) if self.days_fn and here and there else None
+        if days is None:
+            return [self._voyage_to(port)]
+        direct = self._route_to(port, max(days, MIN_SUPPLY_DAYS)) if crossing(here, there) \
+            else _VoyageStep(port)
+        if days <= MIN_SUPPLY_DAYS:
+            return [direct]
+        return [_DirectIfSupplied(days, [direct], [_RoomForGoods(), self._route_to(port)])]
 
     def _direct_if_supplied(self, place: str, direct: list, otherwise: list,
                             back: float = 0.0) -> list:
-        """`otherwise`, unless the leg is longer than the days the mission carries: then the harbour is
-        asked for them first. Only on the way to the village, while the hold has room; what comes home
-        fills it. `back` is the way from a village to a harbour. A canal's way is the route's own."""
+        """`otherwise`, unless the leg is longer than the days aboard: then the harbour is asked for them
+        first. `back` is the way from a village to a harbour."""
         from brain.canals import crossing
         from brain.sea_distance import village_position
-        from brain.supply_planner import DEFAULT_SUPPLY_DAYS
         start, there = self._start_of_leg(), self._position(place) or village_position(place)
-        if (not self._from or self.days_fn is None or start is None or there is None
-                or crossing(start, there)):
+        if not self._from or self.days_fn is None or start is None or there is None:
             return otherwise                    # no harbour to ask, or no way to measure
-        days = self.days_fn(start, there)
-        if days is None or days + back <= (self.supply_days or DEFAULT_SUPPLY_DAYS):
+        days = self._longest_leg(start, there)
+        if days is None:
             return otherwise
+        if crossing(start, there):              # the route runner takes the fleet through it
+            direct = [self._route_to(place, days + back)]
+        if days + back <= self._carried():
+            return direct if crossing(start, there) else otherwise
         logger.info(f"[mission_runner] {place} is {days + back:.1f} days: direct, if the harbour can "
                     "load for it")
         return [_DirectIfSupplied(days + back, direct, otherwise)]
@@ -1368,28 +1415,31 @@ class MissionRunner:
             if self.two_days:
                 return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],
-                                                    supply_days=self.supply_days))]
+                                                    supply_days=self._kept_at_the_village()))]
         if leg.kind == "barter" and self.two_days:
             from brain import mission_progress
             from brain.two_day_barter import TwoDayBarter
             entered = (mission_progress.current() or {}).get("entered_at") or 0.0
             return [TwoDayBarter(good=p.get("good", self.good), village=self.village,
                                  entered=entered, note=mission_progress.note,
-                                 supply_days=self.supply_days, **self.two_days)]
+                                 supply_days=self._kept_at_the_village(), **self.two_days)]
         if leg.kind == "barter":
             return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village,
-                                       supply_days=self.supply_days))]
+                                       supply_days=self._kept_at_the_village()))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "sail_to_sell":
             before = [self._boom_still_on(p)] if p.get("boom") else []
-            if self._too_far(p["sell_port"]) and not self._from:
+            if self._from:
+                return [*before, *self._way_home(self._from, p["sell_port"]), self._sale(p)]
+            if self._too_far(p["sell_port"]):
                 # From the village: a route is planned from a port, and the village has no
                 # harbour to supply at, so its own port comes first.
-                return [*before, _VoyageStep(self._port_by(self.village)), _RoomForGoods(),
-                        self._route_to(p["sell_port"]), self._sale(p)]
-            return [*before, self._voyage_to(p["sell_port"]), self._sale(p)]
+                port = self._port_by(self.village)
+                return [*before, _VoyageStep(port), *self._way_home(port, p["sell_port"]),
+                        self._sale(p)]
+            return [*before, _VoyageStep(p["sell_port"]), self._sale(p)]
         if leg.kind == "sell":
             return [_OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
         if leg.kind == "supply_verify":

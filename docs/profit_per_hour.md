@@ -26,23 +26,28 @@ of supply is 64 slots.
 
 ## The decisions
 
-**1. Supplies.** `days = max(5, days of the longest stretch + the way back to a harbour if it ends at a
-village + 1)`. The game's days are taken as 0.8 of the chart's, the most seen on the voyages of
-2026-12-30. Replaces 12 (missions), 7 (villages) and 6 (routes).
+**1. Supplies.** BUILT 2026-12-31, not sailed yet. Two questions, because room is free on the way out and
+dear on the way home.
+- *Is a leg covered?* Its days by the chart, plus the way back to a harbour if it ends at a village, against
+  what is aboard. The chart's days are used whole: 27 voyages of December took at most 0.83 of them (at 90 s
+  a day) and the game's own estimates run up to 0.99.
+- *How much does a full hold leave room for at the village?* `route_stops.days_kept_at`: the most of 5, the
+  way back to a harbour, and the longest leg the way home cannot avoid. The whole way home if that is at
+  most 3 days more. Bergen from Svear keeps 5.8 and goes direct; Narvik, 8.8, stops once.
 
-| Stretch | Chart | Carry | Today's rule |
-|---|---|---|---|
-| Naples to London | 9.1 | 9 | 12 |
-| Dover to Las Palmas | 6.6 | 7 | 12 |
-| Las Palmas to Cape Town | 13.9 | 13 | 12, so by a route |
-| Cape Town to Hangzhou | 24.4 | 21 | 12, so by a route |
-| Turk Village, kept on a full hold | 4 to Naples by the HUD | 5 | 7 |
+It replaces 12 days when planning the hold and 7 at the village: 5 for most villages, 6 for Mura and
+Tucano. A village too far inland for the chart (Hutu) keeps 7. `carrying N days of supply` still fixes it.
 
-**2. Direct or a route.** Direct costs `extra days x 64 slots x the price of a slot`. A route costs `the
-minutes to plan it and to call at its ports x the price of a minute`. The cheaper one is taken.
-- On the way OUT the hold has room, so a slot costs nothing: direct, with the supply configuration that covers it.
-- On the way HOME with a full hold it depends on the good. One extra day is 1.0M in Mastic (15,903 each)
-  and about 6M in Maya Blue (95,000 each): direct for the first, a stop or a route for the second.
+**2. Direct or a route.** BUILT with it. The harbour answers, since it shows the goods aboard: direct when one
+of its supply configurations covers the leg, now on the way home too. Else a route with no leg longer than
+what is really aboard. A saved route is sailed only if the supplies last for its longest leg; before, it was
+sailed whatever was aboard.
+
+THE PRICE OF THE GOOD DROPS OUT. A day of supply takes 64 of about 4,900 slots, 1.3% of the run's profit, and
+so do 2.7 minutes of 3.5 hours. A dearer good raises both alike. A stop of 8 minutes is worth 3 days.
+
+Open: a port near the village is still called at whenever it is on the way (user, 2026-12-18), also when the
+supplies would last without it.
 
 **3. Discarding.** Discard what is worth least a unit first, while what comes in is worth more. Test cases:
 - 972 Silverware for 129 Mastic (Turk Village, 00:03): refused, it was five more rounds.
@@ -62,7 +67,7 @@ is not known well enough yet.
 
 1. The days left at sea are read in orange and red too. DONE: the text reader said 43 with 3 days left.
 2. The fleet's real capacity is read at the start of a run, since the ships change.
-3. Supplies, then direct or a route.
+3. Supplies, then direct or a route. DONE.
 4. Discarding, then buying.
 5. The price of a mission, then negotiating.
 

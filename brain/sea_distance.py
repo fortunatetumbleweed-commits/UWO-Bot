@@ -35,7 +35,7 @@ _PX = 0.695                    # px of the zoomed-out map for each unit of the p
 _CELL = 4
 _ICON = 32                     # the chart's first row is 60 px above y=0; a port's plate is 28 below it
 DAYS_PER_CELL = 0.035
-_NEAR_WATER = 15               # cells; a port further inland than this is one the chart cannot place
+_NEAR_WATER = 25               # cells; a place further inland than this is one the chart cannot place
 _SOUTH_OF_THE_HORN = 20        # rows of open sea below the picture
 
 

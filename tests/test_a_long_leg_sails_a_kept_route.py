@@ -46,7 +46,7 @@ class TheCommandSaysHowManyDaysOfSupply(unittest.TestCase):
                          ("sail", "Edinburgh", 12.0))
         self.assertEqual(parse_barter_command(cmd.describe()), cmd)
 
-    def test_without_it_every_leg_is_sailed_straight(self):
+    def test_without_it_the_days_are_calculated(self):
         cmd = parse_barter_command("barter Balas Ruby at Qashqai Village, and sail to Edinburgh")
         self.assertIsNone(cmd.supply_days)
         self.assertEqual(cmd.tail_value, "Edinburgh")
@@ -165,7 +165,8 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         self.assertEqual(route.destination, "Qashqai Village")
 
     def test_from_the_village_the_sale_goes_by_its_port_then_the_route(self):
-        hop, _room, route, sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")
+        hop, home, _sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")
+        _room, route = home.otherwise
         self.assertIsInstance(hop, _VoyageStep)
         self.assertIn(hop.destination, self.the_villages_port())
         self.assertIsInstance(route, _RouteStep)
@@ -229,14 +230,14 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         """User, 2026-12-18: no harbour at a village, so the supply must reach the village AND its
         nearest port. Portobelo -> Tucano is 9.8 days on the chart and Tucano -> Cayenne 4.2."""
         self.mission.village = "Tucano Village"
-        port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+        _room, port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
         self.assertEqual((type(port), port.destination), (_VoyageStep, "Cayenne"))
         self.assertEqual((hop.destination, hop.kind), ("Tucano Village", "village"))
 
     def test_its_port_on_the_way_is_called_at_even_with_supplies_to_spare(self):
         """User, 2026-12-18: supply at Cayenne before entering the Amazon; it is on the way."""
         self.mission.village, self.mission.supply_days = "Tucano Village", 15
-        port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+        _room, port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
         self.assertEqual((port.destination, hop.destination), ("Cayenne", "Tucano Village"))
 
     def test_its_port_out_of_the_way_is_not_called_at_when_the_supplies_cover_it(self):
@@ -248,20 +249,65 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         self.mission.days_fn = lambda a, b: days.get((tuple(a), tuple(b)), 0.0)
         self.mission.village, self.mission.supply_days = "Tucano Village", 15
         with mock.patch.object(MissionRunner, "_port_by", lambda self, village: "Cayenne"):
-            hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+            _room, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
         self.assertEqual(hop.destination, "Tucano Village")
 
     def test_from_the_villages_own_port_it_goes_straight(self):
         self.mission.village = "Tucano Village"
-        hop, barter = self.steps("Cayenne", "sail_to_village", village="Tucano Village")
+        _room, hop, barter = self.steps("Cayenne", "sail_to_village", village="Tucano Village")
         self.assertEqual(hop.destination, "Tucano Village")
 
-    def test_without_the_supply_days_nothing_changes(self):
+    def test_without_the_supply_days_a_leg_is_weighed_against_what_is_aboard(self):
+        """User, 2026-12-31: "it does not need to be fixed, rather it is flexible"."""
         self.mission.supply_days = None
-        first = self.on_no_ratio(self.steps("Cape Town", "gather", port="Hangzhou")[0])
-        self.assertIsInstance(first, _VoyageStep)
-        self.assertIsInstance(self.steps(None, "sail_to_sell", sell_port="Edinburgh")[0],
-                              _VoyageStep)
+        first = self.steps("Cape Town", "gather", port="Hangzhou")[0]
+        self.assertIsInstance(self.on_no_ratio(first), _RouteStep)
+        self.assertIsInstance(first.direct[0], _VoyageStep)
+        hop, home, _sell = self.steps(None, "sail_to_sell", sell_port="Edinburgh")
+        self.assertIn(hop.destination, self.the_villages_port())
+        self.assertIsInstance(home.otherwise[-1], _RouteStep)
+
+    def test_the_way_home_goes_by_what_the_harbour_can_load(self):
+        """A hold with room for 6 days beside the goods is not sent on a route of 12-day legs."""
+        from brain.activities.harbor import LoadSupplies
+        from brain.dispatcher import BLOCKED
+        facts = {"supply_ratio": ({"name": "custom", "loads": 865, "goods": 5017}, 9.0),
+                 "fleet_capacity": (5401, 9.0)}
+        for answer, step in ((FINISHED, _VoyageStep), (BLOCKED, _RouteStep)):
+            (home, _sell) = self.steps("Naples", "sail_to_sell", sell_port="London")
+            self.assertIsInstance(home.next_goal(None, None), LoadSupplies)
+            with mock.patch("memory.observed_facts.recall", lambda k, **_: facts[k]), \
+                    mock.patch.object(step, "next_goal", lambda self, *_: "sails"):
+                self.assertEqual(home.next_goal(ActivityResult(answer, {}), None), "sails")
+            self.assertIsInstance(home._steps[0], step)
+        self.assertEqual(home._steps[0].leg_days, 6)
+
+    def test_a_short_way_home_asks_nothing(self):
+        self.assertIsInstance(self.steps("Bordeaux", "sail_to_sell", sell_port="London")[0], _VoyageStep)
+
+
+class AKeptRouteIsSailedOnlyOnSuppliesThatLastForIt(_RoutesFile):
+    def goal(self, leg_days):
+        here = types.SimpleNamespace(state="port_overworld", port="Cape Town")
+        return RouteRunner(to="Hangzhou", keep=True, leg_days=leg_days).next_goal(None, here)
+
+    def test_by_its_longest_leg(self):
+        planner.keep_route("Cape Town", "Hangzhou", "Sailing Route 2", needs=9)
+        self.assertEqual(self.goal(9).where, "Sailing Route 2")
+        self.assertEqual(self.goal(6), PlanRoute(to="Hangzhou", origin="Cape Town", leg_days=6))
+
+    def test_one_saved_before_its_legs_were_written_down_was_planned_for_twelve(self):
+        self.write(["Sailing Route 2"], {"Cape Town -> Hangzhou": "Sailing Route 2"})
+        self.assertEqual(self.goal(12).where, "Sailing Route 2")
+        self.assertIsInstance(self.goal(11), PlanRoute)
+
+    def test_the_legs_the_game_drew_are_written_down(self):
+        runner = RouteRunner(to="Hangzhou", keep=True)
+        here = types.SimpleNamespace(state="port_overworld", port="Cape Town")
+        runner.next_goal(None, here)
+        runner.next_goal(ActivityResult(FINISHED, {"route": "Sailing Route 2", "days": [7, 9],
+                                                   "stops": ["Ceylon", "Hangzhou"]}), here)
+        self.assertEqual(planner._bot_routes_file()["needs"], {"Cape Town -> Hangzhou": 9})
 
 
 if __name__ == "__main__":

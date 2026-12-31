@@ -129,9 +129,9 @@ def voyage_days_from_distance(distance: float, catalogue_units_per_day: float) -
 
 GAME_DAY_SECONDS: float = 90.0          # ~1.5 real minutes per game day
 VILLAGE_LEG_RESERVE_DAYS: float = 7.0   # villages cannot resupply — carry the round trip
-# The days of supply a mission carries: "carrying N days of supply" (user, 2026-12-30). It is about
-# the LONGEST LEG between two resupplies: 5 where ports are close together, 12 to cross an ocean.
-# Never under 5, or the route is planned as a string of short hops.
+# The days of supply a mission carries are CALCULATED for each voyage (docs/profit_per_hour.md); a command
+# may still name them, "carrying N days of supply" (user, 2026-12-30). Never under 5 either way. The
+# default is the longest leg of a route the harbour's supplies did not make unnecessary.
 MIN_SUPPLY_DAYS: float = 5.0
 DEFAULT_SUPPLY_DAYS: float = 12.0
 ROUTE_LEG_DAYS: float = 6.0             # user plans routes so no leg exceeds 6 days
@@ -144,6 +144,17 @@ def days_loaded(capacity: int, goods: int, water: int, food: int) -> float:
     if asked <= 0:
         return 0.0
     return min(water, food) * min(1.0, room / asked) / PER_DAY_EACH
+
+
+def days_aboard(goods: Optional[int] = None) -> Optional[float]:
+    """How long the supplies last that a harbour loads, by the ratio picked last and the fleet's hold, with
+    `goods` aboard or those the harbour saw. None when either was never read."""
+    from memory.observed_facts import recall
+    ratio, hold = recall("supply_ratio", max_age_s=None), recall("fleet_capacity", max_age_s=None)
+    if not ratio or not hold or not isinstance(ratio[0], dict):
+        return None
+    each = ratio[0]["loads"] / 2
+    return days_loaded(hold[0], ratio[0]["goods"] if goods is None else goods, each, each)
 
 
 def village_reserve_days(supply_days: Optional[float]) -> float:

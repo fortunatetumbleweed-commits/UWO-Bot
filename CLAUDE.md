@@ -739,7 +739,7 @@ Detail:
   Cheyenne against the five villages this needs.  **Not decided**; the three deferred overflow
   fixes wait on it, because the dump rule inverts mid-chain — at Svear, Birch Tree is both the
   output and the next stage's material.
-- **★ One goal: the most profit per hour, never out of supply (DESIGN, 2026-12-31)** →
+- **★ One goal: the most profit per hour, never out of supply (DESIGN, 2026-12-31; supplies BUILT)** →
   `docs/profit_per_hour.md`.  The user's principle: the rules for supplies, discarding, buying and
   negotiating are cases of ONE goal, so calculate the choice instead of adding another fixed number.
   Absolute all the same: no red gems, the anti-cheat limits, and **5 days of supply as the floor**.

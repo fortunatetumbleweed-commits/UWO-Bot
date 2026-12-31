@@ -125,7 +125,8 @@ class RouteRunner:
             if self._crossed and self._one_leg_away():
                 self._voyage = self._straight()
                 return self._voyage.next_goal(None, state)
-            kept = kept_route(self._here, self.to) if self.keep and not self.plan_only else None
+            kept = (kept_route(self._here, self.to, self.leg_days)
+                    if self.keep and not self.plan_only else None)
             if kept:
                 logger.info(f"[route] sailing {kept!r}, the route kept for {self.to}")
                 self.route, self.stops = kept, known_stops(self._here, self.to)
@@ -183,7 +184,7 @@ class RouteRunner:
         self.route, self.stops = seen.get("route"), list(seen.get("stops") or ())
         logger.info(f"[route] {self.route or 'no route'}: {' -> '.join(self.stops)}")
         if self.keep and self.route:
-            keep_route(origin, self.to, self.route)
+            keep_route(origin, self.to, self.route, self._needs(seen.get("days") or ()))
         if self.plan_only:
             self._end(DONE, f"route {self.route!r} saved" if self.route else
                       f"{self.to} is one leg away")
@@ -192,6 +193,14 @@ class RouteRunner:
         self._voyage = (SailRunner(self.route, kind="route", ends_at=self._route_ends_at())
                         if self.route
                         else self._straight() if last == self.to else SailRunner(last))
+
+    def _needs(self, days) -> float:
+        """The days of supply the longest leg of the route takes, the way back from a village counted."""
+        from brain.route_stops import days_to_a_harbour, is_village
+        if not days or None in days:
+            return self.leg_days
+        back = days_to_a_harbour(self.to) if is_village(self.to) else 0.0
+        return max(*days, days[-1] + back)
 
     def _route_ends_at(self) -> str:
         return self.stops[-1] if self.stops else self.to
