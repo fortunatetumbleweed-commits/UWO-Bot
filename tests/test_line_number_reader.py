@@ -97,3 +97,25 @@ def test_nothing_is_read_where_nothing_is():
 def test_it_needs_no_torch():
     code = "import sys, vision.line_number_reader; sys.exit('torch' in sys.modules or 'cv2' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_at_sea_this_reader_decides_and_the_text_reader_only_where_it_is_unsure():
+    """Live 2026-12-30 the text reader said 43 with 3 days left, and nothing at all for the orange line."""
+    from types import SimpleNamespace
+    from unittest import mock
+
+    from PIL import Image
+
+    from actions import sail_actions
+
+    def days(frame, text):
+        big = np.zeros((1080, 2400, 3), np.uint8)
+        big[:300, :700] = frame
+        said = [SimpleNamespace(label=text, element_type="text", x1=0, y1=0, x2=0, y2=0)] if text else []
+        with mock.patch.object(sail_actions, "_ocr_frame", return_value=[]):
+            return sail_actions.read_sea_hud(Image.fromarray(big), elements=said)["supply_days"]
+
+    orange = _at_sea("3", (235, 130, 25), (0, 80, 90))
+    assert days(orange, "43 Days of Sailing Left") == 3
+    assert days(orange, "") == 3
+    assert days(np.zeros((300, 700, 3), np.uint8), "12 Days of Sailing Left") == 12

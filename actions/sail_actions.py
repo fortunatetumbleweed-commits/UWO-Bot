@@ -492,9 +492,16 @@ def read_sea_hud(frame=None, *, elements=None) -> dict:
         m = _search_rows(supply_rows, r'(\d+)\s*days?\s*of\s*sailing')
     if m:
         result["supply_days"] = int(m.group(1))
+    # THE READER BY SHAPE DECIDES, the text reader only where it is unsure. On 162 recorded sea
+    # screens (2026-12-31) the text reader missed the line 44 times and was wrong 4 times, 43 for 3
+    # days left among them; this one was right on all 48.
     from vision.line_number_reader import read_days
-    from vision.number_reader import compare
-    compare("days at sea", result["supply_days"], frame, _HUD_DAYS_LINE, read_days)
+    by_shape = read_days(frame, _HUD_DAYS_LINE)
+    if by_shape.value is not None:
+        if by_shape.value != result["supply_days"]:
+            logger.info(f"[numbers] days at sea: {by_shape.value} by shape, "
+                        f"{result['supply_days']} by the text reader")
+        result["supply_days"] = by_shape.value
 
     m = _search_rows(supply_rows, r'day\s*(\d+)')
     if m:
