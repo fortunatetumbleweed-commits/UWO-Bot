@@ -230,15 +230,17 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
         """User, 2026-12-18: no harbour at a village, so the supply must reach the village AND its
         nearest port. Portobelo -> Tucano is 9.8 days on the chart and Tucano -> Cayenne 4.2."""
         self.mission.village = "Tucano Village"
-        _room, port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+        first, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+        self.assertEqual(first.direct[0].destination, "Tucano Village", "if the harbour can load for it")
+        port, hop = first.otherwise
         self.assertEqual((type(port), port.destination), (_VoyageStep, "Cayenne"))
         self.assertEqual((hop.destination, hop.kind), ("Tucano Village", "village"))
 
-    def test_its_port_on_the_way_is_called_at_even_with_supplies_to_spare(self):
-        """User, 2026-12-18: supply at Cayenne before entering the Amazon; it is on the way."""
+    def test_its_port_on_the_way_is_passed_by_when_the_supplies_cover_it(self):
+        """User, 2026-12-31: "That is fine as long as the fleet has enough supplies"."""
         self.mission.village, self.mission.supply_days = "Tucano Village", 15
-        _room, port, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
-        self.assertEqual((port.destination, hop.destination), ("Cayenne", "Tucano Village"))
+        _room, hop, barter = self.steps("Portobelo", "sail_to_village", village="Tucano Village")
+        self.assertEqual(hop.destination, "Tucano Village")
 
     def test_its_port_out_of_the_way_is_not_called_at_when_the_supplies_cover_it(self):
         from brain.barter_mission_live import catalogue_coords

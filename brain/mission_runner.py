@@ -298,7 +298,6 @@ def _same_port(a, b) -> bool:
 
 
 _NEGOTIATED = 1.2      # negotiated rounds give more than planned: 4,936 for 4,284 on 2026-12-30
-_ON_THE_WAY = 1.0      # days: a port this little out of the way to a village is called at
 
 
 @dataclass
@@ -1273,8 +1272,8 @@ class MissionRunner:
     def _no_way_back(self, village: str) -> bool:
         """Should the fleet supply at the village's nearest port first? A village has no harbour
         (user, 2026-12-18): the leg there and the leg from there to its nearest port are sailed on
-        what was loaded at the last port. Yes when the two together are beyond the supplies, and
-        yes when that port is on the way anyway."""
+        what was loaded at the last port. Yes when the two together are beyond the supplies, and only
+        then (user, 2026-12-31): a port on the way is a stop of some 8 minutes for nothing."""
         if self.days_fn is None:
             return False
         from brain.sea_distance import village_position
@@ -1283,18 +1282,12 @@ class MissionRunner:
         if start is None or at is None or port is None or _same_port(port, self._from):
             return False
         there, back = self.days_fn(start, at), self.days_fn(at, self.coords[port])
-        to_port = self.days_fn(start, self.coords[port])
         if there is None or back is None:
             return False
         if there + back > self._carried():
             logger.info(f"[mission_runner] {village} is {there:.1f} days out and {back:.1f} more "
                         f"to {port}, beyond {self._carried():.0f} days of supply — supplying at "
                         f"{port} first")
-            return True
-        # ON THE WAY, IT COSTS NOTHING (user, 2026-12-18): Portobelo to Tucano is 9.8 days, and by
-        # Cayenne 5.6 + 4.2. The fleet then enters the village's waters on full supply.
-        if to_port is not None and to_port + back <= there + max(_ON_THE_WAY, 0.15 * there):
-            logger.info(f"[mission_runner] {port} is on the way to {village} — supplying there")
             return True
         return False
 
@@ -1397,14 +1390,12 @@ class MissionRunner:
                 to_village = [self._route_to(p["village"])]
             elif self._no_way_back(p["village"]):
                 to_village = [_VoyageStep(self._port_by(p["village"])), to_village]
-                direct = None                   # its port is called at, on the way (2026-12-18)
             else:
                 to_village = [to_village]
             usual = to_village
-            if direct:
-                to_village = self._direct_if_supplied(
-                    p["village"], direct, to_village,
-                    back=days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0)
+            to_village = self._direct_if_supplied(
+                p["village"], direct, to_village,
+                back=days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0)
             if to_village is usual and self._from:
                 # The village has no harbour to sell supplies at. At Svear on 2026-12-30 the fleet came
                 # with Trade's 1,621 aboard and 307 cookies found no room.

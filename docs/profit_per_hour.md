@@ -46,8 +46,8 @@ sailed whatever was aboard.
 THE PRICE OF THE GOOD DROPS OUT. A day of supply takes 64 of about 4,900 slots, 1.3% of the run's profit, and
 so do 2.7 minutes of 3.5 hours. A dearer good raises both alike. A stop of 8 minutes is worth 3 days.
 
-Open: a port near the village is still called at whenever it is on the way (user, 2026-12-18), also when the
-supplies would last without it.
+The port near a village is called at only when the supplies do not cover the way there and back to a harbour,
+and no configuration does either (user, 2026-12-31). Before, it was called at whenever it was on the way.
 
 **3. Discarding.** Discard what is worth least a unit first, while what comes in is worth more. Test cases:
 - 972 Silverware for 129 Mastic (Turk Village, 00:03): refused, it was five more rounds.

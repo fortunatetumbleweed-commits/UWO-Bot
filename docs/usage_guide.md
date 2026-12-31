@@ -78,7 +78,7 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   every stop. The first run plans each such route and keeps it, under the name the game gave it, for that
   leg; later runs sail it again if the supplies last for its longest leg. A village cannot resupply, so
   the fleet supplies at the village's nearest port first when the way to the village and on to that port
-  is beyond the days aboard, or when that port is on the way anyway (it adds a day or less). Routes use
+  is beyond what any configuration loads. Routes use
   the Route tab's slots (see section 3): the bot deletes only routes it saved or that you listed in
   `memory/knowledge/world_map/bot_routes.json`.
 
