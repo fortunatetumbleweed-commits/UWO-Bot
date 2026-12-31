@@ -149,15 +149,20 @@ days** still to sail -> put in at the nearest port, along the way where one is.
   linear in the Mercator latitude, fitted to thirteen ports from Bergen to Ushuaia and Ohlone to
   Nagasaki, all within 36 units. The older straight-line fit, made round the Mediterranean, put
   the fleet 275 units off at Ohlone.
-* **Which port**: among those the supplies reach (chart days x 0.99, the least generous ratio
-  seen), the one that adds the least to the voyage: to it, plus on from it, less what was left.
-  None in reach -> the nearest. The destination and closed ports are never offered.
+* **Which port** (user, 2026-12-31): the game's own list at sea has the nearest on top, villages
+  among them, which are skipped. The first port is tried and its days looked at. The list measures in
+  a straight line, so days above twice what the distance takes (30 km a day for each point of speed,
+  off 26 December frames) mean land in between, and the next is tried; three at most, then the
+  shortest of them. Built 2026-12-31, not met live yet.
+* **The list cannot be read** -> the chart: among the ports the supplies reach (chart days x 0.99, the
+  least generous ratio seen), the one that adds the least to the voyage. None in reach -> the
+  nearest. The destination and closed ports are never offered. The chart cannot place a fleet up a
+  river (Hutu, 2026-12-31), which is why it no longer comes first.
 * **The detour**: a course for that port, set from sea; ashore there is not arrival. The leg then
   sets its course for the destination and leaves **through the harbour**, where supplies load,
   even on a leg that first left straight off the map.
 
-Not done here: ports that refuse our nation (Groningen, Amsterdam, London) can still be offered;
-an unread position defers the turn to the next look, with no other way to place the fleet.
+Not done here: ports that refuse our nation (Groningen, Amsterdam, London) can still be offered.
 
 ## A saved route is checked before it is sailed (2026-12-29)
 

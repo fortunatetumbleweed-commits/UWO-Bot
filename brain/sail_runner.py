@@ -32,7 +32,7 @@ from typing import Any, Optional
 from loguru import logger
 
 from brain.activities.harbor import Depart
-from brain.activities.sea import ArriveAshore
+from brain.activities.sea import ArriveAshore, ListPorts
 from brain.activities.world_map import ChooseDestination
 from brain.dispatcher import still_working, BLOCKED, FINISHED, UNRECOGNISED, WORKING
 
@@ -44,6 +44,7 @@ FAILED = "failed"
 # against the destination by the caller, not here.
 _ASHORE = ("port_overworld", "village", "port_map")
 _AT_SEA = ("sea", "sea_cinematic")
+_UNDER_WAY_SPEED = 5.0        # below it the ship is still gathering way and its ETA says nothing
 
 
 _MOST_DAYS = 60        # more than the Adventure ratio's 48, the longest seen
@@ -94,6 +95,13 @@ class SailRunner:
     # which is where supplies are loaded, even on a leg that left straight off the map.
     _putting_in: Optional[str] = None
     _resupplied: bool = field(default=False)
+    # Which port that is. `_stops` are the listed ones not tried yet, `_stop_km` the distance of the one
+    # being tried (None: settled, nothing more to compare), `_tried` the days each turned out to take.
+    _stops: list = field(default_factory=list)
+    _stop_km: Optional[float] = None
+    _long_looks: int = 0
+    _tried: dict = field(default_factory=dict)
+    _at_sea: dict = field(default_factory=dict)      # the last report from the sea
 
     # ── the interface the dispatcher uses ────────────────────────────────────
 
@@ -166,7 +174,8 @@ class SailRunner:
             return self._ask_for_a_course()
         if not (self._seen_sea or self._departure_ok):
             return self._ask_to_depart()
-        self._pending = ArriveAshore(f"the leg to {self._bound_for}")
+        if not isinstance(self._pending, ListPorts):
+            self._pending = ArriveAshore(f"the leg to {self._bound_for}")
         return self._pending
 
     @property
@@ -185,6 +194,7 @@ class SailRunner:
         self._putting_in, self._resupplied, self._days = None, True, None
         self._seen_sea = self._departure_ok = self._course_set = False
         self._courses = self._departs = 0
+        self._stops, self._stop_km, self._tried = [], None, {}
         return False
 
     def _believed(self, days: Optional[int]) -> Optional[int]:
@@ -204,12 +214,53 @@ class SailRunner:
     def _turn_aside(self, observed: dict) -> None:
         """The supply rule (`brain.resupply`), weighed on every report from the sea."""
         from brain import resupply
-        from brain.sea_distance import from_latlon
         days, eta = observed.get("supply_days"), observed.get("eta_days")
-        if self._putting_in is not None or not resupply.needs_resupply(
-                days, eta, self.kind == "route"):
+        if self._putting_in is not None:
+            self._weigh_the_stop(observed)
+        elif resupply.needs_resupply(days, eta, self.kind == "route"):
+            logger.info(f"[sail] {days}d of supply and {eta}d to {self.destination}: looking for "
+                        "the nearest port in the list")
+            self._at_sea, self._pending = observed, ListPorts()
+
+    def _weigh_the_stop(self, observed: dict) -> None:
+        """Does the port being put in at really take as long as its distance? If not, the next one;
+        and with none left, the shortest of those tried."""
+        from brain import resupply
+        eta, speed, dest = (observed.get(k) for k in ("eta_days", "speed", "destination"))
+        if (self._stop_km is None or eta is None or not speed or speed < _UNDER_WAY_SPEED
+                or (dest and not _same_place(dest, self._putting_in))):
             return
-        latlon = observed.get("latlon")
+        if not resupply.too_long(eta, self._stop_km, speed, observed.get("supply_days")):
+            self._stop_km = None
+            return
+        self._long_looks += 1
+        if self._long_looks < 2:             # the first ETA after a new course reads high
+            return
+        self._tried[self._putting_in] = eta
+        logger.info(f"[sail] {self._putting_in} is {self._stop_km:.0f} km off but takes {eta}d")
+        if self._stops:
+            self._put_in_at(*self._stops.pop(0))
+            return
+        best = min(self._tried, key=self._tried.get)
+        if best == self._putting_in:
+            self._stop_km = None
+        else:
+            self._put_in_at(best, None)
+
+    def _put_in_at(self, port: str, km: Optional[float]) -> None:
+        logger.info(f"[sail] putting in at {port} for supplies")
+        self._putting_in, self._stop_km, self._long_looks = port, km, 0
+        self._course_set, self._courses, self._pending = False, 0, None
+
+    def _ports_near(self, ports) -> None:
+        """The list was read, or could not be: then the chart is asked."""
+        from brain import resupply
+        from brain.sea_distance import from_latlon
+        self._stops = resupply.stops_to_try(ports, self.destination)
+        if self._stops:
+            self._put_in_at(*self._stops.pop(0))
+            return
+        days, eta, latlon = (self._at_sea.get(k) for k in ("supply_days", "eta_days", "latlon"))
         if not latlon:
             logger.info(f"[sail] {days}d of supply and {eta}d to sail, but the position did "
                         "not read — looking again before turning aside")
@@ -219,9 +270,7 @@ class SailRunner:
             logger.warning(f"[sail] {days}d of supply and {eta}d to sail, and the chart knows "
                            f"no port near {latlon}")
             return
-        logger.info(f"[sail] {days}d of supply and {eta}d to {self.destination}: putting in at "
-                    f"{port} for supplies")
-        self._putting_in, self._course_set, self._courses, self._pending = port, False, 0, None
+        self._put_in_at(port, None)
 
     # ── what to ask for ──────────────────────────────────────────────────────
 
@@ -305,6 +354,10 @@ class SailRunner:
             return False
 
         pending, self._pending = self._pending, None
+
+        if isinstance(pending, ListPorts):
+            self._ports_near(observed.get("ports") or [])
+            return False
 
         # WHICH GOAL PRODUCED THIS? FINISHED means something different for each, and reading
         # it without the goal ends the leg at the first success of any kind.

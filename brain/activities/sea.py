@@ -98,6 +98,14 @@ class EnterFromTheList:
         return f"enter {self.village} from the list beside it"
 
 
+@dataclass(frozen=True)
+class ListPorts:
+    """Know which ports are near the fleet, from the right panel's list: `observed["ports"]`."""
+
+    def __str__(self) -> str:
+        return "read the list of ports nearby"
+
+
 # Days of supply below which the fleet must not simply sail on. Reported, never acted on
 # here — a fleet that is running dry is a decision for the task runner, which knows whether
 # the destination is reachable and what it would cost to turn back.
@@ -173,7 +181,7 @@ class SeaActivity:
     # gets you, and the pair is what makes a ROUTE computable rather than a single hop.
     LEADS_TO = {"OPEN_WORLD_MAP": "world_map"}
 
-    GOALS: tuple = (ArriveAshore, ReadHold, EnterFromTheList)
+    GOALS: tuple = (ArriveAshore, ReadHold, EnterFromTheList, ListPorts)
 
     # How many ETA readings to collect before calling a ship stopped. Two would do it in
     # principle; three tolerates a single misread without sending the fleet back to the map.
@@ -222,7 +230,7 @@ class SeaActivity:
         if isinstance(goal, ReadHold):
             where = getattr(state, "state", None) or getattr(state, "location", None)
             return read_the_hold(where, getattr(state, "port", None))
-        if isinstance(goal, EnterFromTheList):
+        if isinstance(goal, (EnterFromTheList, ListPorts)):
             return self._enter_from_the_list(goal, state)
 
         # THE HISTORY BELONGS TO THIS VOYAGE, NOT TO THE ACTIVITY. `default_activities()`
@@ -267,12 +275,12 @@ class SeaActivity:
     # ── entering the village beside the fleet ───────────────────────────────
     _ENTRY_TAPS = 2                          # of each control, before the task is told
 
-    def _enter_from_the_list(self, goal: EnterFromTheList, state: Any) -> ActivityResult:
+    def _enter_from_the_list(self, goal: Any, state: Any) -> ActivityResult:
         """One tap: the tab that lists places, or the village's row in it.
 
         Each promises something: the list is showing, or we are in the village. The second is kept
         by this not being called again, so being here after a row was tapped means it did not land."""
-        from brain.sea_panel import lists_places, places_tab, row_beside
+        from brain.sea_panel import lists_places, places_tab, ports_listed, row_beside
         from vision.omniparser import parse_fast_cached
         from vision.region_detectors.overworld_panel import detect_overworld_panel
 
@@ -290,6 +298,13 @@ class SeaActivity:
             logger.info("[sea] the row was tapped and this is still the sea: one more look")
             return ActivityResult(WORKING, {"did": "nothing: letting the entry land",
                                             **self._entry_taps}, detail=str(goal))
+        if isinstance(goal, ListPorts):
+            if lists_places(panel, elements):
+                self._entry = None
+                return ActivityResult(FINISHED, {"ports": ports_listed(panel, elements)},
+                                      detail=str(goal))
+            return self._tap_to_enter(goal, "the list", places_tab(panel),
+                                      "the tab that lists places")
         row = row_beside(panel, elements, goal.village)
         if row is not None:
             return self._tap_to_enter(goal, "the village", row, f"{goal.village}'s row, `Nearby`")

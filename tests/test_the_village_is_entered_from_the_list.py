@@ -9,10 +9,10 @@ from unittest import mock
 
 import pytest
 
-from brain.activities.sea import EnterFromTheList, SeaActivity
-from brain.dispatcher import BLOCKED, UNREAD, WORKING
+from brain.activities.sea import EnterFromTheList, ListPorts, SeaActivity
+from brain.dispatcher import BLOCKED, FINISHED, UNREAD, WORKING
 from brain.intents import to_intent
-from brain.sea_panel import lists_places, places_tab, row_beside
+from brain.sea_panel import lists_places, places_tab, ports_listed, row_beside
 from vision.region_detectors.overworld_panel import detect_overworld_panel
 
 FRAMES = Path("tests/stage_suite/frames")
@@ -59,6 +59,24 @@ def test_the_tab_then_the_row_one_tap_a_step():
     assert len(sea.taps) == 1 and on_the_anchor(sea.taps[0])
     assert sea.look(LIST).status == WORKING
     assert sea.taps[1:] == [(2182, 488)]
+
+
+def test_the_ports_are_listed_with_their_distances():
+    sea = Sea()
+    assert sea.look(TASKS, ListPorts()).status == WORKING
+    assert len(sea.taps) == 1 and on_the_anchor(sea.taps[0])
+    result = sea.look(LIST, ListPorts())
+    assert result.status == FINISHED and len(sea.taps) == 1
+    assert result.observed["ports"] == [("Stockholm", 485.0), ("Visby", 723.0)]
+
+
+def test_a_village_named_like_a_port_and_a_misread_digit():
+    """Off California, 2026-12-29: `Hawaiian` and `Village` came back as two boxes, above Hawaii."""
+    panel = detect_overworld_panel(NS(width=2400, height=1080), LIST)
+    rows = els(*HEAD, (1982, 537, 2384, 644, "Hawaiian"), (2153, 547, 2255, 596, "Village"),
+               (2124, 596, 2378, 644, "Approx 1,701.lkm"), (1997, 653, 2127, 691, "# Hawaii"),
+               (2127, 699, 2378, 741, "Approx: 1,776.Skm"))
+    assert ports_listed(panel, rows) == [("Hawaii", 1776.5)]
 
 
 def test_the_list_already_showing_needs_no_tab():

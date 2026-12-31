@@ -5,14 +5,19 @@ days of supply, and still has more than 5 days to sail, it puts in at the neares
 way where one is. A planned route needs none of this: the game resupplies it at sea as it passes
 each stop (`docs/smart_sailing.md`).
 
-"Along the way" is the port that adds the least to the voyage: the days to it and on from it to
+WHICH PORT: the game's own list at sea has the nearest on top (user, 2026-12-31). The first is tried
+and its days looked at; the list measures in a straight line, so days far above what the distance
+takes mean land in between, and the next is tried. The chart is asked only when the list cannot be
+read: it could not place the fleet up Hutu's river.
+
+On the chart, "along the way" is the port that adds the least to the voyage: the days to it and on from it to
 the destination, less the days the voyage has left. Among the ports the supplies can reach, that
 one; where none is in reach, the nearest, which is still better than running dry, since the game
 turns a fleet with no supplies back on its own.
 """
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from brain import sea_distance as sd
 
@@ -21,6 +26,27 @@ LONG_WAY_DAYS = 5.0            # unless the destination is no further than this
 # The game's days run 0.67-0.99 of the chart's (2026-12-17); the least generous decides whether a
 # port is in reach, since running short is the thing being avoided.
 _GAME_PER_CHART = 0.99
+
+
+# KILOMETRES OF THE LIST A DAY, FOR EACH POINT OF SPEED. Off 26 frames of the December voyages: the
+# longest legs give 850 km a day at 28.3.
+_KM_PER_DAY_PER_SPEED = 30.0
+_STOPS_TO_TRY = 3
+
+
+def stops_to_try(ports: Sequence[Tuple[str, float]],
+                 destination: Optional[str]) -> List[Tuple[str, float]]:
+    """The listed ports to try, nearest first. The destination is not one: it is known to be far."""
+    from memory.places import fold_name
+    return [(p, km) for p, km in ports
+            if fold_name(p) != fold_name(destination or "") and not sd.is_closed(p)][:_STOPS_TO_TRY]
+
+
+def too_long(eta_days: float, km: float, speed: float, supply_days: Optional[float]) -> bool:
+    """Is there land in between, or does the supply not last? The game counts whole days, so one
+    more is allowed on top of twice what the distance takes."""
+    straight = km / (_KM_PER_DAY_PER_SPEED * speed)
+    return eta_days > 2 * straight + 1 or (supply_days is not None and eta_days > supply_days)
 
 
 def needs_resupply(supply_days: Optional[float], eta_days: Optional[float],

@@ -7,8 +7,9 @@ below, or `Nearby` for one the fleet is beside. Tapping a `Nearby` row walks str
 """
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
-from typing import Any, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from memory.places import fold_name
 
@@ -55,6 +56,39 @@ def row_beside(panel, elements: Sequence[Any], place: str) -> Optional[Tuple[int
                and -5 <= (e.y1 + e.y2) / 2 - y <= (x1 - x0) * _ROW_HALF for e in elements):
             return x, y
     return None
+
+
+def ports_listed(panel, elements: Sequence[Any]) -> List[Tuple[str, float]]:
+    """The ports the list shows, as the catalogue spells them, with their kilometres in a straight
+    line; nearest first. Villages are left out, and so is a row whose name or distance did not read."""
+    from brain.sea_distance import all_ports
+    x0, x1 = _span(panel)
+    inside = [(_text(e), (e.y1 + e.y2) / 2) for e in elements
+              if x0 <= (e.x1 + e.x2) / 2 <= x1 and e.y1 > panel.season_row[1]]
+    known = {fold_name(p): p for p in all_ports()}
+    out = {}
+    for label, y in inside:
+        km = _kilometres(label)
+        if km is None:
+            continue
+        row = [fold_name(re.sub(r"^\W*\w?\W+", "", t)) for t, at in inside
+               if -5 <= y - at <= (x1 - x0) * _ROW_HALF and _kilometres(t) is None]
+        if any("village" in name for name in row):
+            continue
+        score, port = max(((SequenceMatcher(None, name, k).ratio(), p)
+                           for name in row for k, p in known.items()), default=(0, None))
+        if score >= _SAME_NAME:
+            out[port] = km
+    return sorted(out.items(), key=lambda r: r[1])
+
+
+def _kilometres(label: str) -> Optional[float]:
+    """'approx 557.skm' is 557.5: the parse reads a 5 as S and a 1 as l."""
+    if "nearby" in label:
+        return 0.0
+    m = re.search(r"approx\W*([\d.,sl]+?)\s*km", label)
+    digits = m and m[1].replace("s", "5").replace("l", "1").replace(",", "")
+    return float(digits) if digits and re.fullmatch(r"\d+(\.\d+)?", digits) else None
 
 
 def _span(panel) -> Tuple[int, int]:
