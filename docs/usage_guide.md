@@ -69,7 +69,18 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   for it. Details: `docs/barter_command_flow.md`. Not run live yet
 - `, carrying <N> days of supply` (after the rest, optional): fixes the days of water and food the fleet
   carries, never under 5. Leave it out and they are calculated for each voyage
-  (`docs/profit_per_hour.md`), which is the usual case.
+  (`docs/profit_per_hour.md`), which is the usual case. 64 units of the hold go for each day.
+  **What the game loads is its own setting** (Harbor → Supply: Custom holds 13 days, Trade 25, Adventure
+  48 with an empty hold, on 2026-12-30). The bot picks the tab and never changes its percentages; what
+  Custom loads beyond the days kept is discarded at the village when the goods need the room. A leg
+  beyond the days aboard is sailed direct when a configuration covers it, on the way home too
+  (`docs/smart_sailing.md`), and otherwise by a route in the game's route planner, which resupplies at
+  every stop. The first run plans each such route and keeps it, under the name the game gave it, for that
+  leg; later runs sail it again if the supplies last for its longest leg. A village cannot resupply, so
+  the fleet supplies at the village's nearest port first when the way to the village and on to that port
+  is beyond the days aboard, or when that port is on the way anyway (it adds a day or less). Routes use
+  the Route tab's slots (see section 3): the bot deletes only routes it saved or that you listed in
+  `memory/knowledge/world_map/bot_routes.json`.
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
 `qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`, `svear_cookie_bergen`,
