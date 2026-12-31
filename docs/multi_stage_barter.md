@@ -70,6 +70,12 @@ adding a line there. `"ice": true` in it opens the ice waters **for that mission
 (`sea_distance.ice_open`), and its clock is measured with the latitude taken out. Elsewhere the distances
 and `closed_waters.json` are as they were.
 
+**Amis to Dene** is sailed direct from Tainan, the harbour beside Amis, when its supplies last. If the game
+refuses the course ("There is an area that requires 80 or above ...", which the bot cancels) or it cannot be
+set, and the fleet has not left, the leg goes by a route once instead of ending the mission
+(`_DirectIfSupplied`). The user's stops are tried first, Edo and Korf (`planned_routes.json`). One whose leg
+is red or too long is passed over for the next, then for the chart's own offers.
+
 ### Goods that take an amity grade: gifts (built 2026-12-31, not run live)
 
 Which grade a good takes is kept in the KB (`preconditions.amity_min` in `recipes.json`). A locked good

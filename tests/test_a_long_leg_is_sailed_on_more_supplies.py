@@ -162,6 +162,79 @@ def test_the_harbours_answer_picks_the_way(answer, way):
     assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) is None and leg.status == DONE
 
 
+# ── the direct course is refused ─────────────────────────────────────────────
+
+class Refused(_VoyageStep):
+    """A voyage that fails, `sailed` or not."""
+
+    def __init__(self, sailed=""):
+        super().__init__("Dene Village", kind="village")
+        from brain.sail_runner import SailRunner
+        self._sail = SailRunner("Dene Village", kind="village")
+        if sailed:
+            setattr(self._sail, sailed, True)
+
+    def next_goal(self, result, state):
+        if result is None:
+            return "direct"
+        self.status, self.reason = "failed", "the ship lacks the parts"
+
+
+def _refused(leg):
+    leg.next_goal(None, NS())
+    assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) == "direct"
+    return leg.next_goal(ActivityResult(BLOCKED, {}), NS())
+
+
+def test_a_refused_course_is_sailed_by_the_route_once():
+    route = _RouteStep("Dene Village", 12)
+    leg = _DirectIfSupplied(27.4, [Refused()], [route])
+    with mock.patch.object(_RouteStep, "next_goal", lambda s, r, st: "route" if r is None else setattr(
+            s, "status", "failed")):
+        assert _refused(leg) == "route" and route.leg_days == 27
+        assert leg.next_goal(ActivityResult(BLOCKED, {}), NS()) is None
+    assert leg.status == "failed" and "lacks the parts" in leg.reason
+
+
+@pytest.mark.parametrize("sailed", ["_seen_sea", "_departure_ok", "_resupplied"])
+def test_a_voyage_that_began_is_not_begun_again(sailed):
+    leg = _DirectIfSupplied(27.4, [Refused(sailed)], [Step("route")])
+    assert _refused(leg) is None and leg.status == "failed"
+
+
+def test_from_amis_to_dene_round_the_waters_the_fleet_cannot_sail():
+    from brain.activities.route_planner import _next_known, known_stops
+    from brain.mission_runner import InAChain
+    from brain.route_stops import days_to_a_harbour, position
+    from brain.sea_distance import ice_open
+    with ice_open():
+        m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Pipe", village="Dene Village",
+                          days_fn=sailing_days, chain=InAChain(came_from="Amis Village"))
+        m._last_world = "village"
+        leg = SubTask(id="v", kind="sail_to_village", location="", params={"village": "Dene Village"})
+        harbour, on = m._runner_for(leg)
+        assert harbour.destination == "Tainan" and isinstance(on, _DirectIfSupplied)
+        assert on.direct[0].destination == on.otherwise[0].destination == "Dene Village"
+        most = int(on.days) - days_to_a_harbour("Dene Village")
+        known = known_stops(harbour.destination, "Dene Village")
+        assert known == ["Edo", "Korf", "Dene Village"]
+        assert all(sailing_days(position(a), position(b)) < most
+                   for a, b in zip([harbour.destination, *known], known))
+
+        # A restart in that harbour with the supplies aboard asks no harbour, and has the same way out.
+        m._from, m._last_world = "Tainan", "port"
+        with mock.patch.object(m, "_carried", return_value=30.0):
+            again = [s for s in m._runner_for(leg) if isinstance(s, _DirectIfSupplied)]
+        assert isinstance(again[0]._steps[0], _VoyageStep) and isinstance(again[0].otherwise[0], _RouteStep)
+
+    to = "Dene Village"
+    assert _next_known(known, [], [], to) == "Edo"
+    assert _next_known(known, [], ["Edo"], to) == "Korf"
+    assert _next_known(known, ["Korf"], [], to) == to
+    assert _next_known(known, ["Edo"], ["Korf"], to) is None        # then the chart's own offers
+    assert _next_known(known, ["Edo", "Unalaska"], [], to) is None
+
+
 TRADE = {"name": "trade", "loads": 1621, "goods": 476}
 
 

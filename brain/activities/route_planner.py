@@ -35,6 +35,7 @@ from loguru import logger
 from brain.dispatcher import BLOCKED, FINISHED, UNREAD, WORKING, ActivityResult
 
 _BOT_ROUTES = Path(__file__).resolve().parents[2] / "memory" / "knowledge" / "world_map" / "bot_routes.json"
+_PLANNED_ROUTES = _BOT_ROUTES.with_name("planned_routes.json")
 
 _SAME_PLACE = 15               # px: a disc no further than this from the last one has not moved
 _ON_ITS_CASTLE = 45            # px: a new disc this near the castle tapped is that port's
@@ -177,13 +178,25 @@ def forget_route(name: str) -> None:
 
 
 def known_stops(origin: str, to: str) -> List[str]:
-    """The stops of the last route saved for this leg, whether the game still holds it or not."""
+    """The stops of the last route saved for this leg, whether the game still holds it or not; or the
+    user's, from `planned_routes.json`."""
     from brain.sail_runner import _same_place
-    for leg, stops in _bot_routes_file().get("stops", {}).items():
-        start, _, end = leg.partition(" -> ")
+    legs = [(*leg.partition(" -> ")[::2], stops)
+            for leg, stops in _bot_routes_file().get("stops", {}).items()]
+    legs += [(r["from"], r["to"], r["stops"]) for r in json.loads(_PLANNED_ROUTES.read_text())["routes"]]
+    for start, end, stops in legs:
         if end and _same_place(start, origin) and _same_place(end, to):
             return [*stops[:-1], to]          # the destination as it is spelled this time
     return []
+
+
+def _next_known(known: List[str], stops: List[str], refused: List[str], to: str) -> Optional[str]:
+    """The next of the known stops: a refused one is passed over for the one after it, and `to` is not
+    tried before its turn."""
+    if any(s not in known for s in stops):
+        return None
+    ahead = known[known.index(stops[-1]) + 1 if stops else 0:]
+    return next((s for s in ahead if s not in refused and (s != to or ahead == [to])), None)
 
 
 def _write_bot_routes(names: List[str], kept: Optional[dict] = None,
@@ -489,9 +502,10 @@ class RoutePlanning:
                                          f"{self.why_not}")
         options = ([goal.stops[len(self.stops)]] if goal.stops
                    else next_stops(here, goal.to, goal.leg_days, refused, self.reach.get(here)))
-        known, n = [] if goal.stops else known_stops(goal.origin, goal.to), len(self.stops)
-        if known[:n] == self.stops and known[n:] and known[n] not in refused:
-            options = [known[n]]
+        known = None if goal.stops else _next_known(known_stops(goal.origin, goal.to), self.stops,
+                                                    refused, goal.to)
+        if known is not None:
+            options = [known]
         if not options or len(refused) >= _MAX_TRIES:
             return ActivityResult(BLOCKED, {"stops": list(self.stops), "refused": refused},
                                   detail=f"no port within {goal.leg_days:g} days of {here} brings "
