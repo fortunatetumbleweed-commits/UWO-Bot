@@ -452,24 +452,102 @@ def parse_trade_list(elements, frame=None) -> list[VillageTrade]:
 
 
 _SAME_GOOD = 0.9              # "Reeves'$ muntjac" and "Reeves's muntjac": 0.94
+_SAME_AMOUNT_TOO = 0.8        # "Epony" and "Ebony": enough when their quantity is the same as well
 
 
-def _one_spelling_per_good(screens: list[list[VillageTrade]]) -> list[list[VillageTrade]]:
-    """The same screens, each good spelled the way it was read most often.
+def _known_names() -> set:
+    """Every good and material the KB has: evidence for how a name is spelled."""
+    from memory.barter_kb import all_recipes
+    return {n for r in all_recipes() for n in (r.good, *(i.material for i in r.inputs))}
+
+
+def _most_read(amounts) -> int:
+    """The amount read most often. A tile cut off by the edge of the panel loses digits (339 read as 8),
+    so of two read equally often it is the larger."""
+    return max(amounts, key=lambda q: (amounts[q], q), default=0)
+
+
+def _spellings(amounts: dict, together: set, known: set) -> dict:
+    """{name as read: the one spelling of it}. `amounts` is {name: Counter of the quantities read with
+    it}, `together` the pairs seen on one screen, which are never one name.
+
+    A name the KB knows is right before one read more often: at Dene "Reeves'$ muntjac" was read five
+    times and "Reeves's muntjac" once (2026-12-31)."""
+    from difflib import SequenceMatcher
+
+    def alike(a, b):
+        return SequenceMatcher(None, a.lower(), b.lower()).ratio()
+
+    def one_name(a, b):
+        if frozenset((a, b)) in together:
+            return False
+        return alike(a, b) >= _SAME_GOOD or (
+            not (a in known and b in known) and alike(a, b) >= _SAME_AMOUNT_TOO
+            and bool(set(amounts[a]) & set(amounts[b])))
+
+    groups: list[list[str]] = []
+    for name in sorted(amounts, key=lambda n: (n not in known, -sum(amounts[n].values()))):
+        group = next((g for g in groups if all(one_name(name, other) for other in g)), None)
+        if group is None:
+            groups.append([name])
+        else:
+            group.append(name)
+    spelled = {}
+    for first, *others in groups:
+        # Never read right, but the KB has it.
+        right = (first if first in known else
+                 next((k for k in sorted(known - set(amounts)) if alike(first, k) >= _SAME_GOOD), first))
+        spelled.update({n: right for n in (first, *others)})
+    return spelled
+
+
+def _same_recipe(screens: list[list[VillageTrade]], together: set, known: set) -> dict:
+    """{good: the good it is a misreading of}, by what the two are made of and not by how they look: one
+    amount a round, and the same materials in the same quantities, two or more of them. "Tipc" is Pipe."""
+    from collections import Counter
+    read, obtained, made_of = Counter(), {}, {}
+    for t in (t for screen in screens for t in screen if t.good):
+        read[t.good] += 1
+        obtained.setdefault(t.good, Counter())[t.obtain] += 1
+        for m, q in t.materials.items():
+            made_of.setdefault(t.good, {}).setdefault(m, Counter())[q] += 1
+    recipe = {g: {(m, _most_read(qs)) for m, qs in made_of.get(g, {}).items()} for g in read}
+    is_: dict = {}
+    for name in sorted(read, key=lambda n: (n not in known, -read[n])):
+        is_[name] = next((g for g in is_.values()
+                          if frozenset((g, name)) not in together
+                          and _most_read(obtained[g]) == _most_read(obtained[name]) > 0
+                          and len(recipe[g] & recipe[name]) >= 2
+                          and (recipe[g] <= recipe[name] or recipe[name] <= recipe[g])), name)
+    return is_
+
+
+def _one_spelling_per_name(screens: list[list[VillageTrade]]) -> list[list[VillageTrade]]:
+    """The same screens, each good and each material under one name.
 
     Live 2026-12-31 at Amis: "Reeves'$ muntjac" and "Reeves's muntjac" passed for two goods, the one
-    above the other, so Confection's last rows (Banana, Sugarloaf) were given to the muntjac.
+    above the other, so Confection's last rows (Banana, Sugarloaf) were given to the muntjac. At Dene
+    the same day Pipe came out with five materials for its three, and once more as "Tipc".
     """
     from collections import Counter
     from dataclasses import replace
-    from difflib import SequenceMatcher
-    read = Counter(t.good for screen in screens for t in screen if t.good)
-    spelled: dict[str, str] = {}
-    for name, _n in read.most_common():
-        spelled[name] = next((k for k in spelled.values()
-                              if SequenceMatcher(None, k.lower(), name.lower()).ratio() >= _SAME_GOOD),
-                             name)
-    return [[replace(t, good=spelled.get(t.good, t.good)) for t in screen] for screen in screens]
+    from itertools import combinations
+    known = _known_names()
+    goods, materials, goods_together, together = {}, {}, set(), set()
+    for screen in screens:
+        for t in screen:
+            if t.good:
+                goods.setdefault(t.good, Counter())[t.obtain] += 1
+            for m, q in t.materials.items():
+                materials.setdefault(m, Counter())[q] += 1
+            together |= {frozenset(p) for p in combinations(t.materials, 2)}
+        goods_together |= {frozenset(p) for p in combinations({t.good for t in screen if t.good}, 2)}
+    good, material = (_spellings(goods, goods_together, known), _spellings(materials, together, known))
+    screens = [[replace(t, good=good.get(t.good, ""),
+                        materials={material[m]: q for m, q in t.materials.items()}) for t in screen]
+               for screen in screens]
+    is_ = _same_recipe(screens, {frozenset(good[n] for n in p) for p in goods_together}, known)
+    return [[replace(t, good=is_.get(t.good, "")) for t in screen] for screen in screens]
 
 
 def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]:
@@ -501,10 +579,20 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
     A recipe cannot GAIN an ingredient any more than it can lose one — see `_target_complete`
     for the other half of that invariant.
     """
+    from collections import Counter
     order: list[str] = []
     acc: dict[str, VillageTrade] = {}
+    # Every reading of an amount is kept, and the one read most often is the amount.
+    obtained: dict[str, Counter] = {}
+    needed: dict[tuple, Counter] = {}
+
+    def add(owner: str, materials: dict) -> None:
+        for m, q in materials.items():
+            needed.setdefault((owner, m), Counter())[q] += 1
+            acc[owner].materials[m] = _most_read(needed[owner, m])
+
     last: Optional[str] = None
-    for screen in _one_spelling_per_good(screens):
+    for screen in _one_spelling_per_name(screens):
         # WHO OWNS ROWS THAT COME BEFORE THIS SCREEN'S FIRST NAMED GOOD. Decided per screen,
         # before walking it, because the answer is about what sits ABOVE the screen.
         head_owner = last
@@ -516,10 +604,12 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
         for t in screen:
             if t.good:
                 if t.good not in acc:
-                    acc[t.good] = VillageTrade(good=t.good, obtain=t.obtain)
+                    acc[t.good] = VillageTrade(good=t.good, obtain=0)
                     order.append(t.good)
-                acc[t.good].materials.update(t.materials)
-                acc[t.good].obtain = acc[t.good].obtain or t.obtain
+                add(t.good, t.materials)
+                if t.obtain:
+                    obtained.setdefault(t.good, Counter())[t.obtain] += 1
+                    acc[t.good].obtain = _most_read(obtained[t.good])
                 acc[t.good].locked = acc[t.good].locked or t.locked
                 last = t.good
                 seen_named = True
@@ -528,7 +618,7 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
                 # inside this screen, so it continues the good above it here.
                 owner = last if seen_named else head_owner
                 if owner:
-                    acc[owner].materials.update(t.materials)
+                    add(owner, t.materials)
     return [acc[g] for g in order]
 
 
