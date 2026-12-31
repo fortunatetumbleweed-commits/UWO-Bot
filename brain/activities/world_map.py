@@ -218,8 +218,12 @@ def _keyable_query(name: str, limit: int | None = None) -> str:
     query would CLEAR the filter, which is worse than never typing.
     """
     limit = _PREFIX_LEN if limit is None else limit   # defined below the class
+    # "Village" IS IN EVERY VILLAGE'S NAME: the longest run of `Bororó Village` was `Vill`, which
+    # filters nothing out (2026-12-31).
+    name = str(name or "")
+    name = name[:-len(" village")] if name.lower().endswith(" village") else name
     runs, current = [], ""
-    for ch in str(name or ""):
+    for ch in name:
         if ch.isascii():
             current += ch
         else:

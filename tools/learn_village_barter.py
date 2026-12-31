@@ -49,6 +49,7 @@ SCROLL_X, SCROLL_Y = 2080, 880
 # attributed to whatever good was named last.
 SCROLL_DY = int(os.environ.get("VILLAGE_SCROLL_DY", "-150"))
 MAX_SCREENS = 24
+_FIND_STEPS = 40            # steering takes 5 to 12, the list after it a few more
 # Enough upward swipes to reach the top of any village's list from anywhere in it.
 REWIND_SWIPES = 12
 # Stop when this many consecutive screens add nothing new — one quiet screen can just be a
@@ -260,11 +261,37 @@ def _panel_shows_trade_list(elements) -> bool:
     return any("trade list" in l for l in labs)
 
 
+def _show_village(village: str, capture_screen) -> bool:
+    """Its Village Info panel is up. Found the way a run finds it, one step of the world map's own
+    activity at a time: the map is steered there, and the typed list is what is left after that.
+    This tool had a search of its own that scrolled the list (user, 2026-12-31)."""
+    from types import SimpleNamespace
+
+    from actions.sail_actions import _find_button
+    from actions.village_check import _PANEL_X_MIN
+    from brain.activities.world_map import RemoteCheck, WorldMapActivity
+    from brain.dispatcher import BLOCKED
+
+    act, goal = WorldMapActivity(), RemoteCheck(village=village, good="")
+    for _ in range(_FIND_STEPS):
+        frame = capture_screen()
+        act._tick_frame = frame
+        if (_find_button(frame, "barter", x_min=_PANEL_X_MIN) is not None
+                and act._panel_is_for(village)):
+            return True
+        result = act.work(goal, SimpleNamespace(state="world_map", frame=frame))
+        logger.info(f"[learn] {result.status}: {result.detail}")
+        if result.status == BLOCKED:
+            return False
+        time.sleep(1.5)
+    return False
+
+
 def learn(village: str, dry_run: bool = False) -> int:
     from capture.adb_capture import capture_screen
     from vision.omniparser import parse_fast_cached
     from actions import ui
-    from actions.sail_actions import open_world_map, _try_village_search, _find_button
+    from actions.sail_actions import open_world_map
     from actions.village_check import (parse_trade_list, merge_trade_screens,
                                        screen_signature, _PANEL_X_MIN)
 
@@ -279,15 +306,10 @@ def learn(village: str, dry_run: bool = False) -> int:
         return 1
     from actions.sail_actions import _is_on_world_map
     _reset_list_position(capture_screen, ui, open_world_map, _is_on_world_map)
-    if not _try_village_search(village):
+    if not _show_village(village, capture_screen):
         logger.error(f"[learn] could not find {village!r}")
         return 1
-    ui.settle("screen", why="village selected → Village Info panel")
-
     frame = capture_screen()
-    if _find_button(frame, "barter", x_min=_PANEL_X_MIN) is None:
-        logger.error("[learn] Village Info panel did not open (no Barter tab)")
-        return 1
 
     # THE BASE TAB FIRST, because the two numbers a chain plan turns on are only there:
     # the day's ROUNDS (`Daily Barter Progress`, e.g. 0/7) and the AMITY GRADE, which is the

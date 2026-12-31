@@ -49,6 +49,12 @@ class TheQueryIsATypeableSubstring(unittest.TestCase):
             with self.subTest(port=name):
                 self.assertEqual(expected, _keyable_query(name))
 
+    def test_a_village_is_searched_by_its_own_part_of_the_name(self):
+        """`Bororó Village` was searched as `Vill`, which every village matches (2026-12-31)."""
+        from brain.activities.world_map import _keyable_query
+        self.assertEqual(_keyable_query("Bororó Village", 4), "Boro")
+        self.assertEqual(_keyable_query("San Village", 4), "San")
+
     def test_every_query_is_typeable_and_really_in_the_name(self):
         from brain.activities.world_map import _keyable_query
         for name in ACCENTED:
