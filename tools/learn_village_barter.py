@@ -353,27 +353,15 @@ def learn(village: str, dry_run: bool = False) -> int:
         return 1
 
     passes = int(os.environ.get("VILLAGE_PASSES", "2"))
-    by_good = {}
+    # UNION ACROSS PASSES. The read is non-deterministic — a badge that fails to OCR on one pass
+    # reads fine on the next, and a good whose name row is clipped in one pass is named in another
+    # (Näverslöjd, 2026-08-24). Passes only ADD: a material seen once is real.
+    read = []
     for attempt in range(passes):
         logger.info(f"[learn] --- pass {attempt + 1}/{passes} ---")
-        got = _one_pass(village, ui, capture_screen, parse_fast_cached,
-                        parse_trade_list, merge_trade_screens, screen_signature)
-        for t in got:
-            prev = by_good.get(t.good)
-            # UNION ACROSS PASSES. The read is non-deterministic — a badge that fails to OCR
-            # on one pass reads fine on the next, and a good whose name row is clipped in one
-            # pass is named in another (Näverslöjd, 2026-08-24). Passes only ADD: a material
-            # seen once is real, and nothing here can invent one, because unnamed groups are
-            # dropped before we get this far.
-            if prev is None:
-                by_good[t.good] = t
-            else:
-                merged_mats = dict(prev.materials)
-                merged_mats.update(t.materials)
-                prev.materials = merged_mats
-                if t.obtain and not prev.obtain:
-                    prev.obtain = t.obtain
-    merged = sorted(by_good.values(), key=lambda t: t.good)
+        read.append(_one_pass(village, ui, capture_screen, parse_fast_cached,
+                              parse_trade_list, merge_trade_screens, screen_signature))
+    merged = sorted(merge_trade_screens(read), key=lambda t: t.good)
     _report_and_save(village, merged, dry_run, base=base)
     return 0 if merged else 1
 

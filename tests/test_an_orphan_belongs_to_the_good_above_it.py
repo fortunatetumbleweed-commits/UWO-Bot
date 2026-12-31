@@ -108,5 +108,18 @@ class AnOrphanBlockBelongsAbove(unittest.TestCase):
         self.assertEqual(merged["Camas"], {"Avocado": 130})
 
 
+class ANameReadTwoWaysIsOneGood(unittest.TestCase):
+    def test_the_rows_above_it_do_not_become_its_own(self):
+        """Amis, 2026-12-31: Banana and Sugarloaf, which are Confection's, were given to the muntjac."""
+        from actions.village_check import VillageTrade as T
+        screens = [[T("Confection", 644, {"Mango": 94, "Banana": 94, "Sugarloaf": 94})],
+                   [T("", 0, {"Sugarloaf": 94}), T("Reeves'$ muntjac", 666, {"Pig": 73})],
+                   [T("", 0, {"Banana": 94, "Sugarloaf": 94}), T("Reeves's muntjac", 666, {"Pig": 73})],
+                   [T("Reeves's muntjac", 666, {"Pig": 73, "Goose": 146, "Chicken": 146})]]
+        got = {t.good: t.materials for t in merge_trade_screens(screens)}
+        self.assertEqual(got, {"Confection": {"Mango": 94, "Banana": 94, "Sugarloaf": 94},
+                               "Reeves's muntjac": {"Pig": 73, "Goose": 146, "Chicken": 146}})
+
+
 if __name__ == "__main__":
     unittest.main()

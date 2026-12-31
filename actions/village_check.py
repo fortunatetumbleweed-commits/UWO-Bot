@@ -432,6 +432,27 @@ def parse_trade_list(elements) -> list[VillageTrade]:
     return rows_to_trades(parse_trade_rows(elements))
 
 
+_SAME_GOOD = 0.9              # "Reeves'$ muntjac" and "Reeves's muntjac": 0.94
+
+
+def _one_spelling_per_good(screens: list[list[VillageTrade]]) -> list[list[VillageTrade]]:
+    """The same screens, each good spelled the way it was read most often.
+
+    Live 2026-12-31 at Amis: "Reeves'$ muntjac" and "Reeves's muntjac" passed for two goods, the one
+    above the other, so Confection's last rows (Banana, Sugarloaf) were given to the muntjac.
+    """
+    from collections import Counter
+    from dataclasses import replace
+    from difflib import SequenceMatcher
+    read = Counter(t.good for screen in screens for t in screen if t.good)
+    spelled: dict[str, str] = {}
+    for name, _n in read.most_common():
+        spelled[name] = next((k for k in spelled.values()
+                              if SequenceMatcher(None, k.lower(), name.lower()).ratio() >= _SAME_GOOD),
+                             name)
+    return [[replace(t, good=spelled.get(t.good, t.good)) for t in screen] for screen in screens]
+
+
 def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]:
     """Accumulate scrolled Trade List screens.  A screen that STARTS with a continuation
     (good=='') appends its materials to the good ABOVE them; duplicate goods merge.
@@ -464,7 +485,7 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
     order: list[str] = []
     acc: dict[str, VillageTrade] = {}
     last: Optional[str] = None
-    for screen in screens:
+    for screen in _one_spelling_per_good(screens):
         # WHO OWNS ROWS THAT COME BEFORE THIS SCREEN'S FIRST NAMED GOOD. Decided per screen,
         # before walking it, because the answer is about what sits ABOVE the screen.
         head_owner = last
@@ -479,6 +500,7 @@ def merge_trade_screens(screens: list[list[VillageTrade]]) -> list[VillageTrade]
                     acc[t.good] = VillageTrade(good=t.good, obtain=t.obtain)
                     order.append(t.good)
                 acc[t.good].materials.update(t.materials)
+                acc[t.good].obtain = acc[t.good].obtain or t.obtain
                 last = t.good
                 seen_named = True
             else:
