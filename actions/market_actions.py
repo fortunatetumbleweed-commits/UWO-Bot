@@ -1595,10 +1595,16 @@ def type_quantity_on_keypad(quantity: int, *, x_min: int = _SELL_KEYPAD_X_MIN,
         shown = keypad_display_value(capture_fn())
         # The desired number is in the field -> press RETURN (user 2026-08-22).
         if shown == int(quantity):
-            tap_fn(*(grid.get("enter") or enter_pos))
-            time.sleep(random.uniform(0.5, 0.9))
-            logger.info(f"  Keypad: {quantity} entered and confirmed")
-            return True
+            # The game now and then ignores a tap, and a keypad still up takes the caller's next
+            # one: live 2026-12-31 that was meant for OK, landed on Max, and 757 Pig went for 261.
+            for _ in range(max_attempts):
+                tap_fn(*(grid.get("enter") or enter_pos))
+                time.sleep(random.uniform(0.5, 0.9))
+                if not detect_keypad_grid(capture_fn()):
+                    logger.info(f"  Keypad: {quantity} entered and confirmed")
+                    return True
+                logger.warning("  Keypad: still open after Enter — pressing it again")
+            return False
         logger.warning(f"  Keypad: display reads {shown!r}, wanted {quantity} "
                        f"(attempt {attempt + 1}/{max_attempts}) — retyping")
     logger.error(f"  Keypad: could not confirm {quantity} — NOT pressing Enter")

@@ -79,6 +79,13 @@ DIALOG_RULES: Tuple[DialogRule, ...] = (
                  "it saved itself, and it answers this card before any rule is asked"),
     ),
     DialogRule(
+        name="discard_goods",
+        phrases=("discard selected item",),
+        answer="cancel",
+        because=("it throws cargo away for good, and opens set to ALL of it; only the overflow "
+                 "handler knows how much may go, and it answers this card itself (2026-12-31)"),
+    ),
+    DialogRule(
         name="attempt_negotiation",
         # not "negotiat": a won haggle lays "Negotiation Successful!" over the RESULT card, whose
         # answer is OK (Cape Town, 2026-12-22)

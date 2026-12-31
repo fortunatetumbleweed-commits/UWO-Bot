@@ -145,7 +145,9 @@ class TestTypingLoop:
             return seq.pop(0) if seq else want
 
         grid = detect_keypad_grid(None, _live_keypad())
-        with mock.patch.object(ma, "detect_keypad_grid", return_value=grid), \
+        # Enter closes the keypad.
+        up = lambda *_a: {} if taps and taps[-1] == grid["enter"] else grid
+        with mock.patch.object(ma, "detect_keypad_grid", side_effect=up), \
              mock.patch.object(ma, "keypad_display_value", side_effect=fake_read), \
              mock.patch("time.sleep"), \
              mock.patch("random.uniform", return_value=0):
@@ -176,7 +178,8 @@ class TestTypingLoop:
 class _Keypad:
     """The game's keypad: what is in the field, and whether the next digit replaces it."""
 
-    def __init__(self, shown, fresh=True, drop=()):
+    def __init__(self, shown, fresh=True, drop=(), enter_ignored=0):
+        self.enter_ignored = enter_ignored
         self.shown, self.fresh, self.drop = str(shown), fresh, list(drop)
         self.keys, self.entered = [], None
         self.grid = detect_keypad_grid(None, _live_keypad())
@@ -184,7 +187,9 @@ class _Keypad:
     def tap(self, x, y):
         key = next(k for k, v in self.grid.items() if v == (x, y))
         self.keys.append(key)
-        if key == "enter":
+        if key == "enter" and self.enter_ignored:
+            self.enter_ignored -= 1
+        elif key == "enter":
             self.entered = int(self.shown)
         elif key == "backspace":
             self.shown, self.fresh = self.shown[:-1] or "0", False
@@ -197,7 +202,8 @@ class _Keypad:
     def type(self, want):
         from unittest import mock
         from actions import market_actions as ma
-        with mock.patch.object(ma, "detect_keypad_grid", return_value=self.grid), \
+        up = lambda *_a: self.grid if self.entered is None else {}
+        with mock.patch.object(ma, "detect_keypad_grid", side_effect=up), \
              mock.patch.object(ma, "keypad_display_value",
                                side_effect=lambda *_: int(self.shown)), \
              mock.patch("time.sleep"):
@@ -229,6 +235,18 @@ class TestTheDefaultNeedsNoClearing:
         k = _Keypad(50_000, drop=(1,))
         assert k.type(99_800_000)
         assert (k.entered, k.keys.count("enter")) == (99_800_000, 1)
+
+
+class TestAnIgnoredEnter:
+    """Hutu, 2026-12-31: Enter was ignored, and the tap meant for OK landed on Max."""
+
+    def test_it_is_pressed_again(self):
+        k = _Keypad(757, enter_ignored=1)
+        assert k.type(261)
+        assert (k.entered, k.keys.count("enter")) == (261, 2)
+
+    def test_a_keypad_that_never_closes_is_not_a_success(self):
+        assert not _Keypad(757, enter_ignored=9).type(261)
 
 
 class TestDisplayValueIsRelativeToTheElement:

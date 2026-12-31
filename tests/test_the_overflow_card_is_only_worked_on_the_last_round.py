@@ -219,7 +219,7 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
     # The supply sits at its reserve, so these cases are about the materials alone.
     RESERVE = 300
 
-    def _run(self, pending=125, spare=None, row=None, recipe=None):
+    def _run(self, pending=125, spare=None, row=None, recipe=None, amount_taken=True):
         from actions.overflow_dialog import CargoTile, OverflowState
         row = row or self.ROW
         tiles = [CargoTile(qty=q, element=_el(str(q), x=500 + 120 * i))
@@ -228,21 +228,30 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         card = OverflowState(pending=pending, cargo_used=5373, cargo_capacity=5373,
                              tiles=tiles, receive=_el("Receive"))
         probed, typed, open_tile = [], [], {}
+        self.taps = []
+
+        def type_qty(n, **_k):
+            typed.append(n)
+            if amount_taken:
+                open_tile["n"] = n
+            return True
 
         def probe(_c, _t, state, **_k):
             probed.extend(name_at[id(t)] for t in state.tiles)
             return [{"name": name_at[id(t)], "qty": t.qty, "tile": t} for t in state.tiles]
 
-        def tap(el, **_k):
+        def tap(el, why="", **_k):
+            self.taps.append(why)
             for t in tiles:
                 if t.element is el:
-                    open_tile["t"] = t
+                    open_tile.update(t=t, n=t.qty)
             return True
 
         def discard(_els):
             t = open_tile.get("t")
-            return t and types.SimpleNamespace(name=name_at[id(t)], held=t.qty, selected=t.qty,
-                                               qty_field=_el("q"), ok=_el("Ok"), cancel=None)
+            return t and types.SimpleNamespace(name=name_at[id(t)], held=t.qty,
+                                               selected=open_tile["n"], qty_field=_el("q"),
+                                               ok=_el("Ok"), cancel=_el("Cancel"))
 
         def freed(_els):
             if not typed:
@@ -261,8 +270,14 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
                 spare=self.SPARE if spare is None else spare,
                 capture_fn=lambda: None, tap_fn=lambda *a: None, omni_fn=lambda _i: [],
                 ui_mod=types.SimpleNamespace(tap_element=tap),
-                type_qty_fn=lambda n, **_k: typed.append(n) or True)
+                type_qty_fn=type_qty)
         return res, probed, typed
+
+    def test_a_card_that_shows_another_amount_is_cancelled(self):
+        """Hutu, 2026-12-31: Enter was ignored, the card stayed at 757/757, and all the Pig went."""
+        res, _probed, typed = self._run(amount_taken=False)
+        self.assertEqual((len(typed), res["discarded"]), (1, []))
+        self.assertEqual(self.taps[-2:], ["not the amount we meant", "receive pending goods"])
 
     def test_round_four_dumps_the_spare_flour_and_keeps_two_rounds(self):
         res, probed, typed = self._run()
@@ -301,8 +316,8 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
     RESERVE = 192
 
 
-    def _run(self, pending=426, spare=None, row=None, recipe=None):
-        return super()._run(pending=pending, spare=spare, row=row, recipe=recipe)
+    def _run(self, pending=426, spare=None, row=None, recipe=None, **kw):
+        return super()._run(pending=pending, spare=spare, row=row, recipe=recipe, **kw)
 
     def test_round_four_dumps_water_and_keeps_the_maya_blue(self):
         res, probed, typed = self._run()
@@ -327,17 +342,18 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
         name_at = {id(t): n for t, (n, _q) in zip(tiles, row)}
         card = OverflowState(pending=333, cargo_used=5401, cargo_capacity=5401, tiles=tiles,
                              receive=_el("Receive"))
-        gone, open_card = [], []
+        amount, open_card = [], []
 
         def tap(el, why="", **_k):
             if why.startswith("discard ") and why.split()[1].isalpha():
                 open_card[:] = [next(t for t in tiles if t.element is el)]
+                amount[:] = [open_card[0].qty]
             return True
 
         def opened(*_a):
             t = open_card[0]
-            return types.SimpleNamespace(name=name_at[id(t)], held=t.qty, qty_field=_el("q"),
-                                         ok=_el("Ok"), cancel=None)
+            return types.SimpleNamespace(name=name_at[id(t)], held=t.qty, selected=amount[0],
+                                         qty_field=_el("q"), ok=_el("Ok"), cancel=None)
         with mock.patch.object(od, "read_overflow", return_value=card), \
                 mock.patch.object(od, "_opened", opened), \
                 mock.patch.object(od, "read_discard", opened), \
@@ -350,7 +366,7 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
                                  needs_per_round={"Silverware": 186, "Wine": 78, "Coffee": 52},
                                  last_round=False, spare=[(1192, 0), (600, 170), (380, 95)],
                                  capture_fn=lambda: None, tap_fn=lambda *a: None,
-                                 omni_fn=lambda _i: [], type_qty_fn=lambda n, **_k: gone.append(n) or True,
+                                 omni_fn=lambda _i: [], type_qty_fn=lambda n, **_k: amount.append(amount.pop() and n) or True,
                                  ui_mod=types.SimpleNamespace(tap_element=tap))
         self.assertEqual(dict(res["discarded"]), {"Wine": 170, "Coffee": 95, "Water": 24, "Food": 17})
 

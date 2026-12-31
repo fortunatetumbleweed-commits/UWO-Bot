@@ -41,6 +41,14 @@ class ARuleCanNameAButtonNobodyOffered(unittest.TestCase):
         self.assertIsNone(rule_answer([]))
 
 
+class ADiscardNobodyAskedForIsCancelled(unittest.TestCase):
+
+    def test_the_default_ok_is_not_taken(self):
+        self.assertEqual(answer_dialog(["Ok", "Cancel"], [
+            "Pig", "Discarded items cannot be recovered.", "Discard selected item?"],
+            positive="Ok"), "Cancel")
+
+
 class TheDispatcherLooksWithTheOtherReader(unittest.TestCase):
 
     def _dispatch(self, *, found):

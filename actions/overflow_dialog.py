@@ -737,8 +737,13 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                 if dc2 is not None and dc2.cancel is not None:
                     ui_mod.tap_element(dc2.cancel, dwell="dialog", why="unconfirmed qty")
                 continue
-            dc = read_discard(omni_fn(capture_fn())) or dc
-        if dc.ok is None:
+            dc = _opened(omni_fn, capture_fn)
+        # DISCARDING CANNOT BE UNDONE, so OK is pressed only on a card that shows this amount.
+        if dc is None or dc.ok is None or dc.selected != action.qty:
+            logger.warning(f"[overflow] the card shows {dc.selected if dc else None}, not "
+                           f"{action.qty} {action.name} — not discarding")
+            if dc is not None and dc.cancel is not None:
+                ui_mod.tap_element(dc.cancel, dwell="dialog", why="not the amount we meant")
             continue
         ui_mod.tap_element(dc.ok, dwell="dialog", why=f"discard {action.qty} {action.name}")
         discarded.append((action.name, action.qty))
