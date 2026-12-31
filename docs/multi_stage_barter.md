@@ -8,6 +8,29 @@ One command should run a whole chain — `barter Eagle Feather`, `barter Moccasi
 
 ---
 
+## 0. The first chain to build: Pipe (planned with the user, 2026-12-31; nothing built)
+
+One voyage with the fullest load possible, both sides of the reset at Dene (user). Read from the game:
+
+| a round of | gives | takes |
+|---|---|---|
+| Pipe, Dene | 339 | Ebony 52, Guinea Pig 42, Reeves's muntjac 42 |
+| Guinea Pig, Bororó | 572 | Squash 63, Goat 126, Mate Tea 63 |
+| Reeves's muntjac, Amis | 666 | Pig 73, Goose 146, Chicken 146 |
+
+Den Helder (Goose) → Gijón (Pig) → Santa Island (Goat) → San Juan (Squash) → Porlamar (Mate Tea) →
+Bororó → Jakarta (Ebony) → Banjarmasin (Chicken) → Amis → Dene → Suez. About 5 hours.
+
+**Dene to Suez**: east through the Northwest Passage, planned with stops at Cambridge Bay, Nutak and
+Lisboa, then the canal at Port Said: 35 chart days against 45 by the Pacific. The passage is closed to
+the ordinary fleet (`closed_waters.json`), so the fleet is refitted first.
+
+Dene had 5 rounds a day at Neutral, so 10 over the reset; a village at Friendly has 7. Materials for 14 rounds take
+one round at Amis and two at Bororó. Not known: Pipe's price at Suez, and what opens the red locks on
+Pipe and Guinea Pig.
+
+---
+
 ## 1. Why the current planner cannot
 
 `brain/barter_quantity.plan_barter_rounds(output_per_round, needs, rounds_remaining,
