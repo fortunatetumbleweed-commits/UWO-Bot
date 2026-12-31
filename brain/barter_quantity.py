@@ -40,7 +40,7 @@ def slots_amity_can_open(grade: Optional[str]) -> int:
 
 
 def rounds_today(used: Optional[int], total: Optional[int],
-                 grade: Optional[str]) -> Optional[int]:
+                 grade: Optional[str], reaching: Optional[str] = None) -> Optional[int]:
     """Rounds the day still allows at this village, None when the Base tab was not read.
 
     THE LIMIT IS THE VILLAGE'S, NOT SEVEN. This was `max(total, 7)`, so Svear, 0/6 at Friendly
@@ -54,6 +54,8 @@ def rounds_today(used: Optional[int], total: Optional[int],
         return None
     total = int(total)
     hoped = total + slots_amity_can_open(grade)
+    if reaching:                               # by gifts, and no further is counted on
+        hoped = max(total, hoped - slots_amity_can_open(reaching))
     if not grade:                              # a guess at the grade must not promise a pass
         hoped = max(total, min(hoped, MAX_DAILY_BARTER_ROUNDS))
     return max(0, hoped - int(used))

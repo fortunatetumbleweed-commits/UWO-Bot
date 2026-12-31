@@ -308,6 +308,8 @@ class InAChain:
     kept_there: float = 5                # the days of supply left when leaving it
     left_it: bool = False                # seen outside a village since: the next one is this stage's
     ends: bool = True                    # nothing of the mission comes after this runner
+    grade: Optional[str] = None          # the amity the good takes, kept up with gifts
+    blue_gems: int = 0                   # the most the whole mission may spend on them
 
 
 _NEGOTIATED = 1.2      # negotiated rounds give more than planned: 4,936 for 4,284 on 2026-12-30
@@ -1040,6 +1042,18 @@ class MissionRunner:
                             "the village; gathering is over")
                 t.done = True
 
+    def _at_its_grade(self, barter):
+        """The barter, with gifts whenever the amity is below what its good takes."""
+        if not (self.chain and self.chain.grade):
+            return barter
+        from brain import mission_progress
+        from brain.barter_at_a_grade import BarterAtAGrade
+        kept = mission_progress.current() or {}
+        return BarterAtAGrade(barter, self.good, self.village, self.chain.grade,
+                              last=self.chain.rounds is None, blue_gems=self.chain.blue_gems,
+                              spent=kept.get("gift_gems") or 0, made_some=bool(kept.get("made_some")),
+                              note=mission_progress.note)
+
     def _start_next_leg(self, state) -> bool:
         self._departed_for_the_village(state)
         pending = [t for t in self.subtasks if not t.done]
@@ -1510,14 +1524,17 @@ class MissionRunner:
             from brain import mission_progress
             from brain.two_day_barter import TwoDayBarter
             entered = (mission_progress.current() or {}).get("entered_at") or 0.0
-            return [TwoDayBarter(good=p.get("good", self.good), village=self.village,
-                                 entered=entered, note=mission_progress.note,
-                                 supply_days=self._kept_at_the_village(), **self.two_days)]
+            return [self._at_its_grade(TwoDayBarter(
+                good=p.get("good", self.good), village=self.village, entered=entered,
+                note=mission_progress.note, supply_days=self._kept_at_the_village(),
+                needs_grade=self.chain.grade if self.chain else None, **self.two_days))]
         if leg.kind == "barter":
-            return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village,
-                                       supply_days=self._kept_at_the_village(),
-                                       most_rounds=self.chain.rounds if self.chain else None,
-                                       keep=self.chain.keep if self.chain else ()))]
+            return [self._at_its_grade(_OneGoalLeg(Barter(
+                good=p.get("good", self.good), village=self.village,
+                supply_days=self._kept_at_the_village(),
+                most_rounds=self.chain.rounds if self.chain else None,
+                keep=self.chain.keep if self.chain else (),
+                needs_grade=self.chain.grade if self.chain else None)))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]

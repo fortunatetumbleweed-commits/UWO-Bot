@@ -103,6 +103,7 @@ class WorkInHand:
     name: str                       # one kind of work, one file of steps
     need: str                       # what must come of it, in words, with today's numbers
     may_spend: str
+    paid_in: str = ""               # work that costs something: the one currency a price may be in
     done: Optional[bool] = None     # None until the activity is back on its own screen
     given_up: bool = False          # left without doing it; only the way out is pressed now
 
@@ -150,7 +151,7 @@ class WorkDialogs:
         if not trouble and at < len(self._known) and matches(self._known[at], lines):
             step = self._known[at]
             el = find_control(step, lines, controls)
-            if el is not None and self._allowed(el, lines):
+            if el is not None and self._allowed(el, lines) and self._payable(work, el, frame):
                 logger.info(f"[work] {step['name']}: known from before — {step['control']}")
                 return self._press(step, el, frame)
         return self._ask(work, frame, lines, controls, trouble)
@@ -186,12 +187,14 @@ class WorkDialogs:
             return f"{answer['name']}: waited, look {self._count}"
         if answer["action"] == BACK_OUT:
             return self._leave(work, frame, lines, controls, answer["control_id"])
-        if answer["uses_up"] not in ("nothing", "only_what_the_work_may_use"):
+        if answer["uses_up"] not in ("nothing", "only_what_the_work_may_use") \
+                and answer["uses_up"].replace("_gems", " gem") != work.paid_in:
             logger.warning(f"[work] REFUSING {answer['control']}: it uses up {answer['uses_up']}")
             return self._leave(work, frame, lines, controls)
         step = _lesson_from({**answer, "name": _safe_name(answer["name"])}, lines, controls)
         el = _by_id(answer["control_id"], controls)
-        if step is None or el is None or not self._allowed(el, lines):
+        if step is None or el is None or not self._allowed(el, lines) \
+                or not self._payable(work, el, frame):
             return self._leave(work, frame, lines, controls)
         return self._press(step, el, frame)
 
@@ -226,6 +229,25 @@ class WorkDialogs:
         said = " ".join(_norm(t) for t, _x, _y in lines)
         if "red gem" in said or _NEVER.search(_norm(el.label)):
             logger.warning(f"[work] REFUSING to press {el.label!r}")
+            return False
+        return True
+
+
+    @staticmethod
+    def _payable(work: WorkInHand, el, frame) -> bool:
+        """For work that pays: a red gem on the control, or a price on it that is not recognised as
+        the currency agreed on, refuses it. Whatever the answer says."""
+        if not work.paid_in:
+            return True
+        from vision.region_detectors.canal_office import RED_GEM
+        from vision.region_detectors.gifting import currency_in
+        # Clear of the rim: what is behind the button shows round it, and a crewmate's red clothes
+        # round the "Yes." of the frame of 2026-08-14 were taken for a red gem.
+        rim = int(0.15 * (el.y2 - el.y1))
+        kind = currency_in(frame, (el.x1 + rim, el.y1 + rim, el.x2 - rim, el.y2 - rim))
+        if kind == RED_GEM or (re.search(r"\d", el.label or "") and kind != work.paid_in):
+            logger.warning(f"[work] REFUSING to press {el.label!r}: its price is in {kind}, "
+                           f"not in {work.paid_in}")
             return False
         return True
 

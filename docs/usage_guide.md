@@ -69,9 +69,14 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   for it. Details: `docs/barter_command_flow.md`. Not run live yet
 - **A good made from other barter goods** (Pipe) needs nothing extra in the sentence: the bot plans the
   earlier barters itself, at the villages that make the materials, and prints every stop with `--dry-run`.
-  It stops before buying anything when a good is locked, the route home has a red leg, or the fleet would
+  It stops before buying anything when a good is locked for a reason it does not know, the route home has a red leg, or the fleet would
   miss the reset or the bazaar. End the sentence with `without selling` for a voyage that is only timed: it
   waits for nothing and keeps the goods aboard. Details: `docs/multi_stage_barter.md`. Not run live yet
+- `, spending up to <N> blue gems on gifts` (at the very end, optional, only for a good made from other
+  barter goods): Pipe and Guinea Pig are locked until the village's amity is Friendly and Trusting, and the
+  bot raises it with gifts. It pays with Friendship Tokens. Blue gems are spent only with this clause, up to
+  N for the whole mission, and red gems never. Without tokens and without the clause the mission stops at
+  the first such village, with the materials aboard
 - `, carrying <N> days of supply` (after the rest, optional): fixes the days of water and food the fleet
   carries, never under 5. Leave it out and they are calculated for each voyage
   (`docs/profit_per_hour.md`), which is the usual case. 64 units of the hold go for each day.

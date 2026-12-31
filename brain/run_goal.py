@@ -115,6 +115,7 @@ def default_activities() -> Mapping[str, Any]:
     to be dispatched on every step while the bot stood inside the market (2026-08-26).
     """
     from brain.activities.bureau import BureauActivity
+    from brain.activities.gifting import GiftingActivity
     from brain.activities.harbor import HarborActivity
     from brain.activities.idle_lock import IdleLockActivity
     from brain.activities.immigration import ImmigrationActivity
@@ -133,7 +134,7 @@ def default_activities() -> Mapping[str, Any]:
     # Keying one activity per state silently overwrote whichever registered first.
     registry: dict = {}
     for activity in (MarketActivity(), HarborActivity(), BureauActivity(), ImmigrationActivity(),
-                     VillageActivity(), SeaActivity(),
+                     VillageActivity(), GiftingActivity(), SeaActivity(),
                      PortActivity(), WorldMapActivity(), PositionKnownActivity(),
                      IdleLockActivity(), TransientActivity(), MainMenuActivity(),
                      UnrecognizedChromedActivity()):

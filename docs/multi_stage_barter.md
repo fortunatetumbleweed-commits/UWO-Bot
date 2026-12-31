@@ -38,8 +38,8 @@ first leg's length unjudged, since from London that one is long and from Dene sh
 is left, so that the sale starts before 10:00.
 
 Dene had 5 rounds a day at Neutral; the rounds raise the amity, and a village at Friendly has 7. Materials for 14 rounds take
-one round at Amis and two at Bororó. Not known: Pipe's price at Suez, and what opens the red locks on
-Pipe and Guinea Pig.
+one round at Amis and two at Bororó. Not known: Pipe's price at Suez. The red locks on Pipe and
+Guinea Pig are the amity: Pipe takes Friendly, Guinea Pig Trusting (read by tapping the lock, 2026-12-31).
 
 ### What runs
 
@@ -49,8 +49,8 @@ Pipe and Guinea Pig.
 
 1. **Everything that can stop it is asked in the port, before anything is bought**
    (`brain/barter_chain_command.py`): each village's list, read over the world map; a good under a red
-   lock; the hold; the time of arrival against the reset; the route home, planned and saved; the bazaar.
-   Any of them ends the run with the reason. The "+" on a locked good is never tapped.
+   lock, unless gifts open it (below); the hold; the time of arrival against the reset; the route home, planned and saved; the bazaar.
+   Any of them ends the run with the reason. The bot does not tap the lock itself.
 2. **The plan** (`brain/barter_chain.py`, no phone and no screen): backwards from the last good, whole
    rounds, the order with the least sailing time, and the hold checked at every stop with the supplies.
    Bought materials carry 15% extra as long as that costs no round.
@@ -69,6 +69,33 @@ The villages come from the KB: the nearest one that makes the good and that the 
 adding a line there. `"ice": true` in it opens the ice waters **for that mission only**
 (`sea_distance.ice_open`), and its clock is measured with the latitude taken out. Elsewhere the distances
 and `closed_waters.json` are as they were.
+
+### Goods that take an amity grade: gifts (built 2026-12-31, not run live)
+
+Which grade a good takes is kept in the KB (`preconditions.amity_min` in `recipes.json`). A locked good
+whose grade is known, at a village read as below it, is planned with gifts. Any other lock, or a grade that
+was not read, still ends the run in the port. The rounds are counted at the grade the gifts bring (Friendly
+at Dene: 7 a day), and `--dry-run` says so.
+
+- **The grade is read on the barter panel before every round** (`Barter.needs_grade`), so gifts are asked
+  for on arrival, after rounds that lowered the amity, and on entering again after the reset
+  (`brain/barter_at_a_grade.py`). No gift is given for a round that will not be played, and no round of such
+  a good is negotiated, because that costs amity.
+- **`AmityAtLeast(grade)` is achieved on the village's Gifting page** (`brain/activities/gifting.py`), and is
+  done when the page shows the grade. Friendship Tokens pay when there are any. Without them blue gems do, up
+  to the limit in the command: `..., spending up to <N> blue gems on gifts`. **Without that clause no blue
+  gem is spent.** Of several gifts in blue gems it takes the dearest that fits, which is the one to maximum:
+  what is above the grade is what the next rounds may take away.
+- **A price is paid only when it is recognised**: the token by its picture, a blue gem by its blue. Red
+  gems, ducats, tokens and gems together, and anything unread are refused. The question after it goes to
+  `brain/work_dialogs.py`, where a red gem or an unrecognised price on the button is refused whatever Claude says.
+- **The limit is for the whole mission.** What was spent is kept in `mission_progress` (`gift_gems`), counted
+  before the gift is confirmed. A restart may name another limit and still goes on with the same mission.
+- **No gift, or the limit reached**: at the last village the bartering ends, and what was made is sailed home
+  and sold. At an earlier village, or when nothing was made yet, the mission stops with the goods aboard.
+
+**Whether the player holds tokens shows only in the village**, after the materials were bought. Not seen yet: a
+price in blue gems, what follows the "Yes.", and how much a round of Pipe changes the amity.
 
 ---
 

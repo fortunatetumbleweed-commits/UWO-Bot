@@ -19,7 +19,7 @@ the OVERFLOW DISCARD flow, and remote sell-port scouting.**  Cross-refs:
 | 6 | **Barter Calculations** (confirm) | Negotiation Result (Success 4 / Failure 1); amity math: Exchange +3,153 − negotiation −387 = +2,766; **Amity Grade Change Neutral → Favorable**; Final 62,766 |
 | 7 | Post-exchange | Ratio **improved immediately at the new tier: 709(+109) → 744(+144)**; materials dropped EXACTLY by need (862→692, 881→711); one Trade Count slot filled with the good icon + qty |
 | 8 | Village at Favorable | Effects now 10% / Max 50; red **"Cannot Exchange"** toast on the Barter menu (slots/materials exhausted state exists) |
-| 9–12 | **Gifting** | The **amity tier ladder**: Neutral (8%/30/+2) → Favorable (10%/50/+2) → Trusting (12%/75/**+3**) → Friendly (15%/100/**+3**); options: Gift 1 time / Gift up to max / **Gift up to max Amity (uses Friendship Tokens)**; crew confirm dialog; ends **Friendly 100,000/100,000** |
+| 9–12 | **Gifting** | The **amity tier ladder**: Neutral (8%/30/+2) → Favorable (10%/50/+2) → Trusting (12%/75/**+3**) → Friendly (15%/100/**+4**); options: Gift 1 time / Gift up to max / **Gift up to max Amity (uses Friendship Tokens)**; crew confirm dialog; ends **Friendly 100,000/100,000** |
 | 13 | Barter at Friendly | 4 Camas slots used; **Wampum is now available — it was the tile LOCKED at frame 1, and the gifting at 9–12 is what unlocked it** (amity gate lifted by reaching Friendly); it shows Amity Change −107, so **some barters REDUCE amity** |
 | 14–21 | ⭐ **OVERFLOW DISCARD flow** | Exchange output didn't fit: **"Insufficient Empty Space — … Unreceived trade goods will be discarded"** dialog: pending "Received Trade Goods 143", Cargo 4,108/4,108 with tappable tiles → tapping a tile opens **Discard Goods** (qty stepper + the SAME numeric keypad; partial amounts OK; **even supplies/Food can be discarded** — typed 50/226) → each discard frees space and the pending goods **auto-receive incrementally** (143→131→100→0) → **Receive** closes it |
 | 22 | Barter panel after | 5 slots used; Camas materials exhausted (0/1) |
@@ -36,15 +36,16 @@ the OVERFLOW DISCARD flow, and remote sell-port scouting.**  Cross-refs:
    variant does 7–8 attempts; net amity = exchange gain − negotiation spend.  The current
    default (skip) remains sound; if used, budget amity.
 3. **Amity tier ladder with per-tier BARTER-COUNT bonuses** — the daily N/7 itself grows
-   with tier (+2/+2/+3/+3 …).  Tier crossings mid-session IMPROVE the ratio immediately
+   with tier (+2/+2/+3/+4).  Tier crossings mid-session IMPROVE the ratio immediately
    (709→744 observed).  Gifting (incl. Friendship Tokens) can push to a tier ON PURPOSE
    before bartering — a plannable lever.
 4. **Amity-locked goods tiles** ("Friendly or more") and **amity-NEGATIVE barters**
    (Wampum −107/round) — eligibility + strategy inputs.  The lock is purely an amity gate and
    **gifting lifts it on purpose**: Wampum is locked at frame 1 and barterable at frame 13
    because of the gifting at 9–12.  So "locked" is a plannable precondition (gift → unlock →
-   barter), not a permanent property of the village.  Deferred — the bot neither reads the
-   lock nor gifts today (user 2026-08-20: not a concern for now).
+   barter), not a permanent property of the village.  Built on 2026-12-31 for a barter in
+   stages: `docs/multi_stage_barter.md`.  The gift at 9–12 took one Friendship Token (the chest):
+   ducats and both kinds of gems read the same before and after.
 5. ⭐ **Overflow discard flow** — the missing piece for `run_barter_phase`'s jettison hook:
    when output exceeds space, the Insufficient-Empty-Space dialog holds the goods PENDING;
    the bot must tap a cargo tile → Discard Goods → keypad quantity → OK (repeat) → Receive.

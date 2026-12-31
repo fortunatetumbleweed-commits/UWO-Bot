@@ -1211,7 +1211,7 @@
       "Neutral": 339
     },
     "preconditions": {
-      "amity_min": null,
+      "amity_min": "Friendly",
       "trade_level_min": null,
       "negotiation_expertise_min": null,
       "guild": null,
@@ -1292,7 +1292,7 @@
       "Neutral": 572
     },
     "preconditions": {
-      "amity_min": null,
+      "amity_min": "Trusting",
       "trade_level_min": null,
       "negotiation_expertise_min": null,
       "guild": null,

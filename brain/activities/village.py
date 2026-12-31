@@ -38,7 +38,8 @@ from brain import village_context as _ctx
 from brain.village_context import (BARTER_PANEL_BLOCKED, BARTER_PANEL_NO_GOOD,
                                    BARTER_PANEL_READY, VILLAGE_TOP_MENU)
 from brain.activities.sea import ArriveAshore
-from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNRECOGNISED, WORKING
+from brain.dispatcher import ActivityResult, BLOCKED, FINISHED, UNREAD, UNRECOGNISED, WORKING
+from memory.barter_kb import AMITY_GRADES, amity_at_least
 
 
 # A safety stop, not a plan. Nothing should reach it — the panel stops the loop long before
@@ -80,6 +81,9 @@ class Barter:
     # the goods aboard for them, which no overflow may throw away.
     most_rounds: Optional[int] = None
     keep: tuple = ()
+    # The amity grade the good takes. Below it the barter hands back, for gifts
+    # (`brain.barter_at_a_grade`), and no round is negotiated, since that costs amity.
+    needs_grade: Optional[str] = None
 
     def __str__(self) -> str:
         return f"barter {self.good}" + (f" at {self.village}" if self.village else "")
@@ -256,6 +260,11 @@ class VillageActivity:
                 BARTER_PANEL_READY, BARTER_PANEL_BLOCKED, BARTER_PANEL_NO_GOOD, VILLAGE_TOP_MENU):
             self._judge_the_negotiating(at_the_panel=local != VILLAGE_TOP_MENU)
 
+        if getattr(goal, "needs_grade", None):
+            below = self._below_the_grade(goal, local)
+            if below is not None:
+                return below
+
         # AN OPEN PANEL IS NOT *OUR* GOOD. The context reads SCREENS; which good is selected
         # is a GOAL question, so it is answered here — the division the whole design rests
         # on (Guiding Principle #1: centralize the observation, localize the interpretation).
@@ -424,6 +433,11 @@ class VillageActivity:
             return self._done(goal, "the village's barters for today are used up")
         opened = _call_frame_reader(self._open_panel or _default_open, self._frame())
         if opened == "unavailable":
+            # OR THE AMITY FELL, and took with it the rounds of the higher grade.
+            grade = (self._grade_on_the_menu() if getattr(goal, "needs_grade", None)
+                     and self._rounds_after else None)
+            if grade and not amity_at_least(grade, goal.needs_grade):
+                return self._grade_lost(goal, grade)
             return self._done(goal, "the village's barters for today are used up")
         if not opened:
             saw = (self._saw or _what_it_saw)()
@@ -475,7 +489,7 @@ class VillageActivity:
         _log_shortfall(panel)
         if goal.most_rounds is not None and self._committed >= goal.most_rounds:
             return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
-        negotiate = self._may_negotiate()
+        negotiate = goal.needs_grade is None and self._may_negotiate()
         self._in_time = self._rounds_in_time(negotiate)
         if self._in_time == 0:
             return self._done(goal, "no time for another round before the fleet has to leave")
@@ -552,6 +566,44 @@ class VillageActivity:
         return ActivityResult(WORKING, {"rounds_committed": self._committed, "did": "committed a round",
                                         "rounds_committed": self._committed},
                               detail=str(goal))
+
+    # ── a good that takes an amity grade ─────────────────────────────────────
+    def _below_the_grade(self, goal: Barter, local: str) -> Optional[ActivityResult]:
+        """Hand back when the panel's grade is too low for the good. None: nothing against a round."""
+        if local not in (BARTER_PANEL_READY, BARTER_PANEL_BLOCKED, BARTER_PANEL_NO_GOOD):
+            return None
+        reading = self._reading()
+        grade = (getattr(reading, "amity_grade", None) or "").strip().capitalize()
+        if grade not in AMITY_GRADES:
+            if local == BARTER_PANEL_READY:          # a live Exchange is the game's own yes
+                return None
+            return ActivityResult(UNREAD, {"rounds_committed": self._committed},
+                                  detail="the amity grade on the barter panel is not read")
+        if amity_at_least(grade, goal.needs_grade):
+            return None
+        # No gift for a round nobody will play.
+        if goal.most_rounds is not None and self._committed >= goal.most_rounds:
+            return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
+        if self._rounds_in_time(False) == 0:
+            return self._done(goal, "no time for another round before the fleet has to leave")
+        if self._wrong_good(goal) is None and any(
+                not m.have for m in getattr(reading, "materials", None) or []):
+            return self._done(goal, "the materials ran out")
+        return self._grade_lost(goal, grade)
+
+    def _grade_lost(self, goal: Barter, grade: str) -> ActivityResult:
+        logger.info(f"[village] {goal.good} takes {goal.needs_grade}, and the amity is {grade}")
+        self._forget_the_carried_reading()
+        self._selects = 0                            # the panel is opened anew after the gifts
+        done = self._done(goal, f"the amity is {grade}, and {goal.good} takes {goal.needs_grade}")
+        return ActivityResult(done.status, {**done.observed, "grade_lost": grade}, done.detail)
+
+    def _grade_on_the_menu(self) -> Optional[str]:
+        """The grade beside the amity circle on the village's own page. None when it names several."""
+        from vision.omniparser import parse_fast_cached
+        named = {t for e in parse_fast_cached(self._frame())
+                 if (t := (e.label or "").strip().capitalize()) in AMITY_GRADES}
+        return named.pop() if len(named) == 1 else None
 
     # ── negotiating a round ──────────────────────────────────────────────────
     #

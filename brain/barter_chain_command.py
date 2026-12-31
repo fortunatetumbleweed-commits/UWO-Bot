@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import time
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,6 +49,18 @@ def is_chain(cmd) -> bool:
     return bool(_bartered(load_recipe(cmd.good)))
 
 
+def _which(cmd) -> str:
+    """The command as it is kept: the same mission goes on when only the limit for gifts was changed."""
+    return replace(cmd, gift_gems=0).describe()
+
+
+def grade_for(good: str) -> Optional[str]:
+    """The amity grade a village has to be at to barter `good`, None when none is known."""
+    from memory.barter_kb import load_recipe
+    recipe = load_recipe(good)
+    return recipe.preconditions.amity_min if recipe else None
+
+
 def takes_over(cmd, here: Optional[dict]) -> bool:
     """Is the command this module's? Not when the fleet stands in a village with the materials aboard and
     no chain under way: that is an ordinary barter."""
@@ -58,7 +70,7 @@ def takes_over(cmd, here: Optional[dict]) -> bool:
         return True
     prog = mission_progress.current() or {}
     if prog.get("chain"):
-        return prog["chain"].get("command") == cmd.describe()
+        return prog["chain"].get("command") == _which(cmd)
     return here.get("state") != "village" and not here.get("sub_menu") in ("barter", "gifting") \
         and (prog.get("village") or "").lower() != cmd.village.lower()
 
@@ -105,7 +117,7 @@ def _stages_of(cmd) -> list:
 
 def _read(village: str, good: str):
     """(offer, rounds of a whole day, amity grade, locked?) from the village's own list, read over the
-    world map."""
+    world map. The rounds are those of the grade the good takes, when gifts have to bring it there."""
     from brain.barter_command import _complete_materials_from_kb
     from brain.barter_quantity import rounds_today
     from brain.barter_runner import FAILED, BarterTaskRunner
@@ -126,9 +138,19 @@ def _read(village: str, good: str):
     named = SimpleNamespace(good=good, obtain=trade.obtain, materials={
         next((k for k in known if same_good_name(k, m)), m): int(q) for m, q in trade.materials.items()})
     _complete_materials_from_kb(named, good, village)
-    return (Offer(good, village, int(named.obtain), named.materials, check.rounds_remaining),
-            rounds_today(0, check.barters_total, check.amity_grade) or check.rounds_remaining,
-            check.amity_grade, bool(getattr(trade, "locked", False)))
+    grade = check.amity_grade
+    reaching = grade_for(good) if below_its_grade(good, grade) else None
+    today = rounds_today(check.barters_used, check.barters_total, grade, reaching)
+    return (Offer(good, village, int(named.obtain), named.materials,
+                  check.rounds_remaining if today is None else today),
+            rounds_today(0, check.barters_total, grade, reaching) or check.rounds_remaining,
+            grade, bool(getattr(trade, "locked", False)))
+
+
+def below_its_grade(good: str, grade: Optional[str]) -> bool:
+    """Is the good's lock the amity, as far as can be read? A grade that was not read says nothing."""
+    from memory.barter_kb import AMITY_GRADES, amity_at_least
+    return grade in AMITY_GRADES and not amity_at_least(grade, grade_for(good))
 
 
 # ── the plan ─────────────────────────────────────────────────────────────────
@@ -143,6 +165,7 @@ class _Ready:
     route: Optional[str] = None
     rounds_a_day: int = 0
     times: Any = None
+    gifts: list = field(default_factory=list)   # (good, village, grade it takes, grade there, rounds a day)
     problems: list = field(default_factory=list)
 
 
@@ -241,6 +264,15 @@ def describe(cmd, ready: _Ready) -> str:
                "of supply")
     if cmd.two_days:
         out.append(f"      two days: {ready.times.why}")
+    for good, village, takes, has, rounds in ready.gifts:
+        out.append(f"  gifts at {village}: {good} takes {takes} amity and the village is at {has}. "
+                   f"The plan counts on the {rounds} rounds a day of {takes}")
+    if ready.gifts:
+        out.append("      paid with Friendship Tokens"
+                   + (f", or with up to {cmd.gift_gems:,} blue gems in all" if cmd.gift_gems else
+                      " only: the command allows no blue gems (\", spending up to <N> blue gems on gifts\")")
+                   + ". Whether there are tokens, and what a gift costs, shows only in the village: "
+                     "without a gift it may pay for, the mission stops there")
     entry = planned_route(cmd)
     if entry:
         out.append(f"  then the route {ready.route or 'to be planned and saved first'}: "
@@ -359,7 +391,7 @@ def run_chain(cmd, *, here: Optional[dict] = None, dry_run: bool = False,
 def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
     prog = None if dry_run else mission_progress.current()
     kept = (prog or {}).get("chain") or {}
-    if kept.get("command") == cmd.describe():
+    if kept.get("command") == _which(cmd):
         done = mission_progress.at_least("sailing_route")
         logger.info(f"[chain] going on with stage {kept['stage'] + 1} of {len(kept['plan']['stages'])}"
                     f"{', which is played' if done else ''}")
@@ -370,13 +402,17 @@ def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
                          "and the route home is planned from a harbour")
     from brain.barter_command import _where_from
     start = _where_from(from_port, here)
-    offers, grades, a_day, problems = {}, {}, 0, []
+    offers, grades, a_day, problems, gifts = {}, {}, 0, [], []
     for good, village in _stages_of(cmd):
         offers[good], whole_day, grades[good], locked = _read(village, good)
         a_day = a_day or whole_day                              # the last good is read first
-        if locked:
+        if below_its_grade(good, grades[good]):
+            gifts.append((good, village, grade_for(good), grades[good], whole_day))
+        elif locked:
             why = (f"{good} is locked at {village} (a red lock with a \"+\" lies over it). Unlock it in "
                    "the game first; nothing was bought")
+            if grade_for(good) and grades[good] is None:
+                why = f"{why}. It takes {grade_for(good)} amity, and the grade there was not read"
             if not dry_run:
                 raise CannotPlan(why)
             problems.append(why)
@@ -384,7 +420,7 @@ def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
     reserved = _reserved(entry)
     ready = _plan(cmd, offers, a_day, capacity, start, reserved[1] if reserved else None)
     ready.route = reserved[0] if reserved else None
-    ready.problems[:0] = problems
+    ready.problems[:0], ready.gifts = problems, gifts
     if dry_run:
         return {"ok": not ready.problems, "step": "plan", "dry_run": True, "chain": ready,
                 "chain_text": describe(cmd, ready), "reason": "; ".join(ready.problems)}
@@ -401,7 +437,7 @@ def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
         if isinstance(reserved, str):
             return stop("route", f"the route home from {cmd.village} cannot be sailed: {reserved}")
         ready = _plan(cmd, offers, a_day, capacity, start, reserved[1])
-        ready.route = reserved[0]
+        ready.route, ready.gifts = reserved[0], gifts
         if ready.problems:
             return stop("two-days", "; ".join(ready.problems))
     if cmd.two_days and cmd.bazaar:
@@ -418,7 +454,7 @@ def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
         ends = ready.times.bazaar_ends
         two_days = {"reset": ready.times.reset.timestamp(), "rounds_a_day": ready.rounds_a_day,
                     "leave_by": td.leave_by(ends, ready.home).timestamp() if ends else None}
-    record = {"command": cmd.describe(), "plan": asdict(ready.plan), "route": ready.route, "stage": 0,
+    record = {"command": _which(cmd), "plan": asdict(ready.plan), "route": ready.route, "stage": 0,
               "two_days": two_days, "grades": grades, "kept_days": ready.kept_days}
     return {**_go(cmd, entry, ready.plan, record, 0), "chain": ready, "chain_text": describe(cmd, ready)}
 
@@ -478,10 +514,12 @@ def _go(cmd, entry, plan: ChainPlan, record: dict, first: int, resumed: bool = F
                     f"at {stage.village}")
         seen = (mission_progress.current() or {}) if resumed and i == first else {}
         if not seen:
+            now = mission_progress.current() or {}
+            spent = now.get("gift_gems") if (now.get("chain") or {}).get("command") == record["command"] else 0
             mission_progress.start(stage.village, stage.good, stage.rounds, recipe={
                 "good": stage.good, "obtain": stage.offer.obtain, "materials": dict(stage.offer.materials),
                 "amity": record["grades"].get(stage.good)}, rounds_remaining=stage.offer.rounds)
-            mission_progress.note(chain={**record, "stage": i})
+            mission_progress.note(chain={**record, "stage": i}, gift_gems=spent or 0)
             mission_progress.advance("gathering")
         runner = run_task(stage_mission(cmd, entry, plan, i, record, seen), max_ticks=900)
         if runner.status != DONE:
@@ -551,7 +589,8 @@ def stage_mission(cmd, entry, plan: ChainPlan, i: int, record: dict, seen: Optio
                      a_round={m: plan._a_round(m) for m in plan.buys
                               if any(m in s.takes for s in plan.stages[i:])},
                      aboard=dict(aboard), came_from=before, kept_there=kept_at(before) if before else 5,
-                     left_it=bool(seen.get("left_it")), ends=last and not entry)
+                     left_it=bool(seen.get("left_it")), ends=last and not entry,
+                     grade=grade_for(stage.good), blue_gems=cmd.gift_gems)
     return MissionRunner(subtasks=graph, coords=catalogue_coords(), good=stage.good, village=stage.village,
                          keep=("Water", "Food", *plan.goods_from(i)),
                          min_supply_days=days_to_a_harbour(stage.village) + _A_DAY_SPARE,

@@ -35,6 +35,7 @@ from brain.supply_planner import (MIN_SUPPLY_DAYS, VILLAGE_LEG_RESERVE_DAYS,
 # barter <good> at <village> [ [,] over two days ] [ [,] (then|and) (take the route <name> | sail to <port>) ]
 #                                                   [ and sell at the bazaar | boom ]
 #                            [ [,] (carrying|with) <N> days of supply ]
+#                            [ [,] spending up to <N> blue gems on gifts ]
 _COMMAND_RE = re.compile(
     r"^\s*barter\s+(?P<good>.+?)\s+at\s+(?P<village>.+?)"
     r"(?P<two>\s*,?\s+(?:over|across|for)\s+(?:two|2)\s+days)?"
@@ -47,6 +48,8 @@ _COMMAND_RE = re.compile(
     r"))?"
     r"(?:\s*,?\s*(?:carrying|with)\s+(?P<supply>\d+(?:\.\d+)?)\s*days?(?:'s|')?\s+(?:of\s+)?"
     r"suppl(?:y|ies))?"
+    r"(?:\s*,?\s*(?:and\s+)?spending\s+(?:up\s+to|at\s+most)\s+(?P<gems>\d[\d,]*)\s+blue\s+gems?"
+    r"(?:\s+on\s+gifts?)?)?"
     r"\s*[.!]?\s*$",
     re.IGNORECASE,
 )
@@ -74,6 +77,9 @@ class BarterCommand:
     # "...over two days" (user, 2026-12-29): today's rounds, the daily reset, then the new day's. See
     # `brain.two_day_barter`.
     two_days: bool = False
+    # "...spending up to 500 blue gems on gifts": the most a barter in stages may spend, in all, to
+    # raise a village's amity to what a good takes. 0: Friendship Tokens only.
+    gift_gems: int = 0
 
     def describe(self) -> str:
         tail = {"route": f", then take the route {self.tail_value}",
@@ -84,7 +90,8 @@ class BarterCommand:
                 }.get(self.tail_kind, "")
         supply = f", carrying {self.supply_days:g} days of supply" if self.supply_days else ""
         days = " over two days" if self.two_days else ""
-        return f"barter {self.good} at {self.village}{days}{tail}{supply}"
+        gems = f", spending up to {self.gift_gems:,} blue gems on gifts" if self.gift_gems else ""
+        return f"barter {self.good} at {self.village}{days}{tail}{supply}{gems}"
 
 
 def parse_barter_command(text: str) -> Optional[BarterCommand]:
@@ -101,17 +108,19 @@ def parse_barter_command(text: str) -> Optional[BarterCommand]:
         return None
     supply = max(MIN_SUPPLY_DAYS, float(m.group("supply"))) if m.group("supply") else None
     two = bool(m.group("two"))
+    gems = int((m.group("gems") or "0").replace(",", ""))
     if m.group("route"):
         return BarterCommand(good, village, "route", _clean(m.group("route")), supply,
-                             two_days=two)
+                             two_days=two, gift_gems=gems)
     if m.group("port"):
         # "...and sail to Port Said but do not sell it" — the qualifier is what separates a
         # DELIVERY from a sale, and the two are not recoverable from each other.
         kind = "sail_only" if m.group("nosell") else "sail"
         return BarterCommand(good, village, kind, _clean(m.group("port")), supply,
                              bazaar=(m.group("event") or "").lower() == "bazaar",
-                             boom=(m.group("event") or "").lower() == "boom", two_days=two)
-    return BarterCommand(good, village, supply_days=supply, two_days=two)
+                             boom=(m.group("event") or "").lower() == "boom", two_days=two,
+                             gift_gems=gems)
+    return BarterCommand(good, village, supply_days=supply, two_days=two, gift_gems=gems)
 
 
 def _clean(s: Optional[str]) -> str:
@@ -695,6 +704,8 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
     if takes_over(cmd, None if dry_run else here):      # a material of it is bartered too
         return run_chain(cmd, here=None if dry_run else here, dry_run=dry_run, capacity=cargo_capacity,
                          from_port=from_port)
+    if cmd.gift_gems:
+        logger.warning("[barter_command] gifts are given only in a barter in stages; none here")
 
     if not dry_run:
         from brain.activities.route_planner import release_routes

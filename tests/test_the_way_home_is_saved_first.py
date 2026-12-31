@@ -115,7 +115,7 @@ def test_without_selling_does_not_sell():
 # ── reading a village ────────────────────────────────────────────────────────
 
 def read(**kw):
-    seen = dict(status="done", reason="", rounds_remaining=5, barters_total=5, amity_grade="Neutral",
+    seen = dict(status="done", reason="", rounds_remaining=5, barters_used=2, barters_total=5, amity_grade="Neutral",
                 trades=[NS(good="Pipe", obtain=339, locked=False,
                            materials={"Ebony": 52, "Guinea Pig": 42, "Reeves'$ muntjac": 42})])
     seen.update(kw)
@@ -127,7 +127,8 @@ def read(**kw):
 def test_a_misread_material_is_the_good_the_other_village_makes():
     offer, whole_day, grade, locked = read()
     assert set(offer.materials) == {"Ebony", "Guinea Pig", "Reeves's muntjac"} and offer.obtain == 339
-    assert (offer.rounds, grade, locked) == (5, "Neutral", False) and whole_day >= 5
+    # Pipe takes Friendly, which gifts bring: 7 rounds, two of them played.
+    assert (offer.rounds, grade, locked, whole_day) == (5, "Neutral", False, 7)
 
 
 @pytest.mark.parametrize("wrong", [dict(status=FAILED, reason="not found"), dict(rounds_remaining=None),
