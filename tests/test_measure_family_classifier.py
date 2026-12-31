@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tools import measure_family_classifier as m
 from tools.frame_index import held_back
 
@@ -78,3 +80,13 @@ def test_the_added_training_pictures_come_from_runs_that_are_not_held_back():
     assert not any(held_back(t["run"]) for t in lines)
     assert all(t["family"] in FAMILIES - {"lock", None} for t in lines)
     assert not any("/" in part for pair in names for part in pair)
+
+
+def test_a_corrected_label_is_refused_on_another_set(tmp_path, monkeypatch):
+    from tools import finetune_family_classifier as tune
+    fixes = tmp_path / "fixes.jsonl"
+    fixes.write_text('{"screen": "city loading", "was": "port_overworld", "family": "transient", "pictures": [1]}')
+    monkeypatch.setattr(tune, "FIXES", fixes)
+    assert tune.corrected(["sea", "port_overworld", "port_overworld"]) == ["sea", "transient", "port_overworld"]
+    with pytest.raises(SystemExit):
+        tune.corrected(["sea", "sea", "sea"])
