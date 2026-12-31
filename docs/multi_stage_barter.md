@@ -22,8 +22,12 @@ Den Helder (Goose) → Gijón (Pig) → Santa Island (Goat) → San Juan (Squash
 Bororó → Jakarta (Ebony) → Banjarmasin (Chicken) → Amis → Dene → Suez. About 5 hours.
 
 **Dene to Suez**: east through the Northwest Passage, planned with stops at Cambridge Bay, Nutak and
-Lisboa, then the canal at Port Said: 35 chart days against 45 by the Pacific. The passage is closed to
+Lisboa, then the canal at Port Said: about 20 days, against 38 by the Pacific. The passage is closed to
 the ordinary fleet (`closed_waters.json`), so the fleet is refitted first.
+
+`sea_distance` says 35 for it, because it counts the map as flat and a Mercator map stretches the north:
+Cambridge Bay to Nutak came out 12 days where the user sails it in under 5. Weighted by the latitude it
+is 5. The chart also has no Hudson Bay.
 
 Dene had 5 rounds a day at Neutral, so 10 over the reset; a village at Friendly has 7. Materials for 14 rounds take
 one round at Amis and two at Bororó. Not known: Pipe's price at Suez, and what opens the red locks on
