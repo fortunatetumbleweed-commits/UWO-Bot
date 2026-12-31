@@ -1,6 +1,7 @@
 # The number reader: how it will be made and checked
 
-Status 2026-12-30: matching is built (`vision/number_reader.py`), nothing trained. Part of `docs/perception_training_plan.md`.
+Status 2026-12-30: matching is built (`vision/number_reader.py`), nothing trained, and it runs beside the old readers
+without deciding anything (`compare`, lines marked `[numbers]` in the log). Part of `docs/perception_training_plan.md`.
 
 ## What the game draws
 

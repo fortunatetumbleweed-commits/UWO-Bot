@@ -197,7 +197,8 @@ departure loads what the picked one says:
 | Adventure | 3,834 / 1,566 | 48 |
 
 * **Before a gather or village leg** beyond the mission's days, `LoadSupplies(days)`
-  (`brain/activities/harbor.py`) picks the least tab that covers it with the goods aboard; a village
+  (`brain/activities/harbor.py`) stays on the tab already picked when that covers it with the goods
+  aboard, and otherwise picks the least tab that does; a village
   leg adds the days back to a harbour. When none does, the leg is a planned route as before. Not
   asked when a canal shortens the way, or when the village's port is on the way and is called at.
 * **At the first port after the village, and before buying what would not fit** beside the supplies
@@ -210,7 +211,12 @@ departure loads what the picked one says:
 * **First mission: 2026-12-30**, Balas Ruby from London, 2 h 56 min. Trade for Las Palmas → Cape Town,
   Cape Town → Hangzhou and Hangzhou → Qashqai, each without a stop. The chart said 24 days to Hangzhou
   and the game 16 at full speed. It went back to Custom at every port to buy, which the 840 goods did
-  not need; the rule above is the user's answer, and has not sailed yet.
+  not need; the rule above is the user's answer.
+* **Second: 2026-12-30**, Holiday Cookie from Edinburgh. Bought on Trade at every port, no trip back to
+  Custom. But the fleet came to Svear with Trade's 1,621 aboard and 307 cookies found no room, so
+  **a village is now left for with room for what it gives** (the plan's output and a fifth more, for
+  negotiated rounds): Custom and `Sell Overload` at the last harbour when it would not fit. Not when the
+  leg itself needs the bigger tab. Not sailed yet.
 
 **Days of supply cannot grow at sea**, except on a route. "5 Days of Sailing Left" was read as 45 on
 2026-12-22, the ship before it taken for a 4, and a 45 hides that the fleet should put in. `SailRunner`

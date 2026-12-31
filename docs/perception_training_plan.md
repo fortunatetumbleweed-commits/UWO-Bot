@@ -52,6 +52,16 @@ Tripoli reads as a map at 0.71, just over the 0.7 `perceive` trusts, though the 
 the same as before. Watch sunlit ports. To go back, copy `family_classifier_2026-12-29.pt` over
 `family_classifier.pt` in `data/models`.
 
+**A third round is in use since the evening of 2026-12-30.** The user corrected a label: the "City" and
+"Sailing" loading screens are transient, not a port. On the held-back runs: City loading 0 of 55 wrong
+(51 before), arrival card 2 of 12 (12), port 0 of 956 (1), village 10 of 560 (9), and Tripoli a port
+at 0.95. The second round is kept as `family_classifier_2026-12-30.pt`. Watch arrival cards.
+
+**B reads beside the old readers since then**: Purchase and Sell pages, the overflow card, the days at
+sea, the menu's water and food. It decides nothing; the log says `[numbers]` wherever the two differ,
+and how often they agreed before. On the cookie run's frames they differed on Chamomile's red 277,
+read as 211 today, and on the output's tile, where today's 323 has lost a digit in front.
+
 C first measures the plain-rules tile finder recommended in `docs/game_element_detection.md`. If that is
 good enough for the market, the trained detector is only built for what is left.
 

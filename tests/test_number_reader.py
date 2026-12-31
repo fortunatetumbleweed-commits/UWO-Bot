@@ -122,3 +122,18 @@ def test_the_smaller_pictures_are_found_apart_from_the_larger():
     frame[300:391, 200:291] = 60
     assert nr.thumbnails(frame, side=91) == [(200, 300, 291, 391)]
     assert len(nr.thumbnails(frame)) == 2
+
+
+def test_beside_the_old_reader_it_only_writes_to_the_log():
+    from loguru import logger
+    from vision.number_reader import Reading, compare
+    said = []
+    sink = logger.add(lambda m: said.append(str(m)), format="{message}")
+    try:
+        assert compare("t", 277, None, (), lambda f, b: Reading(277)) is None and not said
+        compare("t", 211, None, (), lambda f, b: Reading(277))
+        assert "today 211, by shape 277" in said[-1]
+        compare("t", 5, None, (), lambda f, b: 1 / 0)            # it never stops a run
+        assert "not compared" in said[-1]
+    finally:
+        logger.remove(sink)

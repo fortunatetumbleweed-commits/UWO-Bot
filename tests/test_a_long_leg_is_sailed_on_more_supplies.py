@@ -71,9 +71,11 @@ def test_the_least_ratio_that_covers_the_leg(days, ratio):
     assert "sell overload" not in harbour.taps
 
 
-def test_a_bigger_ratio_than_needed_is_taken_back():
-    harbour = Harbour(lit="adventure")
-    assert harbour.run(LoadSupplies(20))[0].status == FINISHED and harbour.lit == "trade"
+@pytest.mark.parametrize("lit", ["trade", "adventure"])
+def test_the_ratio_already_picked_stays_when_it_covers_the_leg(lit):
+    harbour = Harbour(lit=lit)
+    assert harbour.run(LoadSupplies(9))[0].status == FINISHED
+    assert harbour.lit == lit and not set(harbour.taps) & set(SHARES), "Trujillo, 2026-12-30"
 
 
 def test_with_the_hold_full_none_covers_it():
@@ -174,6 +176,23 @@ def test_the_harbour_is_visited_before_buying_only_when_room_is_needed(picked, n
     with mock.patch("memory.observed_facts.recall", lambda k: facts[k] and (facts[k], 9.0)):
         step = _RoomForGoods(need, aboard)
         assert step.next_goal(None, NS()) == (LoadSupplies() if goes else None)
+
+
+def test_the_village_is_left_for_with_room_for_what_it_gives():
+    """Svear, 2026-12-30: 4,284 planned, 4,936 given, and Trade's 1,621 aboard."""
+    m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Holiday Cookie",
+                      village="Svear Village", days_fn=sailing_days, supply_days=12.0, output=4284)
+    m._from, m._last_world = "Bremen", "port"
+    m._materials_aboard = {"flour": 1526, "honey": 1022, "butter": 511, "ginger": 511}
+    leg = SubTask(id="v", kind="sail_to_village", location="", params={"village": "Svear Village"})
+    room, sail = m._runner_for(leg)[:2]
+    assert isinstance(room, _RoomForGoods) and isinstance(sail, _VoyageStep)
+    assert (room.need, room.aboard) == (5141 - 3570, 3570)
+    with mock.patch("memory.observed_facts.recall",
+                    lambda k: ({"supply_ratio": TRADE, "fleet_capacity": 5401}[k], 9.0)):
+        assert room.next_goal(None, NS()) == LoadSupplies()
+    m._from, m._last_world = None, "village"
+    assert not isinstance(m._runner_for(leg)[0], _RoomForGoods), "no harbour to ask"
 
 
 @pytest.mark.parametrize("kind, read, believed", [

@@ -347,6 +347,9 @@ def read_supply_rows(frame, elements, ocr_fn=None
         lab = (getattr(e, "label", "") or "").strip().lower()
         if lab in ("water", "food") and lab not in found:
             found[lab] = _tile_value(e)
+            from vision.line_number_reader import read_supply as by_shape
+            from vision.number_reader import compare
+            compare(lab, found[lab], frame, (e.x1, e.y1, e.x2, e.y2), by_shape)
     if not found:
         return None
     return (found.get("water"), found.get("food"))

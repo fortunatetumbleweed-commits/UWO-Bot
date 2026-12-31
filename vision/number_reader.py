@@ -199,6 +199,25 @@ def read_number(frame, tile: Sequence[int]) -> Reading:
     return Reading(int(text), "", fit, clearer, rest, at)
 
 
+_agreed: dict = {}
+
+
+def compare(what: str, old: Optional[int], frame, tile: Sequence[int], read=None) -> None:
+    """Today's reading beside this reader's, in the log and nowhere else: it decides nothing until a live
+    run has shown that it is right wherever the two differ (docs/number_reader_plan.md)."""
+    from loguru import logger
+    try:
+        new = (read or read_number)(frame, tile)
+    except Exception as exc:              # noqa: BLE001 - a comparison never stops a run
+        logger.info(f"[numbers] {what}: not compared: {exc}")
+        return
+    if new.value is not None and new.value == old:
+        _agreed[what] = _agreed.get(what, 0) + 1
+        return
+    logger.info(f"[numbers] {what}: today {old}, by shape {new.value}"
+                + (f" ({new.why})" if new.why else "") + f"; {_agreed.get(what, 0)} agreed before")
+
+
 def thumbnails(frame, within: Optional[Sequence[int]] = None, side: int = _PICTURE) -> list[tuple[int, int, int, int]]:
     """Every picture of `side` px that stands on a LIGHT card, found by its own edges: what is dark, square and has
     light all round it. For the screens where the parser gives no box for the tile, the discard card and the

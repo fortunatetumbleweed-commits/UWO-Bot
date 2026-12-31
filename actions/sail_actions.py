@@ -387,6 +387,7 @@ _SEA_HUD_TOKENS = _SeaHudTokensProxy()
 # is on a different ROW, so the fix is to read row by row instead of joining the whole crop
 # into one string. See `_hud_rows`.
 _HUD_SUPPLY_CROP = (0,   140, 600,  320)
+_HUD_DAYS_LINE = (20, 175, 500, 235)       # "11 Days of Sailing Left", for the reader by shape
 # Destination + ETA: bottom-centre strip
 _HUD_ETA_CROP    = (700, 920, 1700, 1080)
 
@@ -491,6 +492,9 @@ def read_sea_hud(frame=None, *, elements=None) -> dict:
         m = _search_rows(supply_rows, r'(\d+)\s*days?\s*of\s*sailing')
     if m:
         result["supply_days"] = int(m.group(1))
+    from vision.line_number_reader import read_days
+    from vision.number_reader import compare
+    compare("days at sea", result["supply_days"], frame, _HUD_DAYS_LINE, read_days)
 
     m = _search_rows(supply_rows, r'day\s*(\d+)')
     if m:

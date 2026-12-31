@@ -86,6 +86,17 @@ class ARoundRemainsSoTheCardIsNotWorked(unittest.TestCase):
         self.assertEqual(probed, [1], "the last round is where the probe earns its taps")
 
 
+class ACardThatComesLateIsLookedForAgain(unittest.TestCase):
+    """Svear, 2026-12-30: Butter's card opened after the bot had given up and tapped Flour."""
+
+    def test_the_second_look_finds_it(self):
+        from actions.overflow_dialog import _opened
+        card, looks = object(), []
+        with mock.patch("actions.overflow_dialog.read_discard", side_effect=[None, card]):
+            self.assertIs(_opened(lambda f: f, lambda: looks.append(1)), card)
+        self.assertEqual(len(looks), 2, "each look is a fresh picture")
+
+
 class TheLastRoundComesFromThePanelNotTheCard(unittest.TestCase):
     """The village answers it, because the card covers the panel that knows."""
 
@@ -300,6 +311,11 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
         self.assertEqual(typed, [426])
         self.assertEqual(res["discarded"], [("Water", 426)])
         self.assertEqual(res["sacrificed"], 0)
+
+    def test_a_little_material_spare_does_not_hide_the_supply(self):
+        """Svear, 2026-12-30: 148 cookies went while spare supply lay aboard."""
+        res, _probed, _typed = self._run(spare=[(378, 81), (189, 0), (378, 0)])
+        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 426)], 0))
 
     def test_supply_at_the_reserve_gives_nothing(self):
         row = [("Water", 150), ("Food", 150)] + self.ROW[2:]

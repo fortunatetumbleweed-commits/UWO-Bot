@@ -61,7 +61,7 @@ def shelf_signature(goods: Mapping) -> tuple:
 
 
 def credit_the_shelf_drop(state, before: tuple, after: Mapping, *,
-                          except_for: Optional[str] = None) -> list:
+                          except_for: Optional[str] = None, orders: Optional[Mapping] = None) -> list:
     """Tell the ledger what the shelf lost. Returns what was credited.
 
     THE SHELF SAYS WHAT WAS BOUGHT when the owned count cannot be read — one good in the
@@ -72,12 +72,18 @@ def credit_the_shelf_drop(state, before: tuple, after: Mapping, *,
     card and the shelf are two readings of the same units, not two purchases. Live 2026-12-13
     at Groningen the card credited 667 Honey, then the shelf 454 more, and the visit ended
     believing 1,334 of 1,192 with 880 aboard.
+
+    `orders` is what was being bought: a drop of anything else is a reading that changed, not a
+    purchase (Antwerp, 2026-12-30: Butter was bought and 66 Chamomile credited).
     """
     credited = []
+    ordered = {str(g).strip().lower() for g in orders or ()}
     now = shelf_signature(after)
     was = dict(before or ())
     for name, qty_now in now:
         if except_for and name.strip().lower() == except_for.strip().lower():
+            continue
+        if ordered and name.strip().lower() not in ordered:
             continue
         qty_before = was.get(name)
         if qty_before is None or qty_before < 0 or qty_now < 0:
@@ -345,7 +351,7 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     if state.awaiting_credit:
         before, cargo_before = state.awaiting_credit
         by_card, state.credited_by_card = state.credited_by_card, None
-        credited = credit_the_shelf_drop(state, before, goods, except_for=by_card)
+        credited = credit_the_shelf_drop(state, before, goods, except_for=by_card, orders=orders)
         if not credited and not by_card:
             credited = _credit_the_cargo_rise(state, orders, goods, frame, cargo_before)
         # THE CONFIRM CARD ALREADY ANSWERED. `_on_result` credits what the card named the

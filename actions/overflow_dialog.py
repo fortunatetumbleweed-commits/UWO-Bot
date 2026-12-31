@@ -289,7 +289,7 @@ def probe_tiles(capture_fn, tap_fn, state: OverflowState, *, omni_fn, ui,
         if tile.element is None:
             continue
         ui.tap_element(tile.element, dwell="dialog", why=f"identify the {tile.qty}-unit tile")
-        dc = read_discard(omni_fn(capture_fn()))
+        dc = _opened(omni_fn, capture_fn)
         if dc is None or not dc.name:
             # ONE TILE ALWAYS LANDS HERE, AND IT IS NOT A FAULT: the game makes the tile of
             # the good being RECEIVED inert, so tapping the barter output opens nothing
@@ -311,6 +311,15 @@ def probe_tiles(capture_fn, tap_fn, state: OverflowState, *, omni_fn, ui,
         if dc.cancel is not None:
             ui.tap_element(dc.cancel, dwell="dialog", why=f"done identifying {dc.name}")
     return found
+
+
+_DISCARD_TAPS = 2
+
+
+def _opened(omni_fn, capture_fn) -> Optional[DiscardState]:
+    """The Discard card a tap opens, looked for twice. It can come late (Svear, 2026-12-30: Butter's
+    opened after the bot had tapped Flour), and a tap made meanwhile lands on the card itself."""
+    return read_discard(omni_fn(capture_fn())) or read_discard(omni_fn(capture_fn()))
 
 
 # A material that can no longer fund a round is worth less to us than any other cargo: it
@@ -558,7 +567,14 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     if type_qty_fn is None:
         from actions.market_actions import type_quantity_on_keypad as type_qty_fn
 
-    state = read_overflow(omni_fn(capture_fn()))
+    frame = capture_fn()
+    state = read_overflow(omni_fn(frame))
+    if state is not None:
+        from vision.number_reader import compare, picture_of_tile
+        for t in state.tiles:
+            if t.element is not None:
+                compare("overflow card", t.qty, frame,
+                        picture_of_tile((t.element.x1, t.element.y1, t.element.x2, t.element.y2)))
     if state is None:
         return {"ok": True, "pending_before": 0, "discarded": [], "sacrificed": 0,
                 "reason": "no overflow dialog on screen"}
@@ -580,8 +596,11 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     early = (_spare_tiles(state, spare)
              if last_round is False and _needs_map(needs_per_round) else [])
     supply = (_supply_candidates(state, spare, reserves)
-              if last_round is False and not early and _needs_map(needs_per_round)
-              and pending_before >= _WORTH_A_SUPPLY_DUMP else [])
+              if last_round is False and _needs_map(needs_per_round)
+              and pending_before >= _WORTH_A_SUPPLY_DUMP
+              and sum(n for _t, n in early) < pending_before else [])
+    if supply:
+        early = []        # 81 spare units hid 400 of spare supply, and 148 cookies went (2026-12-30)
     if last_round is False and not early and not supply:
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
@@ -670,8 +689,11 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         if tile is None or tile.element is None:
             logger.warning(f"[overflow] no tile for {action.name} — skipping")
             continue
-        ui_mod.tap_element(tile.element, dwell="dialog", why=f"discard {action.name}")
-        dc = read_discard(omni_fn(capture_fn()))
+        for _attempt in range(_DISCARD_TAPS):
+            ui_mod.tap_element(tile.element, dwell="dialog", why=f"discard {action.name}")
+            dc = _opened(omni_fn, capture_fn)
+            if dc is not None:
+                break
         if dc is None or _norm(dc.name or "") != _norm(action.name):
             # The dialog that opened is not the item we planned for — back out rather
             # than discard something unidentified.

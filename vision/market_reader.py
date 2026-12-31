@@ -1009,6 +1009,13 @@ def read_market_page_omni(
         for g in goods:
             if g.available_qty is None and g.owned_qty and not (g.sold_out or g.conditional):
                 g.available_qty = g.owned_qty
+    if measured:
+        from vision.number_reader import compare, picture_of_card
+        for g in goods:
+            card = _cell_for(grid.cells, g.tap_x, g.tap_y)
+            if card is not None:
+                compare(f"{tab} page", g.available_qty if tab == "purchase" else g.owned_qty,
+                        frame, picture_of_card(card))
 
     logger.info(
         f"[{tab}] omni grid {grid.n_rows}×{grid.n_cols}: {len(goods)} goods"

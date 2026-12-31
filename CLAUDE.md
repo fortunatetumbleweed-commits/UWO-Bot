@@ -756,6 +756,9 @@ Detail:
   ETA cannot be seen to FALL, so arrival confirms a short hop; and the sale is gated on the
   tile's **price index ≥150%**, never on the clock alone.  The event to sail for follows the
   CARGO — naming a category by hand sent the fleet after goods without checking the manifest.
+- **★ Trained perception (IN USE since 2026-12-30)** → `docs/perception_training_plan.md`.  The screen
+  model's third round is live; the number reader by shape (`vision/number_reader.py`) runs BESIDE the
+  old readers and only logs where they differ (`[numbers]`), until a live run has shown it right.
 - **★ Screen knowledge as a KB — panels, not loose elements (DESIGN, 2026-08-24)** →
   `docs/screen_knowledge_as_kb.md`.  On-screen information is organised into GROUPS tied to
   particular screens and regions, matched roughly by content — not scattered elements to be

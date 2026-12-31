@@ -1039,7 +1039,7 @@ def _tail_of(cmd: BarterCommand):
     return MissionTail(kind="none")
 
 
-def _walk(cmd: BarterCommand, graph, coords, materials) -> dict:
+def _walk(cmd: BarterCommand, graph, coords, materials, output=None) -> dict:
     """Let the dispatcher walk the mission's legs."""
     from brain.canals import voyage_days
     from brain.mission_runner import DONE, MissionRunner
@@ -1052,7 +1052,8 @@ def _walk(cmd: BarterCommand, graph, coords, materials) -> dict:
                                     keep=("Water", "Food", *sorted(materials)),
                                     min_supply_days=_village_leg_floor(cmd),
                                     days_fn=voyage_days,
-                                    supply_days=cmd.supply_days, two_days=two_days),
+                                    supply_days=cmd.supply_days, two_days=two_days,
+                                    output=output),
                       max_ticks=_MISSION_MAX_TICKS)
     ok = runner.status == DONE
     return {"ok": ok, "step": "mission",
@@ -1169,4 +1170,4 @@ def _run_mission_for(cmd: BarterCommand, trade, plan, from_port: Optional[str] =
     # `MissionRunner` answers "which leg next, and what does that leg want" and nothing else.
     # The work order that reaches the dispatcher is `Hold({'Iron': 822})`, which names the
     # what and the where. Two levels of task-running became one.
-    return {**_walk(cmd, graph, coords, trade.materials), "task_plan": task_plan}
+    return {**_walk(cmd, graph, coords, trade.materials, plan.output_qty), "task_plan": task_plan}

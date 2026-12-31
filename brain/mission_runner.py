@@ -290,6 +290,7 @@ def _same_port(a, b) -> bool:
     return fold_name(a) == fold_name(b)
 
 
+_NEGOTIATED = 1.2      # negotiated rounds give more than planned: 4,936 for 4,284 on 2026-12-30
 _ON_THE_WAY = 1.0      # days: a port this little out of the way to a village is called at
 
 
@@ -308,6 +309,8 @@ class MissionRunner:
     # The days of supply the fleet carries (user, 2026-12-18). A leg the chart puts beyond them
     # is sailed by a route the game resupplies on; None sails every leg straight.
     supply_days: Optional[float] = None
+    # Units of the good the plan expects from the village; None when no plan was made.
+    output: Optional[int] = None
     # A barter over two days: {"reset", "leave_by", "rounds_a_day"}, see `brain.two_day_barter`.
     two_days: Optional[dict] = None
 
@@ -1350,10 +1353,18 @@ class MissionRunner:
                 direct = None                   # its port is called at, on the way (2026-12-18)
             else:
                 to_village = [to_village]
+            usual = to_village
             if direct:
                 to_village = self._direct_if_supplied(
                     p["village"], direct, to_village,
                     back=days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0)
+            if to_village is usual and self._from:
+                # The village has no harbour to sell supplies at. At Svear on 2026-12-30 the fleet came
+                # with Trade's 1,621 aboard and 307 cookies found no room.
+                aboard = sum(self._materials_aboard.values())
+                more = None if self.output is None else max(
+                    0, round(self.output * _NEGOTIATED) - aboard)
+                to_village = [_RoomForGoods(more, aboard), *to_village]
             if self.two_days:
                 return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],

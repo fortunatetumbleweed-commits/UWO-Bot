@@ -158,7 +158,9 @@ class HarborActivity:
                 too_little += (page.lit,)
         self._too_little = (goal, too_little)
         left = [r for r in _RATIOS if r not in too_little]
-        wanted = left[0] if left else _RATIOS[0]
+        # The ratio already picked stays if it covers the days (Trujillo, 2026-12-30: Trade did, and
+        # Custom was tried first all the same). Without days it is the room that counts: Custom.
+        wanted = page.lit if goal.days and page.lit in left else left[0] if left else _RATIOS[0]
         if page.lit != wanted:
             ui.tap_element(page.tabs[wanted], why=f"the {wanted} ratio: {goal}")
             if left:

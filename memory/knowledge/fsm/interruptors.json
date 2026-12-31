@@ -176,28 +176,6 @@
     "resumes": "current_state_unchanged"
   },
   {
-    "id": "harbor_supply_manual_dialog_dismiss",
-    "description": "When inside Harbor > Supply, the bot accidentally tapped the manual supply option which opens a per-item supply dialog (Water/Food/Material/Ammo). This should be dismissed via the X button (top-right of the dialog, approx 1538,178 in original coords) and then Auto Supply should be used instead from the underlying supply dialog.  structural.text_zone restricts the match to the central dialog area so the Harbor sub-menu's normal Supply panel (which also contains those four words on the right side) doesn't false-fire.",
-    "atomic": true,
-    "detection": "Supply + Water + Food + Material + Ammo + 0/326 + 0/325 + maximum capacity + load ratio",
-    "detection_keywords": [
-      "water",
-      "food",
-      "material",
-      "ammo"
-    ],
-    "structural": {
-      "text_zone": [
-        0.3,
-        0.2,
-        0.75,
-        0.8
-      ]
-    },
-    "dismissal": "tap(1538,178)",
-    "resumes": "current_state_unchanged"
-  },
-  {
     "id": "recruit_crew_innkeeper_dialog_dismiss_and_back",
     "description": "DEPRECATED — superseded by crew_hired_overlay_inn (defined below).  Originally interpreted the Innkeeper 'Here's all the mates we got.' overlay as a no-mates-available signal that required pressing Back, but that overlay is actually the post-recruit confirmation and the underlying recruit_crew sub-menu should be preserved.  Kept for backward compatibility but downgraded to a safe tap_anywhere dismissal so it can no longer eject the bot from the Inn.  Structural anchor added to keep it from firing outside the centre speech-bubble zone.",
     "atomic": true,

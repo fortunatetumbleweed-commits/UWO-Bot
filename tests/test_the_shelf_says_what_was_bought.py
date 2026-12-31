@@ -55,6 +55,19 @@ class TheShelfDropIsTheAmountBought(unittest.TestCase):
         self.assertEqual(_shelf_drop(_grid(Pig=684), _grid(Pig=684), "Pig"), 0)
 
 
+class OnlyWhatWasOrderedIsCredited(unittest.TestCase):
+
+    def test_antwerp(self):
+        """2026-12-30: Butter was bought, and Chamomile's red 277 was read as 211 the second time."""
+        from unittest import mock
+        from brain.activities.market_buy import credit_the_shelf_drop, shelf_signature
+        state = types.SimpleNamespace(ledger=mock.Mock())
+        before = shelf_signature(_grid(Butter=981, Chamomile=277))
+        got = credit_the_shelf_drop(state, before, _grid(Butter=470, Chamomile=211),
+                                    orders={"Butter": 511, "Honey": 1022})
+        self.assertEqual([(n.lower(), q) for n, q in got], [("butter", 511)])
+
+
 class ItNeverINVENTSAnAmount(unittest.TestCase):
     """0 keeps the ledger's "amount unknown" meaning. Guessing here would be worse than the
     blindness it replaces — a wrong number stops the loop believing a goal is met."""
