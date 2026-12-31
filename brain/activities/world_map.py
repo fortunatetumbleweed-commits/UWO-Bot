@@ -1242,6 +1242,21 @@ class WorldMapActivity:
         from actions.sail_actions import location_panel_is_for
         return location_panel_is_for(self._frame(), where)
 
+    @staticmethod
+    def _to_invest_mode(mode) -> Optional[str]:
+        """One tap towards `Invest`, the mode that draws the ports' numbers, and what was done. "" when
+        the map is in it, None when the selector is not readable."""
+        from actions import ui
+        if mode.is_mode("Invest"):
+            return ""
+        option = mode.option_box("Invest")
+        box = option or mode.selector_box
+        if box is None:
+            return None
+        ui.tap_at((box[0] + box[2]) // 2, (box[1] + box[3]) // 2, why="world map: "
+                  + ("pick Invest mode" if option else f"open the modes (now {mode.current!r})"))
+        return "picked Invest mode" if option else "opened the map's modes"
+
     # ── finding the nearest port that needs investing ────────────────────────
     def _look_for_a_low_port(self, goal: FindLowPort) -> ActivityResult:
         """The bare map. Centre it on the fleet, read the plates, open the nearest low one."""
@@ -1265,14 +1280,11 @@ class WorldMapActivity:
 
         # THE MODE FIRST: the plates are only drawn in `Invest` mode.
         mode = read_map_mode(frame, els)
-        if not mode.is_mode("Invest"):
-            option = mode.option_box("Invest")
-            box = option or mode.selector_box
-            if box is None:
-                return ActivityResult(UNREAD, {}, detail="the map's mode selector is not readable")
-            ui.tap_at((box[0] + box[2]) // 2, (box[1] + box[3]) // 2, why="world map: "
-                      + ("pick Invest mode" if option else f"open the modes (now {mode.current!r})"))
-            return did("picked Invest mode" if option else "opened the map's modes")
+        done = self._to_invest_mode(mode)
+        if done is None:
+            return ActivityResult(UNREAD, {}, detail="the map's mode selector is not readable")
+        if done:
+            return did(done)
 
         # THEN THE ZOOM, because distances are measured on this map. Set once, and again when no port
         # is named: the two wider levels draw none (live 2026-12-13, the map had been left on one of

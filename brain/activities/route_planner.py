@@ -41,6 +41,7 @@ _SAME_PLACE = 15               # px: a disc no further than this from the last o
 _ON_ITS_CASTLE = 45            # px: a new disc this near the castle tapped is that port's
 _NEAR_ONE_IN = 60              # px: the same, one level in, where a castle's place is less exact
 _SNAP = 40                     # px: a plate this near where the chart puts a port is that port's
+_MAX_MODE_TAPS = 4             # towards the map's `Invest` mode; past them the route is planned without
 _MAX_MISSES = 2                # taps on a castle that add nothing, before it is passed over
 _MAX_DRAGS = 6                 # to bring one port into view
 # A long swipe FLINGS the map: live 2026-12-17 one of 700 px took it from Ohlone past Valparaíso to
@@ -254,6 +255,7 @@ class RoutePlanning:
         self.days: List[int] = []
         self.last: Optional[Tuple[int, int]] = None     # the yellow disc of the last stop taken
         self.refused: dict = {}                         # from a port: the ports that did not do
+        self.mode_taps = 0
         self.why_not = ""                               # and what was wrong with the last of them
         self.trying: Optional[Tuple[str, Tuple[int, int]]] = None
         self.misses = 0
@@ -411,6 +413,15 @@ class RoutePlanning:
                 return ActivityResult(BLOCKED, {}, detail="the planner holds stops and will not clear")
             ui.tap_element(cancel, why="route: the planner holds stops this plan did not place")
             return self._did(goal, "cleared a route begun before")
+        if self.zoom_steps == 0 and self.mode_taps < _MAX_MODE_TAPS:
+            # The numbers under the ports say where the map is, and only `Invest` mode draws them. In
+            # `Momentum` the reckoning was 50 px out after five drags, and both taps missed Cambridge
+            # Bay's castle (live 2026-12-31).
+            from vision.region_detectors.map_mode import read_map_mode
+            done = act._to_invest_mode(read_map_mode(frame, els))
+            if done:
+                self.mode_taps += 1
+                return self._did(goal, done)
         if self.zoom_steps < 2:
             # One level out, where a leg of two weeks fits on the screen: the normal level first,
             # because the map keeps whatever level it was left at.

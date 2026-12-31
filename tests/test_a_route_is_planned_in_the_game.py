@@ -102,6 +102,9 @@ class _Map:
     def _ensure_tab(self, tab, goal):
         return True
 
+    def _to_invest_mode(self, mode):
+        return ""
+
 
 class _Screen:
     """What the planner shows: a disc where the game drew the last stop, with its chip."""
@@ -433,6 +436,17 @@ class ThePlannerChecksEachStop(unittest.TestCase):
         for disc, stray in (((900, 400), True), (None, False)):
             with patch(f"{rp}.last_disc", lambda frame, ignore=(), d=disc: d):
                 self.assertEqual(planning._stray(None, []), stray, disc)
+
+    def test_the_map_is_put_in_the_mode_that_draws_the_numbers_first(self):
+        """In `Momentum` mode the ports have no numbers, so the reckoning was not put right and both
+        taps missed Cambridge Bay's castle (live 2026-12-31)."""
+        planning, act, frame = RoutePlanning(), _Map(), Image.new("RGB", (2400, 1080))
+        todo = ["opened the map's modes", "picked Invest mode", ""]
+        act._to_invest_mode = lambda mode: todo.pop(0)
+        goal = PlanRoute(to="C", origin="A")
+        did = [planning.on_planner(act, goal, frame, _PLANNER).observed["did"] for _ in range(3)]
+        self.assertEqual(did, ["opened the map's modes", "picked Invest mode", "set the map's zoom"])
+        self.assertEqual(act.zooms, [1.0])
 
     def test_save_is_pressed_once(self):
         """Live 2026-12-17 a second Save, pressed as the planner gave way to the route list, landed
