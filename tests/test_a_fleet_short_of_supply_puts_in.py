@@ -37,6 +37,14 @@ def _under_way(destination="Port Royal", **kw):
     return r
 
 
+def test_a_village_is_not_reached_on_the_last_supplies():
+    assert not resupply.needs_resupply(4, 3, False)
+    assert resupply.needs_resupply(4, 3, False, to_a_village=True)
+    assert not resupply.needs_resupply(4, 1, False, to_a_village=True)      # nearly there
+    r = _under_way("Hutu Village", kind="village")
+    assert isinstance(r.next_goal(_sea(4.0, 3), _st("sea")), ListPorts)
+
+
 def _the_list_is_unreadable(case, r, report):
     case.assertIsInstance(r.next_goal(report, _st("sea")), ListPorts)
     return r.next_goal(ActivityResult(BLOCKED, {}), _st("sea"))

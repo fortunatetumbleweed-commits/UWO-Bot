@@ -50,11 +50,14 @@ def too_long(eta_days: float, km: float, speed: float, supply_days: Optional[flo
 
 
 def needs_resupply(supply_days: Optional[float], eta_days: Optional[float],
-                   on_a_planned_route: bool) -> bool:
+                   on_a_planned_route: bool, to_a_village: bool = False) -> bool:
     """The rule. Unread supply or ETA is no reason to turn aside."""
     if on_a_planned_route or supply_days is None or eta_days is None:
         return False
-    return float(supply_days) < LOW_SUPPLY_DAYS and float(eta_days) > LONG_WAY_DAYS
+    # A VILLAGE HAS NO HARBOUR, so what is left on arrival has to reach the next port too: Hutu,
+    # 2026-12-31, was reached on the last days of 14 and left with 4.
+    far = 1.0 if to_a_village else LONG_WAY_DAYS
+    return float(supply_days) < LOW_SUPPLY_DAYS and float(eta_days) > far
 
 
 def resupply_port(at: Tuple[float, float], destination: Optional[str],

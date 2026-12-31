@@ -217,7 +217,8 @@ class SailRunner:
         days, eta = observed.get("supply_days"), observed.get("eta_days")
         if self._putting_in is not None:
             self._weigh_the_stop(observed)
-        elif resupply.needs_resupply(days, eta, self.kind == "route"):
+        elif resupply.needs_resupply(days, eta, self.kind == "route",
+                                     to_a_village=self.kind == "village"):
             logger.info(f"[sail] {days}d of supply and {eta}d to {self.destination}: looking for "
                         "the nearest port in the list")
             self._at_sea, self._pending = observed, ListPorts()

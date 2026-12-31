@@ -138,7 +138,8 @@ python run_route.py Ohlone --leg-days 20
 ## Putting in for supplies, off a route (`brain/resupply.py`)
 
 The rule (user): **not** on a route planned in the game, **under 5 days** of supply, **more than 5
-days** still to sail -> put in at the nearest port, along the way where one is.
+days** still to sail -> put in at the nearest port, along the way where one is. On the way to a
+**village**, which has no harbour, **more than 1 day** is enough (2026-12-31).
 
 * `SeaActivity` reports what the HUD shows: supply, ETA, and now the fleet's **latitude and
   longitude** (under the mini-map). It decides nothing, as before.
