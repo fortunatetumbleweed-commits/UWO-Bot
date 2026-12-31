@@ -204,3 +204,15 @@ def test_the_closeout_page_is_left_for_the_trade_list(monkeypatch):
     assert taps and not act._screens
     act._on_village_info_barter(GOAL), act._on_village_info_barter(GOAL)
     assert act._on_village_info_barter(GOAL).status == BLOCKED and len(taps) == 3
+
+
+def test_another_villages_panel_is_closed_and_not_read():
+    """Dene's panel was still open when Bororó was asked for, and Dene's goods were kept as Bororó's
+    (live 2026-12-31)."""
+    for tab in ("_on_village_info_base", "_on_village_info_barter"):
+        closed = []
+        act = WorldMapActivity(panel_for_fn=lambda where: False, back_fn=lambda: closed.append(1))
+        act._read_base = act._read_trade_screen = lambda: pytest.fail("the other village was read")
+        assert getattr(act, tab)(GOAL).status == WORKING and closed == [1]
+        getattr(act, tab)(GOAL)
+        assert getattr(act, tab)(GOAL).status == BLOCKED and closed == [1, 1]

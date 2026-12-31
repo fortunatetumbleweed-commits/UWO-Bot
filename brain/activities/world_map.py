@@ -837,6 +837,10 @@ class WorldMapActivity:
         if not isinstance(goal, RemoteCheck):
             return ActivityResult(BLOCKED, {}, detail="Village Info is open but the goal is "
                                                       "not a remote check")
+        # WHOSE PANEL? A barter in stages reads one village after another, and the first one's stays open:
+        # Dene's goods were read, and kept, as Bororó's (live 2026-12-31).
+        if not self._base and self._panel_is_for(goal.village) is False:
+            return self._not_this_place(goal.village)
         if not self._base:
             self._base = self._read_base() or {}
             logger.info(f"[world_map] {goal.village}: base tab reads {self._base}")
@@ -909,6 +913,8 @@ class WorldMapActivity:
         if not isinstance(goal, RemoteCheck):
             return ActivityResult(BLOCKED, {}, detail="the trade list is open but the goal "
                                                       "is not a remote check")
+        if not self._base and self._panel_is_for(goal.village) is False:
+            return self._not_this_place(goal.village)
 
         # THE PANEL DOES NOT ALWAYS OPEN ON BASE. `_on_village_info_base` reads the rounds and
         # then switches here, so this assumed the rounds were already in hand — but the panel
@@ -1188,24 +1194,28 @@ class WorldMapActivity:
             # take the ONE action that changes the screen — close it — and hand back, which
             # is the pattern this activity exists to follow. The map's own state dies with it
             # (`memory/world-map-state-dies-with-the-map`), so nothing is lost by closing.
-            if self._panel_closes < _MAX_PANEL_CLOSES:
-                self._panel_closes += 1
-                logger.warning(f"[world_map] the open Location Info panel is not {where!r} — "
-                               f"closing it so the map can be searched "
-                               f"({self._panel_closes}/{_MAX_PANEL_CLOSES})")
-                self._close_panel()
-                return ActivityResult(WORKING, {"where": where,
-                                                "did": "closed another place's panel"},
-                                      detail=f"Location Info was open for another place")
-            logger.warning(f"[world_map] the Location Info panel is still not {where!r} after "
-                           f"{_MAX_PANEL_CLOSES} closes — reporting rather than tapping on")
-            return ActivityResult(BLOCKED, {"where": where, "why": "panel is another place"},
-                                  detail=f"Location Info is open, but not for {where!r}")
+            return self._not_this_place(where)
         if not self._commit_departure(where):
             return self._not_committed(where, "Location Info is open but has no Move button, or "
                                               "the tap on it changed nothing")
         return ActivityResult(FINISHED, {"where": where,
                                          "via": "location_info"}, detail=str(goal))
+
+    def _not_this_place(self, where) -> ActivityResult:
+        """Another place's panel is open: close it, and say so after a few tries."""
+        if self._panel_closes < _MAX_PANEL_CLOSES:
+            self._panel_closes += 1
+            logger.warning(f"[world_map] the open Location Info panel is not {where!r} — "
+                           f"closing it so the map can be searched "
+                           f"({self._panel_closes}/{_MAX_PANEL_CLOSES})")
+            self._close_panel()
+            return ActivityResult(WORKING, {"where": where,
+                                            "did": "closed another place's panel"},
+                                  detail=f"Location Info was open for another place")
+        logger.warning(f"[world_map] the Location Info panel is still not {where!r} after "
+                       f"{_MAX_PANEL_CLOSES} closes — reporting rather than tapping on")
+        return ActivityResult(BLOCKED, {"where": where, "why": "panel is another place"},
+                              detail=f"Location Info is open, but not for {where!r}")
 
     def _close_panel(self) -> None:
         """Close whatever panel is over the map, through the seam already declared.
