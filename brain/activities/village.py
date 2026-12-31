@@ -854,6 +854,7 @@ class VillageActivity:
                                          rounds_done=(None if self._rounds_later
                                                       else self._committed),
                                          last_round=self._is_last_round(pending),
+                                         rounds_after=self._rounds_after,
                                          spare=self._spare,
                                          supply_days=goal.supply_days))
         jettison(pending)
@@ -1183,7 +1184,7 @@ def _default_commit(before_state=None) -> dict:
 
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
                       last_round: Optional[bool] = None, spare=None,
-                      supply_days: Optional[float] = None):
+                      supply_days: Optional[float] = None, rounds_after: Optional[int] = None):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
     (user, 2026-08-26): dump the non-barter goods first; if that is not enough, spend supply
     down to a six-day floor; abandon barter goods only after both. Barter goods fetch very
@@ -1207,6 +1208,7 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
         reserve = supply_needed_each(village_reserve_days(supply_days))
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
+                             rounds_after=rounds_after,
                              reserves={"water": reserve, "food": reserve})
         if res.get("sacrificed"):
             logger.warning(f"[village] {res['sacrificed']} unit(s) of {good} given up — the "

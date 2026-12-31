@@ -405,6 +405,12 @@ def last_round_reason(found: list, needs_per_round, *, pending: Optional[int] = 
     return None
 
 
+def _funds_a_round(found: list, needs_per_round) -> bool:
+    """Is a FULL round of every material aboard, by the tiles the probe named?"""
+    needs, held = _needs_map(needs_per_round), _held_materials(found, needs_per_round)
+    return bool(needs) and all(held.get(m, 0) >= need for m, need in needs.items())
+
+
 def is_last_round(found: list, needs_per_round, **kw) -> Optional[bool]:
     """`last_round_reason` as a bool. None when the recipe is unknown."""
     if not _needs_map(needs_per_round):
@@ -548,6 +554,7 @@ def _supply_candidates(state: OverflowState, spare, reserves: dict) -> list:
 
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
+                   rounds_after: Optional[int] = None,
                    spare=None,
                    capture_fn=None, tap_fn=None, omni_fn=None, ui_mod=None,
                    type_qty_fn=None, max_discards: int = 8) -> dict:
@@ -625,6 +632,13 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         last = False
         why = (f"rounds remain, and {pending_before} pending is worth supply above the "
                "reserve — materials are protected")
+    elif last_round and rounds_after and _funds_a_round(found, needs_per_round):
+        # THE CARGO OUTRANKS THE PANEL. Live 2026-12-31 at Turk Village the panel's 1,158 Wine was
+        # read as 158, so this was called the last round with four to go, and 972 Silverware went
+        # for 129 Mastic, beside tiles this probe had just named and counted.
+        last = False
+        why = (f"the panel said last round, but a full round is aboard and {rounds_after} are left "
+               "— materials are protected")
     elif last_round:
         # THE CALLER READ THE PANEL; THIS CARD COVERS IT. An answer taken from the barter
         # panel beats one re-derived from the tiles in front of us — see `_is_last_round`.

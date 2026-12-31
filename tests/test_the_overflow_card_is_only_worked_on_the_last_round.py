@@ -371,5 +371,42 @@ class LeftoversThatStillMakeARoundAreKept(unittest.TestCase):
         self.assertIs(act._is_last_round(330), True)
 
 
+class ThePanelIsCheckedAgainstTheCargo(unittest.TestCase):
+    """Live 2026-12-31 at Turk Village: 1,158 Wine read as 158, and 972 Silverware discarded for
+    129 pending Mastic with four rounds to go."""
+
+    def _plan(self, *, rounds_after, held=972):
+        card, plans = _Card(), []
+        found = [{"name": n, "qty": held, "tile": t}
+                 for n, t in zip(("Wine", "Coffee", "Silverware"), card.tiles)]
+        with mock.patch("actions.overflow_dialog.read_overflow", return_value=card), \
+             mock.patch("actions.overflow_dialog.probe_tiles", return_value=found), \
+             mock.patch("actions.overflow_dialog.plan_for_overflow",
+                        side_effect=lambda *a, **k: plans.append(k["last_round"]) or ([], 0)):
+            clear_overflow(output_good="Mastic", reserves={"water": 192, "food": 192},
+                           needs_per_round={"Wine": 190, "Coffee": 190, "Silverware": 190},
+                           last_round=True, rounds_after=rounds_after,
+                           capture_fn=lambda: object(), tap_fn=lambda *a: None,
+                           omni_fn=lambda _f: [],
+                           ui_mod=types.SimpleNamespace(tap_element=lambda el, **k: None),
+                           type_qty_fn=lambda *a, **k: True)
+        return plans
+
+    def test_a_full_round_aboard_and_rounds_left_protects_the_materials(self):
+        self.assertEqual(self._plan(rounds_after=4), [False])
+
+    def test_the_day_is_spent_so_the_materials_go_however_many(self):
+        self.assertEqual(self._plan(rounds_after=0), [True])
+
+    def test_leftovers_too_small_for_a_round_still_go(self):
+        self.assertEqual(self._plan(rounds_after=4, held=28), [True])
+
+    def test_the_village_hands_over_the_rounds_left(self):
+        from brain.activities import village
+        with mock.patch("actions.overflow_dialog.clear_overflow", return_value={"ok": True}) as c:
+            village._default_jettison("Mastic", {"Wine": 190}, last_round=True, rounds_after=4)(129)
+        self.assertEqual(c.call_args.kwargs["rounds_after"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
