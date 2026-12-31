@@ -1,6 +1,8 @@
-# Multi-stage barter — planning a chain (DESIGN, 2026-09-10)
+# Multi-stage barter — planning a chain (DESIGN 2026-09-10, BUILT 2026-12-31)
 
-**Status: not decided, nothing built.** This records the problem, what the KB can and cannot
+**Status: built for stages in different villages, tested offline only; nothing of it has run live.**
+Section 0 is what exists. Two goods made at one village (Svear's Birch Tree and Näverslöjd) are refused,
+and so is a chain whose recipe the KB does not have complete. The rest records the problem, what the KB can and cannot
 answer today, and the shape of the planner. Measured against the live KB on 2026-09-10.
 
 One command should run a whole chain — `barter Eagle Feather`, `barter Moccasin` — the way
@@ -8,7 +10,7 @@ One command should run a whole chain — `barter Eagle Feather`, `barter Moccasi
 
 ---
 
-## 0. The first chain to build: Pipe (planned with the user, 2026-12-31; nothing built)
+## 0. The first chain: Pipe (planned with the user and built, 2026-12-31; not run live)
 
 One voyage with the fullest load possible, both sides of the reset at Dene (user). Read from the game:
 
@@ -31,14 +33,42 @@ is 5. The chart also has no Hudson Bay.
 
 **That route is planned and saved in London, before anything is bought** (user): a bazaar generally opens
 at 9:00 Central, the reset, and lasts an hour, so there is no time to plan at Dene. It is kept as Dene's
-route to Port Said (`keep_route`). Two things the planner does not do yet: be asked for a leg that starts
-somewhere else, and leave its first leg unjudged, since from London that one is long and from Dene short.
-A red leg shows then that the refit is not enough. The second day's rounds stop at a fixed time, whatever
+route to Port Said (`reserve_route`). The planner is told the leg starts somewhere else, so it leaves the
+first leg's length unjudged, since from London that one is long and from Dene short. A red leg shows then that the refit is not enough. The second day's rounds stop at a fixed time, whatever
 is left, so that the sale starts before 10:00.
 
-Dene had 5 rounds a day at Neutral, so 10 over the reset; a village at Friendly has 7. Materials for 14 rounds take
+Dene had 5 rounds a day at Neutral; the rounds raise the amity, and a village at Friendly has 7. Materials for 14 rounds take
 one round at Amis and two at Bororó. Not known: Pipe's price at Suez, and what opens the red locks on
 Pipe and Guinea Pig.
+
+### What runs
+
+    python run_barter.py --dry-run --task=dene_pipe_bazaar     # the plan
+    python run_barter.py --task=dene_pipe_test                 # timed, sells nothing, waits for nothing
+    python run_barter.py --task=dene_pipe_bazaar
+
+1. **Everything that can stop it is asked in the port, before anything is bought**
+   (`brain/barter_chain_command.py`): each village's list, read over the world map; a good under a red
+   lock; the hold; the time of arrival against the reset; the route home, planned and saved; the bazaar.
+   Any of them ends the run with the reason. The "+" on a locked good is never tapped.
+2. **The plan** (`brain/barter_chain.py`, no phone and no screen): backwards from the last good, whole
+   rounds, the order with the least sailing time, and the hold checked at every stop with the supplies.
+   Bought materials carry 15% extra as long as that costs no round.
+3. **Each stage is an ordinary mission** (`MissionRunner` with `InAChain`). What later stages need is kept
+   from every sale, trim and overflow; an early stage stops at the rounds the later ones take. A stage
+   short of one round of a material stops before it sails on.
+4. **The way home** (`WayHome`): the saved route, the canal, the sale. It logs when the fleet left the
+   village, reached Port Said, came through the canal and was ready to sell (`[way home]`).
+5. **A restart** goes on from the stage it was in (`mission_progress`, up to 6 hours after the last write).
+   Restarted at sea on the way home it does not set the saved route again, which would sail it from its
+   first stop: it waits until the fleet is ashore and plans on from there.
+
+The villages come from the KB: the nearest one that makes the good and that the player has entered
+(`entered` in `villages.json`; Sirionó is not). The way home comes from
+`memory/knowledge/world_map/planned_routes.json`, which holds the user's stops; another chain gets one by
+adding a line there. `"ice": true` in it opens the ice waters **for that mission only**
+(`sea_distance.ice_open`), and its clock is measured with the latitude taken out. Elsewhere the distances
+and `closed_waters.json` are as they were.
 
 ---
 

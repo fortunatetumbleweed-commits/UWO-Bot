@@ -25,6 +25,7 @@ not do; each is still checked as any other, and one that no longer does falls ba
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -85,6 +86,11 @@ class PlanRoute:
     origin: str = ""
     leg_days: float = 12
     kind: str = "route"                # the tab the route list is on
+    # A route for a voyage that is still to come (`brain.barter_chain_command`): it will be sailed from
+    # `leaves_from`, by exactly these `stops`. The planner measures its first leg from where the fleet
+    # is NOW, so that one is not judged by its length; red still refuses it.
+    leaves_from: str = ""
+    stops: tuple = ()
 
     @property
     def where(self) -> str:
@@ -143,6 +149,27 @@ def keep_route(origin: str, to: str, name: str, needs: float = 12) -> None:
     _write_bot_routes(bot_routes() + [name], kept, needs={_leg(origin, to): needs})
 
 
+def reserve_route(leaves_from: str, to: str, name: str, days) -> None:
+    """Keep a route for a voyage that is still to come: nothing deletes it until `release_routes`.
+    `days`: the game's own, for every leg after the first, which was measured from elsewhere."""
+    leg = _leg(leaves_from, to)
+    keep_route(leaves_from, to, name, max(days, default=0))
+    _write_bot_routes(bot_routes(), days={leg: list(days)}, reserved=[leg])
+
+
+def route_from(leaves_from: str, to: str) -> Optional[Tuple[str, List[int]]]:
+    """(name, days of the legs after the first) of a route saved by `reserve_route`, or None."""
+    leg = _leg(leaves_from, to)
+    days, name = _bot_routes_file().get("days", {}).get(leg), kept_routes().get(leg)
+    return (name, days) if name and days is not None else None
+
+
+def release_routes() -> None:
+    """The voyage they were reserved for is over: they are kept routes like any other."""
+    if _bot_routes_file().get("reserved"):
+        _write_bot_routes(bot_routes(), reserved=[])
+
+
 def forget_route(name: str) -> None:
     """The game's route of this name is not the one the bot saved: neither sail it nor delete it."""
     _write_bot_routes([n for n in bot_routes() if n != name],
@@ -160,10 +187,13 @@ def known_stops(origin: str, to: str) -> List[str]:
 
 
 def _write_bot_routes(names: List[str], kept: Optional[dict] = None,
-                      stops: Optional[dict] = None, needs: Optional[dict] = None) -> None:
+                      stops: Optional[dict] = None, needs: Optional[dict] = None,
+                      days: Optional[dict] = None, reserved: Optional[list] = None) -> None:
     kept = kept_routes() if kept is None else kept
     stops = {**_bot_routes_file().get("stops", {}), **(stops or {})}
     needs = {**_bot_routes_file().get("needs", {}), **(needs or {})}
+    days = {**_bot_routes_file().get("days", {}), **(days or {})}
+    reserved = _bot_routes_file().get("reserved", []) if reserved is None else reserved
     names = sorted(set(names))
     _BOT_ROUTES.write_text(json.dumps({
         "why": "Routes this bot may delete from the game's route list to free a slot: the ones it "
@@ -171,18 +201,24 @@ def _write_bot_routes(names: List[str], kept: Optional[dict] = None,
                "`kept` are the routes saved for a destination, to be sailed again; they are "
                "deleted last. `stops` are the stops of each leg's last route, kept after the route "
                "is deleted so that it is planned again without a search. `needs` are the days of "
-               "supply the longest leg of a kept route takes.",
+               "supply the longest leg of a kept route takes. `days` are the game's days of "
+               "each leg after the first, for a route planned before its voyage, and `reserved` "
+               "the ones a mission still has to sail, never deleted.",
         "routes": names,
         "kept": {d: n for d, n in kept.items() if n in names},
         "stops": stops,
-        "needs": {d: n for d, n in needs.items() if kept.get(d) in names}}, indent=2) + "\n")
+        "needs": {d: n for d, n in needs.items() if kept.get(d) in names},
+        "days": {d: n for d, n in days.items() if kept.get(d) in names},
+        "reserved": [d for d in reserved if kept.get(d) in names]},
+        indent=2) + "\n")
 
 
 def _may_delete(rows) -> list:
     """The rows this bot may delete, the ones nobody is keeping first."""
     ours = {n.lower() for n in bot_routes()}
     kept = {n.lower() for n in kept_routes().values()}
-    mine = [(n, e) for n, e in rows if n.lower() in ours]
+    waiting = {kept_routes().get(leg, "").lower() for leg in _bot_routes_file().get("reserved", [])}
+    mine = [(n, e) for n, e in rows if n.lower() in ours and n.lower() not in waiting]
     return [r for r in mine if r[0].lower() not in kept] + [r for r in mine if r[0].lower() in kept]
 
 
@@ -205,6 +241,7 @@ class RoutePlanning:
         self.days: List[int] = []
         self.last: Optional[Tuple[int, int]] = None     # the yellow disc of the last stop taken
         self.refused: dict = {}                         # from a port: the ports that did not do
+        self.why_not = ""                               # and what was wrong with the last of them
         self.trying: Optional[Tuple[str, Tuple[int, int]]] = None
         self.misses = 0
         self.unread = 0
@@ -299,7 +336,8 @@ class RoutePlanning:
                 self.name = new[0]
         if self.name and any(n.lower() == self.name.lower() for n in names):
             _write_bot_routes(bot_routes() + [self.name],
-                              stops={_leg(goal.origin, goal.to): list(self.stops)})
+                              stops={_leg(goal.leaves_from or goal.origin, goal.to):
+                                     list(self.stops)})
             logger.info(f"[route] saved {self.name!r}: {' -> '.join(self.stops)} "
                         f"({', '.join(f'{d}d' for d in self.days)})")
             return ActivityResult(FINISHED, {"route": self.name, "stops": list(self.stops),
@@ -445,8 +483,13 @@ class RoutePlanning:
 
         from brain.route_stops import is_village, next_stops
         refused = self.refused.setdefault(here, [])
-        options = next_stops(here, goal.to, goal.leg_days, refused, self.reach.get(here))
-        known, n = known_stops(goal.origin, goal.to), len(self.stops)
+        if goal.stops and refused:
+            return ActivityResult(BLOCKED, {"stops": list(self.stops), "refused": refused},
+                                  detail=f"the leg from {here} to {refused[-1]} is no good: "
+                                         f"{self.why_not}")
+        options = ([goal.stops[len(self.stops)]] if goal.stops
+                   else next_stops(here, goal.to, goal.leg_days, refused, self.reach.get(here)))
+        known, n = [] if goal.stops else known_stops(goal.origin, goal.to), len(self.stops)
         if known[:n] == self.stops and known[n:] and known[n] not in refused:
             options = [known[n]]
         if not options or len(refused) >= _MAX_TRIES:
@@ -608,11 +651,11 @@ class RoutePlanning:
             here = self.stops[-1] if self.stops else goal.origin
             a, b = position(here), position(name)
             chart = sailing_days(a, b) if a and b else None
-            if chart is not None and chart <= _limit(goal, name):
+            if chart is not None and chart <= self._limit(goal, name):
                 days = max(1, round(chart))
                 logger.info(f"[route] {name}: its days cannot be read; the chart makes the leg "
                             f"from {here} {chart:.1f} days")
-        limit = _limit(goal, name)
+        limit = self._limit(goal, name)
         if days is None or days > limit:
             if days:
                 from brain.route_stops import reach_from
@@ -655,7 +698,7 @@ class RoutePlanning:
             return False
         days = self.close_days = rp.leg_days(frame, disc)
         logger.info(f"[route] {name}: one level in its chip reads {days} days")
-        if days is None or days > _limit(goal, name) or rp.leg_is_sailable(frame, disc) is not True:
+        if days is None or days > self._limit(goal, name) or rp.leg_is_sailable(frame, disc) is not True:
             return False
         if self.stops and rp.resupplies(els) != len(self.stops):
             return False                                 # the count does not say it went in
@@ -671,7 +714,7 @@ class RoutePlanning:
         from vision.region_detectors import route_planner as rp
         logger.info(f"[route] not {name}: {why}")
         self.refused.setdefault(self.stops[-1] if self.stops else goal.origin, []).append(name)
-        self.trying = None
+        self.trying, self.why_not = None, why
         undo = rp.buttons(els).get("undo")
         if undo is None:
             return ActivityResult(UNREAD, {}, detail="Undo is not in view")
@@ -708,8 +751,15 @@ class RoutePlanning:
         ui.tap_element(undo, why="route: the last Undo took nothing back")
         return self._did(goal, f"pressed Undo again for {self.undone}, {self.undoing}")
 
+    def _limit(self, goal, name) -> float:
+        """No limit on the first leg of a route that leaves from somewhere else."""
+        return math.inf if goal.leaves_from and not self.stops else _limit(goal, name)
+
     def _last_leg_is_short(self, goal) -> bool:
-        """Is the destination within one load of supplies of the last stop, by the chart?"""
+        """Is the destination within one load of supplies of the last stop, by the chart? Never asked of
+        a route that has its stops given: it has to end where it says."""
+        if goal.stops:
+            return False
         from brain.route_stops import position
         from brain.sea_distance import sailing_days
         a, b = position(self.stops[-1] if self.stops else goal.origin), position(goal.to)
@@ -725,7 +775,7 @@ class RoutePlanning:
             return self._did(goal, f"{name} would not go in ({why}): ending the route a leg short")
         logger.info(f"[route] not {name}: {why}")
         self.refused.setdefault(self.stops[-1] if self.stops else goal.origin, []).append(name)
-        self.trying = None
+        self.trying, self.why_not = None, why
         return self._did(goal, f"passed over {name}")
 
     # ── where a port is on the screen ────────────────────────────────────────

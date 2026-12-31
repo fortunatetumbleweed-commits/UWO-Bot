@@ -193,6 +193,8 @@ finally:
             print(f"  log    : {done}/run.log")
             print(f"  report : python -m tools.trace_viewer {done}")
 
+if result.get("chain_text"):
+    print(f"\nPlan, in stages:\n{result['chain_text']}")
 plan = result.get("plan")
 if plan is not None:
     print(f"\nPlan: {plan.rounds} round(s) (limited by {plan.limited_by}) — "

@@ -558,14 +558,15 @@ def _supply_candidates(state: OverflowState, spare, reserves: dict) -> list:
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
                    rounds_after: Optional[int] = None,
-                   spare=None,
+                   spare=None, keep: tuple = (),
                    capture_fn=None, tap_fn=None, omni_fn=None, ui_mod=None,
                    type_qty_fn=None, max_discards: int = 8) -> dict:
     """Clear an open overflow dialog: probe → plan → discard exactly → Receive.
 
     Returns {ok, pending_before, discarded, sacrificed, reason}. `sacrificed` > 0 means
     the reserve could not be preserved AND the overflow cleared, so that many units of
-    the output were knowingly given up — reported, never silent."""
+    the output were knowingly given up — reported, never silent. `keep` names goods aboard for a
+    later stage of the mission: never discarded, on the last round either."""
     if capture_fn is None:
         from capture.adb_capture import capture_screen as capture_fn
     if tap_fn is None:
@@ -623,6 +624,13 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                         replace(state, tiles=[t for t, _n in early] + supply)
                         if early or supply else state,
                         omni_fn=omni_fn, ui=ui_mod)
+    held_back = {_norm(k) for k in keep}
+    for f in found:
+        if _norm(f["name"]) in held_back:
+            logger.info(f"[overflow] {f['name']} is for a later stage — not a dump candidate")
+    # An early dump takes the material of THIS barter that its rounds cannot use, so it is named by the
+    # recipe; everything planned below comes out of `found`.
+    found = [f for f in found if _norm(f["name"]) not in held_back]
     # Decided BEFORE anything is discarded, and logged WITH ITS REASON, because it is the
     # one judgement here that can cost a whole round's product if it is wrong either way.
     if early:

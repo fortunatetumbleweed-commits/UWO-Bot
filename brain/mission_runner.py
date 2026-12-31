@@ -297,6 +297,19 @@ def _same_port(a, b) -> bool:
     return fold_name(a) == fold_name(b)
 
 
+@dataclass
+class InAChain:
+    """What a mission has to know when it is one stage of a longer barter (`brain.barter_chain`)."""
+    rounds: Optional[int] = None         # all the later stages take; None: as many as there are
+    keep: tuple = ()                     # the later stages' goods, which no overflow may throw away
+    a_round: dict = field(default_factory=dict)   # {material bought: what one round takes of it}
+    aboard: dict = field(default_factory=dict)    # what the plan has aboard when the stage begins
+    came_from: str = ""                  # the village of the stage before
+    kept_there: float = 5                # the days of supply left when leaving it
+    left_it: bool = False                # seen outside a village since: the next one is this stage's
+    ends: bool = True                    # nothing of the mission comes after this runner
+
+
 _NEGOTIATED = 1.2      # negotiated rounds give more than planned: 4,936 for 4,284 on 2026-12-30
 
 
@@ -321,6 +334,7 @@ class MissionRunner:
     output: Optional[int] = None
     # A barter over two days: {"reset", "leave_by", "rounds_a_day"}, see `brain.two_day_barter`.
     two_days: Optional[dict] = None
+    chain: Optional[InAChain] = None
 
     status: str = RUNNING
     reason: str = ""
@@ -520,7 +534,7 @@ class MissionRunner:
         Silverware, 6 rounds. The same space holds 12 rounds of all three. {} when that would not
         gain a whole round, which is also what stops it from being done over and over.
         """
-        recipe = self._per_round_needs()
+        recipe = {} if self.chain else self._per_round_needs()    # whole rounds of each stage, or none
         have = {m: self._materials_aboard.get(m.lower()) for m in recipe}
         if not recipe or None in have.values():
             return {}
@@ -557,7 +571,10 @@ class MissionRunner:
         material), and it is only useful if every material carries it.
 
         No cap from a material unread or at 0: a misread there would cancel the whole gather.
+        None in a chain either: a material there may be for two stages, or for a later one.
         """
+        if self.chain:
+            return wanted
         recipe = self._per_round_needs()
         shopping = {str(m).lower() for m in wanted}
         scarcest = None                                  # (aboard, per round) of the scarcest
@@ -689,6 +706,10 @@ class MissionRunner:
                 self._record_progress("advance", "sailing_route")
             if leg.kind == "gather":
                 self._reroute_what_this_port_cannot_supply(leg, runner)
+                if self.chain:
+                    from brain import mission_progress
+                    mission_progress.note(gathered=[t.id for t in self.subtasks
+                                                    if t.kind == "gather" and t.done])
             logger.info(f"[mission_runner] {leg.id} done")
             return
         # TRIMMING IS SUPPORT, NOT A LEG OF THE MISSION (CLAUDE.md: "the task is gather,
@@ -837,14 +858,17 @@ class MissionRunner:
         down and a real port that sells the gun, was never reached.
         """
         try:
-            from memory.barter_kb import load_recipe
+            from memory.barter_kb import all_recipes, load_recipe
             from memory.market_kb import season_of, shelf_of
             from memory.places import resolve_source_port
             from brain.gathering_solver import shelf_is_worth_working
             recipe = load_recipe(self.good)
             row = (getattr(self, "_last_materials", None) or {}).get(material) or {}
             outstanding = int(row.get("want") or 0) - int(row.get("have") or 0)
-            for inp in (getattr(recipe, "inputs", None) or []):
+            inputs = list(getattr(recipe, "inputs", None) or [])
+            if self.chain:                       # it may be for a later stage
+                inputs += [i for r in all_recipes() for i in r.inputs]
+            for inp in inputs:
                 if str(inp.material).lower() != str(material).lower():
                     continue
                 for port in (inp.source_ports or []):
@@ -891,7 +915,8 @@ class MissionRunner:
         try:
             from brain import mission_progress
             if what == "finish":
-                mission_progress.finish()
+                if self.chain is None or self.chain.ends:
+                    mission_progress.finish()
             else:
                 mission_progress.advance(phase)
         except Exception as exc:              # noqa: BLE001 — bookkeeping, not the mission
@@ -998,7 +1023,7 @@ class MissionRunner:
         if not any(t.kind == "barter" and not t.done for t in self.subtasks):
             return
         where = getattr(state, "state", None) or getattr(state, "location", None)
-        past_it = where == "village"
+        there = past_it = where == "village" and not self._at_the_last_village()
         if not past_it:
             try:
                 from brain import mission_progress
@@ -1008,6 +1033,8 @@ class MissionRunner:
         if not past_it:
             return
         for t in self.subtasks:
+            if t.kind == "sail_to_village" and self.chain and not there:
+                continue                         # a restart on the way there still has to sail
             if not t.done and t.kind in self._THE_APPROACH:
                 logger.info(f"[mission_runner] {t.id} settled — the mission has left for "
                             "the village; gathering is over")
@@ -1080,6 +1107,13 @@ class MissionRunner:
             logger.warning(f"[mission_runner] {cannot}")
             return False
 
+        short = self._short_of_a_round() if leg.kind == "sail_to_village" else None
+        if short:
+            self.status = FAILED
+            self.reason = f"not one round can be played: {short}. Stopped before sailing on"
+            logger.warning(f"[mission_runner] {self.reason}")
+            return False
+
         self._leg = leg
         self._from = getattr(state, "port", None) or self._last_port
         if self._needs_a_look(leg):
@@ -1132,6 +1166,22 @@ class MissionRunner:
         logger.info(f"[mission_runner] next leg: {leg.id} ({leg.kind})")
         return True
 
+    def _at_the_last_village(self) -> bool:
+        """In a chain: is the village the fleet is at, or put to sea from, the stage before's?"""
+        return bool(self.chain and self.chain.came_from and not self.chain.left_it)
+
+    def _goods_aboard(self) -> int:
+        planned = {str(m).lower(): q for m, q in (self.chain.aboard if self.chain else {}).items()}
+        return sum({**planned, **self._materials_aboard}.values())
+
+    def _short_of_a_round(self) -> Optional[str]:
+        """A stage short of ONE material makes nothing for the last one, so a chain says so while there
+        is still a port to stop in. Only what was read counts."""
+        read = {m: self._materials_aboard.get(str(m).lower())
+                for m in (self.chain.a_round if self.chain else {})}
+        return ", ".join(f"{m} {have} of {self.chain.a_round[m]}" for m, have in read.items()
+                         if have is not None and have < self.chain.a_round[m]) or None
+
     def _here(self, state) -> Optional[tuple]:
         port = getattr(state, "port", None)
         return self._position(port)
@@ -1177,7 +1227,11 @@ class MissionRunner:
         """The look is over: measure the leg from what it read, and start it."""
         self._look_first = False
         self._from = self._last_port
-        steps = list(self._runner_for(self._leg) or [])
+        if (self.chain and self._leg.kind == "sail_to_village" and self._last_world == "village"
+                and not self._at_the_last_village()):
+            steps = [_OneGoalLeg(ArriveAshore("the village this stage is played at"), support=True)]
+        else:
+            steps = list(self._runner_for(self._leg) or [])
         self._runner = steps.pop(0) if steps else None
         self._steps = steps
         if self._runner is None:
@@ -1193,6 +1247,12 @@ class MissionRunner:
         elif where == "village" or (where == "sea" and self._last_world != "village"):
             # Put to sea from a village, the fleet is still in its waters until a port is read.
             self._last_port, self._last_world = None, where
+        if self._at_the_last_village() and (port or (
+                where == "sea" and getattr(self._leg, "kind", None) == "sail_to_village")):
+            # Kept for a restart: the next village the fleet stands in is this stage's.
+            from brain import mission_progress
+            self.chain.left_it = True
+            mission_progress.note(left_it=True)
 
     def _start_of_leg(self) -> Optional[tuple]:
         """Where the leg starts: the port it was read at, or the village it was read at.
@@ -1205,7 +1265,8 @@ class MissionRunner:
         if self._from:
             return self._position(self._from)
         if self._last_world == "village":
-            return village_position(self.village)
+            return village_position(self.chain.came_from if self._at_the_last_village()
+                                    else self.village)
         return None
 
     def _boom_still_on(self, p: dict):
@@ -1220,6 +1281,8 @@ class MissionRunner:
 
     def _sale(self, p: dict):
         """The sale at the end of the voyage: the hold as it comes, or at the port's bazaar."""
+        if p.get("keep_aboard"):               # "without selling": the look at the port is the end
+            return _OneGoalLeg(ArriveAshore("the goods stay aboard, as asked"), support=True)
         if p.get("boom"):
             from brain.boom_runner import BoomSale
             return BoomSale(port=p["sell_port"], good=p.get("good") or self.good)
@@ -1233,8 +1296,9 @@ class MissionRunner:
         names, or what the harbour loads beside the materials aboard."""
         from brain.supply_planner import DEFAULT_SUPPLY_DAYS, days_aboard
         if not self._from and self._last_world == "village":
-            return self._kept_at_the_village()
-        return (self.supply_days or days_aboard(sum(self._materials_aboard.values()))
+            return (self.chain.kept_there if self._at_the_last_village()
+                    else self._kept_at_the_village())
+        return (self.supply_days or days_aboard(self._goods_aboard())
                 or DEFAULT_SUPPLY_DAYS)
 
     def _kept_at_the_village(self) -> float:
@@ -1330,6 +1394,37 @@ class MissionRunner:
                     "load for it")
         return [_DirectIfSupplied(days + back, direct, otherwise)]
 
+    def _from_the_last_village(self, place: str) -> Optional[list]:
+        """The way out of the village a chain's last stage was played at: straight there when what is
+        aboard lasts, else by the harbour beside it, where supplies and a route can be had. None when
+        the fleet is not there."""
+        if self._from or self._last_world != "village" or not self._at_the_last_village():
+            return None
+        from brain.canals import crossing
+        from brain.route_stops import days_to_a_harbour, is_village
+        from brain.sea_distance import village_position
+        from brain.supply_planner import MIN_SUPPLY_DAYS
+        village = is_village(place)
+        there = self._position(place) or village_position(place)
+        back = days_to_a_harbour(place) if village else 0.0
+        step = _VoyageStep(place, kind="village" if village else "port")
+        days = self.days_fn(self._start_of_leg(), there) if self.days_fn else None
+        if days is not None and days + back <= self.chain.kept_there:
+            return [step]
+        port = self._port_by(self.chain.came_from)
+        if port is None or _same_port(port, place):
+            return [step]
+        at = self._position(port)
+        longest = self._longest_leg(at, there) if self.days_fn else None
+        if longest is None:
+            return [_VoyageStep(port), self._route_to(place)]
+        if crossing(at, there):
+            step = self._route_to(place, max(longest + back, MIN_SUPPLY_DAYS))
+        if longest + back <= MIN_SUPPLY_DAYS:
+            return [_VoyageStep(port), step]
+        return [_VoyageStep(port),
+                _DirectIfSupplied(longest + back, [step], [self._route_to(place)])]
+
     def _voyage_to(self, port: str):
         if self._too_far(port):
             logger.info(f"[mission_runner] {port} is beyond the supplies, or shorter by a canal "
@@ -1372,14 +1467,18 @@ class MissionRunner:
             # a known Iron source, with Iron on the shelf — it bought only the Matchlock Gun
             # it had been assigned and left the Iron behind.
             wanted = self._everything_still_wanted()
-            return [*self._direct_if_supplied(p["port"], [_VoyageStep(p["port"])],
-                                              [self._voyage_to(p["port"])]),
+            return [*(self._from_the_last_village(p["port"])
+                      or self._direct_if_supplied(p["port"], [_VoyageStep(p["port"])],
+                                                  [self._voyage_to(p["port"])])),
                     _RoomForGoods(None if p.get("fill") else sum(wanted.values()),
-                                  sum(self._materials_aboard.values())),
+                                  self._goods_aboard()),
                     _OneGoalLeg(Hold(orders=wanted,
                                      fill=p.get("fill", False), until=p.get("until")))]
         if leg.kind == "sail_to_village":
             from brain.route_stops import days_to_a_harbour, is_village
+            on = self._from_the_last_village(p["village"])
+            if on is not None:                  # the barter is a leg of its own in a chain
+                return on
             to_village = _VoyageStep(p["village"], kind="village",
                                      min_supply_days=self.min_supply_days)
             direct = [_VoyageStep(p["village"], kind="village",
@@ -1399,11 +1498,11 @@ class MissionRunner:
             if to_village is usual and self._from:
                 # The village has no harbour to sell supplies at. At Svear on 2026-12-30 the fleet came
                 # with Trade's 1,621 aboard and 307 cookies found no room.
-                aboard = sum(self._materials_aboard.values())
+                aboard = self._goods_aboard()
                 more = None if self.output is None else max(
                     0, round(self.output * _NEGOTIATED) - aboard)
                 to_village = [_RoomForGoods(more, aboard), *to_village]
-            if self.two_days:
+            if self.two_days or self.chain:
                 return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],
                                                     supply_days=self._kept_at_the_village()))]
@@ -1416,7 +1515,9 @@ class MissionRunner:
                                  supply_days=self._kept_at_the_village(), **self.two_days)]
         if leg.kind == "barter":
             return [_OneGoalLeg(Barter(good=p.get("good", self.good), village=self.village,
-                                       supply_days=self._kept_at_the_village()))]
+                                       supply_days=self._kept_at_the_village(),
+                                       most_rounds=self.chain.rounds if self.chain else None,
+                                       keep=self.chain.keep if self.chain else ()))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
                     _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]

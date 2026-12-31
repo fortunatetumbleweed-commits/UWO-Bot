@@ -67,6 +67,11 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
   Start it so that the fleet arrives 20 minutes to 3 hours before the reset: earlier than that it stops
   and says when to start, later it does an ordinary run. With `sell at the bazaar` it leaves in time
   for it. Details: `docs/barter_command_flow.md`. Not run live yet
+- **A good made from other barter goods** (Pipe) needs nothing extra in the sentence: the bot plans the
+  earlier barters itself, at the villages that make the materials, and prints every stop with `--dry-run`.
+  It stops before buying anything when a good is locked, the route home has a red leg, or the fleet would
+  miss the reset or the bazaar. End the sentence with `without selling` for a voyage that is only timed: it
+  waits for nothing and keeps the goods aboard. Details: `docs/multi_stage_barter.md`. Not run live yet
 - `, carrying <N> days of supply` (after the rest, optional): fixes the days of water and food the fleet
   carries, never under 5. Leave it out and they are calculated for each voyage
   (`docs/profit_per_hour.md`), which is the usual case. 64 units of the hold go for each day.
@@ -84,7 +89,7 @@ This only writes the sentence to `tasks/barter/svear_birch.txt`; nothing runs. T
 
 Saved missions: `python run_barter.py --list`. Today: `berber_argan`, `hutu_groundnut`,
 `qashqai_balas_ruby`, `san_groundnut`, `svear_birch`, `svear_holiday_cookie`, `svear_cookie_kokkola`, `svear_cookie_bergen`,
-`qashqai_ruby_edinburgh_bazaar`, `qashqai_ruby_two_days`.
+`qashqai_ruby_edinburgh_bazaar`, `qashqai_ruby_two_days`, `dene_pipe_bazaar`, `dene_pipe_test`.
 
 ### Run it
 

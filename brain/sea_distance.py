@@ -73,6 +73,9 @@ def ice_open(is_open: bool = True):
     """The chart with the ice waters open, for one mission whose fleet was refitted for them. Outside
     the block they are closed as before; every distance kept is dropped on the way in and out."""
     global _ice_is_open
+    if _ice_is_open == is_open:             # inside another such block: nothing changes
+        yield
+        return
     before, _ice_is_open = _ice_is_open, is_open
     _forget_the_distances()
     try:

@@ -17,7 +17,8 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from brain.activities.route_planner import PlanRoute, forget_route, keep_route, kept_route, known_stops
+from brain.activities.route_planner import (PlanRoute, forget_route, keep_route, kept_route, known_stops,
+                                            reserve_route)
 from brain.activities.sea import ArriveAshore
 from brain.dispatcher import BLOCKED, FINISHED
 from brain.sail_runner import ARRIVED, SailRunner, _same_place
@@ -42,6 +43,10 @@ class RouteRunner:
     # keep the route planned for it when there is not.
     keep: bool = False
     canals: bool = True                # go through a canal where that is worth it (user, 2026-12-26)
+    # Plan and reserve the route a later leg of the mission leaves `leaves_from` by, through exactly
+    # these stops. With `plan_only`.
+    leaves_from: str = ""
+    via: tuple = ()
 
     status: str = UNDER_WAY
     reason: str = ""
@@ -117,7 +122,7 @@ class RouteRunner:
                 return self._pending
             if not self._here:
                 return self._end(FAILED, "a route is planned from a port, and the fleet is in none")
-            if _same_place(self._here, self.to):
+            if _same_place(self._here, self.to) and not self.leaves_from:
                 return self._end(DONE, f"already at {self.to}")
             self._canal = self._through_a_canal()
             if self._canal is not None:
@@ -132,7 +137,8 @@ class RouteRunner:
                 self.route, self.stops = kept, known_stops(self._here, self.to)
                 self._voyage = SailRunner(kept, kind="route", ends_at=self._route_ends_at())
                 return self.next_goal(None, state)
-            self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days)
+            self._pending = PlanRoute(to=self.to, origin=self._here, leg_days=self.leg_days,
+                                      leaves_from=self.leaves_from, stops=tuple(self.via))
         return self._pending
 
     def _through_a_canal(self):
@@ -183,7 +189,9 @@ class RouteRunner:
         self._pending = None
         self.route, self.stops = seen.get("route"), list(seen.get("stops") or ())
         logger.info(f"[route] {self.route or 'no route'}: {' -> '.join(self.stops)}")
-        if self.keep and self.route:
+        if self.leaves_from and self.route:
+            reserve_route(self.leaves_from, self.to, self.route, (seen.get("days") or ())[1:])
+        elif self.keep and self.route:
             keep_route(origin, self.to, self.route, self._needs(seen.get("days") or ()))
         if self.plan_only:
             self._end(DONE, f"route {self.route!r} saved" if self.route else

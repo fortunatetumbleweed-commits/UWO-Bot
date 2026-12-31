@@ -691,6 +691,14 @@ def run_barter_command(text: str, *, cargo_capacity: Optional[int] = None,
                     "reason": here.get("reason", "position could not be established")}
         logger.info(f"[barter_command] starting from {here.get('port') or here.get('state')}")
 
+    from brain.barter_chain_command import run_chain, takes_over
+    if takes_over(cmd, None if dry_run else here):      # a material of it is bartered too
+        return run_chain(cmd, here=None if dry_run else here, dry_run=dry_run, capacity=cargo_capacity,
+                         from_port=from_port)
+
+    if not dry_run:
+        from brain.activities.route_planner import release_routes
+        release_routes()                    # a chain that was given up holds no route slot
     prog = None if dry_run else mission_progress.current()
     if prog and (prog.get("village") or "").lower() != cmd.village.lower():
         prog = None                                   # a different village — not our mission

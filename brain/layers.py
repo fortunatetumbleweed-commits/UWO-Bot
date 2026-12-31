@@ -38,6 +38,8 @@ TASK_MODULES = (
     "brain/boom_catch.py",
     "brain/mission_runner.py",
     "brain/barter_command.py",
+    "brain/barter_chain.py",
+    "brain/barter_chain_command.py",
     "brain/mission.py",
     "brain/mission_progress.py",
     "brain/barter_mission_live.py",
@@ -104,6 +106,8 @@ PERCEPTION_BUDGET = {
     "brain/bazaar_runner.py": 0,        # born clean, and held there
     "brain/boom_runner.py": 0,          # born clean, and held there
     "brain/boom_catch.py": 0,           # born clean, and held there
+    "brain/barter_chain.py": 0,         # born clean, and held there
+    "brain/barter_chain_command.py": 0,     # born clean, and held there
     "brain/barter_runner.py": 0,        # born clean, and held there
     "brain/barter_command.py": 0,   # CLEAN
     "brain/barter_mission_live.py": 6,
@@ -114,6 +118,8 @@ DRIVER_BUDGET = {
     "brain/bazaar_runner.py": 0,        # born clean, and held there
     "brain/boom_runner.py": 0,          # born clean, and held there
     "brain/boom_catch.py": 0,           # born clean, and held there
+    "brain/barter_chain.py": 0,         # born clean, and held there
+    "brain/barter_chain_command.py": 0,     # born clean, and held there
     "brain/barter_runner.py": 0,        # born clean, and held there
     "brain/voyage_runner.py": 0,        # born clean, and held there
     "brain/sail_runner.py": 0,          # born clean, and held there

@@ -160,7 +160,8 @@ def build_barter_graph(opp: Opportunity, plan, tail: Optional[MissionTail] = Non
         # that port. Selling is not undoable, so "sail there" must not quietly mean "sail
         # there and liquidate".
         chain.append(SubTask("sail_to_sell", "sail_to_sell", tail.value,
-                             params={"sell_port": tail.value}, deps=("barter",)))
+                             params={"sell_port": tail.value, "keep_aboard": True},
+                             deps=("barter",)))
         return [before] + gathers + chain
     if tail.kind == "sail" and (tail.bazaar or tail.boom):
         # ONE LEG, NO `sell` AFTER IT: that one sells at whatever the price is.

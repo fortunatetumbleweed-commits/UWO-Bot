@@ -76,6 +76,10 @@ class Barter:
     rounds_later: int = 0
     leave_by: Optional[float] = None
     supply_days: Optional[float] = None      # the days of supply the mission carries, when it says
+    # A stage of a longer barter (`brain.barter_chain`): the rounds the later stages have use for, and
+    # the goods aboard for them, which no overflow may throw away.
+    most_rounds: Optional[int] = None
+    keep: tuple = ()
 
     def __str__(self) -> str:
         return f"barter {self.good}" + (f" at {self.village}" if self.village else "")
@@ -469,6 +473,8 @@ class VillageActivity:
         the round did — including whether it was the last one the day allows."""
         panel = self._panel()
         _log_shortfall(panel)
+        if goal.most_rounds is not None and self._committed >= goal.most_rounds:
+            return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
         negotiate = self._may_negotiate()
         self._in_time = self._rounds_in_time(negotiate)
         if self._in_time == 0:
@@ -856,7 +862,7 @@ class VillageActivity:
                                          last_round=self._is_last_round(pending),
                                          rounds_after=self._rounds_after,
                                          spare=self._spare,
-                                         supply_days=goal.supply_days))
+                                         supply_days=goal.supply_days, keep=goal.keep))
         jettison(pending)
         return ActivityResult(WORKING, {"rounds_committed": self._committed,
                                         "rounds_left": self._rounds_after,
@@ -1184,7 +1190,8 @@ def _default_commit(before_state=None) -> dict:
 
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
                       last_round: Optional[bool] = None, spare=None,
-                      supply_days: Optional[float] = None, rounds_after: Optional[int] = None):
+                      supply_days: Optional[float] = None, rounds_after: Optional[int] = None,
+                      keep: tuple = ()):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
     (user, 2026-08-26): dump the non-barter goods first; if that is not enough, spend supply
     down to a six-day floor; abandon barter goods only after both. Barter goods fetch very
@@ -1208,7 +1215,7 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
         reserve = supply_needed_each(supply_days or VILLAGE_LEG_RESERVE_DAYS)
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
-                             rounds_after=rounds_after,
+                             rounds_after=rounds_after, keep=keep,
                              reserves={"water": reserve, "food": reserve})
         if res.get("sacrificed"):
             logger.warning(f"[village] {res['sacrificed']} unit(s) of {good} given up — the "

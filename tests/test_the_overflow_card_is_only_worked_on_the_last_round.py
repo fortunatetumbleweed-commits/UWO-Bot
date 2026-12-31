@@ -27,7 +27,7 @@ import unittest
 from unittest import mock
 
 from actions.overflow_dialog import clear_overflow
-from brain.activities.village import VillageActivity, _MAX_DAILY_ROUNDS
+from brain.activities.village import Barter, VillageActivity, _MAX_DAILY_ROUNDS
 
 
 def _el(label, x=600, y=580):
@@ -181,7 +181,7 @@ class TheDaysLastSlotIsTheLastRound(unittest.TestCase):
         act._tick_reading = types.SimpleNamespace(amity_grade="Friendly", materials=[])
         with mock.patch.object(act, "_panel", return_value=types.SimpleNamespace(
                 rounds_remaining=3, materials={})):
-            act._on_ready(types.SimpleNamespace(good="Holiday Cookie", village="Svear Village"))
+            act._on_ready(Barter(good="Holiday Cookie", village="Svear Village"))
         self.assertIs(act._is_last_round(197), True)
 
 
