@@ -29,6 +29,13 @@ the ordinary fleet (`closed_waters.json`), so the fleet is refitted first.
 Cambridge Bay to Nutak came out 12 days where the user sails it in under 5. Weighted by the latitude it
 is 5. The chart also has no Hudson Bay.
 
+**That route is planned and saved in London, before anything is bought** (user): a bazaar generally opens
+at 9:00 Central, the reset, and lasts an hour, so there is no time to plan at Dene. It is kept as Dene's
+route to Port Said (`keep_route`). Two things the planner does not do yet: be asked for a leg that starts
+somewhere else, and leave its first leg unjudged, since from London that one is long and from Dene short.
+A red leg shows then that the refit is not enough. The second day's rounds stop at a fixed time, whatever
+is left, so that the sale starts before 10:00.
+
 Dene had 5 rounds a day at Neutral, so 10 over the reset; a village at Friendly has 7. Materials for 14 rounds take
 one round at Amis and two at Bororó. Not known: Pipe's price at Suez, and what opens the red locks on
 Pipe and Guinea Pig.
