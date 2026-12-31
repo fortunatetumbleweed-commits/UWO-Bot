@@ -172,7 +172,9 @@ if trace:
         print(f"(could not attach a session log: {_exc})")
 
 from brain.barter_command import run_barter_command
+from brain import freeze_watch
 
+freeze_watch.start()
 try:
     result = run_barter_command(command,
                                 cargo_capacity=_int_flag("capacity"),
