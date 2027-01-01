@@ -139,3 +139,37 @@ def read_city_info(frame, elements: Optional[Sequence] = None) -> Optional[CityI
     return CityInfo(port=port, invest_tab=((tab.x1 + tab.x2) // 2, (tab.y1 + tab.y2) // 2),
                     invest_lit=lit, below_1000=below, points=points,
                     close=((close.x1 + close.x2) // 2, cy) if close is not None else None)
+
+
+@dataclass(frozen=True)
+class CargoPage:
+    """City Info's Trade tab: its `Cargo` page lists the goods aboard with their index and price at the port."""
+    trade_tab: Optional[Tuple[int, int]] = None
+    cargo_tab: Optional[Tuple[int, int]] = None      # shown while the Trade tab is lit
+    cargo_lit: bool = False
+    rows: tuple = ()                                 # (name, index, price), what is in view
+
+
+def read_cargo_page(frame, elements, info: CityInfo) -> CargoPage:
+    x, y = info.invest_tab
+    els = [(e, (e.label or "").strip()) for e in elements if e.cx > frame.width * 0.66]
+    at = lambda name, low, high: next(
+        ((int(e.cx), int(e.cy)) for e, t in els if t.lower() == name and low < e.cy - y < high), None)
+    trade, cargo = at("trade", -20, 20), at("cargo", 40, 110)
+    lit = False
+    if cargo:
+        swatch = np.asarray(frame.convert("RGB")).astype(int)[
+            cargo[1] - 20:cargo[1] - 15, cargo[0] - 35:cargo[0] + 35].reshape(-1, 3).mean(axis=0)
+        lit = bool(swatch.sum() > 530 and swatch[0] - swatch[2] > 40)
+    rows = []
+    for e, text in els if lit else ():
+        index = re.fullmatch(r"(\d{2,4})\s*%", text)
+        if not index or e.cy < cargo[1] + 40:
+            continue
+        beside = [(o, t) for o, t in els if abs(o.cy - e.cy) < 20 and o is not e]
+        name = next((t for o, t in beside if o.cx < e.cx and re.search(r"[A-Za-z]{3}", t)
+                     and t.lower() != "icon"), None)
+        price = next((t for o, t in beside if o.cx > e.cx and re.fullmatch(r"\d[\d,.]*", t)), None)
+        if name and price:
+            rows.append((name, int(index[1]), int(re.sub(r"\D", "", price))))
+    return CargoPage(trade, cargo, lit, tuple(rows))

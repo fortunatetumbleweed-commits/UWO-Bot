@@ -30,7 +30,8 @@ from brain.boom_watch import GAME_DAYS, sailing_time
 
 _PLANNED = Path(__file__).resolve().parents[1] / "memory/knowledge/world_map/planned_routes.json"
 _A_DAY_SPARE = 1.0            # supplies beyond the longest leg, for a slow voyage
-_ON_THE_WAY = 1.0             # days: how far out of the way a port to sell at may be
+_ON_THE_WAY = 1.5             # days: how far out of the way a port to sell at may be (Korf: 1.3)
+_PRICES_LAST = 7 * 86_400     # seconds: a price seen since is not looked up again
 _LEG_DAYS = 12                # what the fleet carries when the command does not say
 _THIN = 4.0                   # a stop at a port whose shelf is scarce takes this many times as long
 
@@ -241,9 +242,9 @@ def _fuller(cmd, plan: ChainPlan, kept: float) -> ChainPlan:
     last, before = plan.stops[-1], plan.stops[-2]
     hops = []
     if before.stage is not None:                        # no port between the last two villages
-        on_it = ports_on_the_way(_where(before.place), _where(last.place), _ON_THE_WAY)
-        known = [p for _d, p in on_it if any(prices.seen_at(s.good, p) for s in plan.stages[:-1])]
-        hops = list(dict.fromkeys([p for _d, p in on_it[:1]] + known[:2]))
+        on_it = [p for _d, p in ports_on_the_way(_where(before.place), _where(last.place), _ON_THE_WAY)]
+        known = [p for p in on_it if any(prices.seen_at(s.good, p) for s in plan.stages[:-1])]
+        hops = list(dict.fromkeys(on_it[:1] + known[:2]))
     asked: dict = {}
 
     def lasts(a: str, b: str, days: float) -> bool:
@@ -274,6 +275,19 @@ def _fuller(cmd, plan: ChainPlan, kept: float) -> ChainPlan:
         stop.days = old.days if old is not None and old.place == stop.place else voyage_days(here, _where(stop.place))
         here = _where(stop.place)
     return way.plan
+
+
+def _prices_to_look_up(plan: ChainPlan, i: int) -> tuple:
+    """((port, goods), ...) for the voyage to the last village: the ports nearest it on the way, and the goods
+    made so far whose price there is not known or old. What the next plan is made from."""
+    from brain import prices
+    from brain.route_stops import ports_on_the_way
+    if i == 0 or i != len(plan.stages) - 1:
+        return ()
+    goods = tuple(s.good for s in plan.stages[:i])
+    since = time.time() - _PRICES_LAST
+    way = ports_on_the_way(_where(plan.stages[i - 1].village), _where(plan.stages[i].village), _ON_THE_WAY)
+    return tuple((p, goods) for _d, p in way[:2] if not all(prices.seen_at(g, p, since) for g in goods))
 
 
 def _when_to_start(trip: Optional[timedelta]) -> str:
@@ -643,6 +657,7 @@ def stage_mission(cmd, entry, plan: ChainPlan, i: int, record: dict, seen: Optio
                      keep=() if last else plan.goods_from(i + 1),
                      a_round={m: plan._a_round(m) for m in plan.buys
                               if any(m in s.takes for s in plan.stages[i:])},
+                     prices_at=_prices_to_look_up(plan, i),
                      aboard=dict(aboard), came_from=before, kept_there=kept_at(before) if before else 5,
                      left_it=bool(seen.get("left_it")), ends=last and not entry,
                      grade=grade_for(stage.good), blue_gems=cmd.gift_gems)

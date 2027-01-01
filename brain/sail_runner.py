@@ -33,7 +33,7 @@ from loguru import logger
 
 from brain.activities.harbor import Depart
 from brain.activities.sea import ArriveAshore, ListPorts
-from brain.activities.world_map import ChooseDestination
+from brain.activities.world_map import ChooseDestination, ReadCargoPrices
 from brain.dispatcher import still_working, BLOCKED, FINISHED, UNRECOGNISED, WORKING
 
 UNDER_WAY = "under-way"
@@ -48,6 +48,7 @@ _UNDER_WAY_SPEED = 5.0        # below it the ship is still gathering way and its
 _WORTH_LEARNING_DAYS = 4       # the HUD counts whole days, so a shorter voyage says little
 
 
+_LOOK_AT_PRICES_DAYS = 5       # a voyage this long sleeps long enough to open the map meanwhile
 _MOST_DAYS = 60        # more than the Adventure ratio's 48, the longest seen
 _A_LEAP = 20           # a shorter one may be the last reading's mistake, not this one's
 
@@ -66,6 +67,7 @@ class SailRunner:
     resupply: bool = True
     min_supply_days: Optional[float] = None
     ends_at: str = ""                  # a route only: where it has to end
+    prices_at: tuple = ()              # [(port, goods)]: looked up on the map once under way, where the voyage is long
 
     status: str = UNDER_WAY
     reason: str = ""
@@ -176,9 +178,18 @@ class SailRunner:
             return self._ask_for_a_course()
         if not (self._seen_sea or self._departure_ok):
             return self._ask_to_depart()
-        if not isinstance(self._pending, ListPorts):
+        if where in _AT_SEA and self._may_look_at_prices():
+            (port, goods), self.prices_at = self.prices_at[0], tuple(self.prices_at[1:])
+            self._pending = ReadCargoPrices(port, tuple(goods))
+        if not isinstance(self._pending, (ListPorts, ReadCargoPrices)):
             self._pending = ArriveAshore(f"the leg to {self._bound_for}")
         return self._pending
+
+    def _may_look_at_prices(self) -> bool:
+        """The fleet sails on while the map is open, so this costs a long voyage nothing (2027-01-01)."""
+        eta, speed = self._at_sea.get("eta_days"), self._at_sea.get("speed")
+        return bool(self.prices_at and self._putting_in is None and isinstance(self._pending, ArriveAshore)
+                    and (eta or 0) >= _LOOK_AT_PRICES_DAYS and (speed or 0) >= _UNDER_WAY_SPEED)
 
     @property
     def _bound_for(self) -> str:
@@ -373,6 +384,7 @@ class SailRunner:
         # harbour reported "no activity for state 'port_overworld'". The two-attempt bound was
         # spent in two ticks and the leg gave up while the character was still walking.
         if isinstance(self._pending, ArriveAshore) and status == WORKING:
+            self._at_sea = observed
             self._learn(observed)
             self._turn_aside(observed)
 
@@ -381,6 +393,8 @@ class SailRunner:
 
         pending, self._pending = self._pending, None
 
+        if isinstance(pending, ReadCargoPrices):
+            return False                     # whatever it read, the voyage goes on
         if isinstance(pending, ListPorts):
             self._ports_near(observed.get("ports") or [])
             return False

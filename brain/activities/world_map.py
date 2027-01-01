@@ -140,6 +140,22 @@ class ReadBoomOffer:
 
 
 @dataclass(frozen=True)
+class ReadCargoPrices:
+    """What `goods`, aboard, sell for at a port in range, without landing there. Kept in `brain.prices`."""
+    where: str
+    goods: tuple = ()
+    kind: str = "port"
+
+    def __str__(self) -> str:
+        return f"read what the cargo sells for at {self.where}"
+
+    @property
+    def reached_by(self) -> str:
+        return f"{self.where} on the Port tab, then Trade and Cargo on its City Info, which is closed by its X; " \
+               "never 'Go to City', which changes the course"
+
+
+@dataclass(frozen=True)
 class MoveViaLocationInfo:
     """Depart to `where` through a city pin's Location Info panel.
 
@@ -267,7 +283,8 @@ class WorldMapActivity:
                       "edge comes out from under it"}
     _zoom = 1.0                # how much larger than the normal level the map is shown
     _tab_taken: Optional[str] = None
-    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, CheckForBoom, ReadBoomOffer, MoveViaLocationInfo,
+    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, CheckForBoom, ReadBoomOffer, ReadCargoPrices,
+                    MoveViaLocationInfo,
                     FindLowPort, PlanRoute)
 
     _TAB_FOR = {"port": "port", "village": "explore", "route": "route", "trade": "trade"}
@@ -275,6 +292,7 @@ class WorldMapActivity:
     _tick_frame = None
     _list_taps = 0
     _free_taps = 0
+    _cargo: Optional[dict] = None       # what a port's Cargo page said, until its card is closed
     _no_notice = False                  # looked once for a boom's notice and saw none
     _BOOM_CONTEXTS = (_ctx.MAP_OPEN, _ctx.LOCATION_INFO, _ctx.DESTINATION_PANEL)
     _offer: Optional[dict] = None       # a boom's price and sources, until its windows are closed
@@ -489,6 +507,8 @@ class WorldMapActivity:
             return self._look_for_a_boom(goal)
         if isinstance(goal, ReadBoomOffer) and local in self._BOOM_CONTEXTS:
             return self._read_the_boom_offer(goal)
+        if isinstance(goal, ReadCargoPrices) and local in self._BOOM_CONTEXTS:
+            return self._read_the_cargo_prices(goal)
 
         if in_reach and local != _ctx.EVENT_SCHEDULE:
             return self._open_the_schedule(goal)
@@ -1101,6 +1121,54 @@ class WorldMapActivity:
                                   detail=f"the boom's {window or 'notice'} could not be read")
         self._tap_at(at.cx, at.cy)
         return ActivityResult(WORKING, {"did": did}, detail=str(goal))
+
+    _MOST_CARGO_TAPS, _MOST_CARGO_SCROLLS = 4, 3
+
+    def _read_the_cargo_prices(self, goal) -> ActivityResult:
+        """One tap a step: the port, Trade, Cargo, a scroll while a good is missing, and the card's X. A port out
+        of range has no such page (user, 2027-01-01); then, as when it is not found, there is nothing to keep."""
+        from difflib import get_close_matches
+        from types import SimpleNamespace
+        from brain import prices
+        from memory.places import fold_name
+        from vision.omniparser import parse_fast_cached
+        from vision.region_detectors.city_info import read_cargo_page, read_city_info
+        did = lambda what: ActivityResult(WORKING, {"did": what}, detail=str(goal))
+        if self._cargo is None or self._cargo["port"] != goal.where:
+            self._cargo = {"port": goal.where, "seen": {}, "taps": 0, "scrolls": 0, "read": False}
+        c, frame = self._cargo, self._frame()
+        els = parse_fast_cached(frame)
+        info = read_city_info(frame, els)
+        if info is None:
+            step = None if c["read"] else self._steering.step(self, goal, frame)
+            if step is not None:
+                return step
+            self._cargo = None
+            return ActivityResult(FINISHED, {"prices": c["seen"]}, detail=str(goal))
+        if not info.port:
+            return ActivityResult(UNREAD, {"state": "world_map"}, detail="whose City Info is open was not read")
+        if not c["read"] and fold_name(info.port) == fold_name(goal.where):
+            page = read_cargo_page(frame, els, info)
+            for name, index, price in page.rows:
+                for good in get_close_matches(name, goal.goods, n=1, cutoff=0.8):
+                    c["seen"][good] = (price, index)
+            tab = None if page.cargo_lit else page.cargo_tab or page.trade_tab
+            if tab and c["taps"] < self._MOST_CARGO_TAPS:
+                c["taps"] += 1
+                self._tap_at(*tab)
+                return did("opened the Cargo page" if page.cargo_tab else "opened the Trade tab")
+            if page.rows and len(c["seen"]) < len(goal.goods) and c["scrolls"] < self._MOST_CARGO_SCROLLS:
+                c["scrolls"] += 1
+                if self._scroll_trade_list():
+                    return did("scrolled the cargo")
+            c["read"] = True
+            logger.info(f"[world_map] the cargo at {goal.where}: {c['seen'] or 'no prices, out of range'}")
+            prices.keep([SimpleNamespace(name=g, sell_price=p, index_pct=i) for g, (p, i) in c["seen"].items()],
+                        goal.where)
+        if info.close is None:
+            return ActivityResult(UNREAD, {"state": "world_map"}, detail="City Info's X was not found")
+        self._tap_at(*info.close)
+        return did(f"closed {info.port}'s City Info")
 
     def _open_the_schedule(self, goal) -> ActivityResult:
         """The map with nothing on it: press the schedule's button, or report what it said.

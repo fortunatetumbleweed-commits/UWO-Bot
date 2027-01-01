@@ -53,5 +53,6 @@ def expected(good: str, port: str) -> Optional[int]:
     return min((_usual([r for r in rows if r["port"] == p]) for p in {r["port"] for r in rows}), default=None)
 
 
-def seen_at(good: str, port: str) -> bool:
-    return bool(PRICES.like({"good": good, "port": port}, 0.0, 1))
+def seen_at(good: str, port: str, since: float = 0.0) -> bool:
+    """Was it ever, or since this `time.time()`, seen on sale there?"""
+    return any(r["at"] >= since for r in PRICES.rows() if (r["good"], r["port"]) == (_key(good), _key(port)))

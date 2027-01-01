@@ -83,6 +83,7 @@ class _VoyageStep:
     destination: str
     kind: str = "port"
     min_supply_days: Optional[float] = None
+    prices_at: tuple = ()               # [(port, goods)] to look up on the map on the way
 
     status: str = RUNNING
     reason: str = ""
@@ -91,7 +92,7 @@ class _VoyageStep:
     def next_goal(self, result, state):
         if self._sail is None:
             self._sail = SailRunner(destination=self.destination, kind=self.kind,
-                                    min_supply_days=self.min_supply_days)
+                                    min_supply_days=self.min_supply_days, prices_at=self.prices_at)
         goal = self._sail.next_goal(result, state)
         if goal is None:
             self.status = DONE if self._sail.status == ARRIVED else FAILED
@@ -405,6 +406,7 @@ class InAChain:
     rounds: Optional[int] = None         # all the later stages take; None: as many as there are
     leftovers: bool = False              # a smaller round after those, on what is left of the materials
     keep: tuple = ()                     # the later stages' goods, which no overflow may throw away
+    prices_at: tuple = ()                # [(port, goods)] to look up on the map on the way to its village
     a_round: dict = field(default_factory=dict)   # {material bought: what one round takes of it}
     aboard: dict = field(default_factory=dict)    # what the plan has aboard when the stage begins
     came_from: str = ""                  # the village of the stage before
@@ -1556,7 +1558,7 @@ class MissionRunner:
         village = is_village(place)
         there = self._position(place) or village_position(place)
         back = days_to_a_harbour(place) if village else 0.0
-        step = _VoyageStep(place, kind="village" if village else "port")
+        step = _VoyageStep(place, kind="village" if village else "port", prices_at=self.chain.prices_at)
         days = self._days_to_carry(self._start_of_leg(), there) if self.days_fn else None
         aboard = aboard or self.chain.kept_there
         logger.info(f"[mission_runner] {place} is {'?' if days is None else round(days + back)} days from "
@@ -1645,7 +1647,8 @@ class MissionRunner:
             to_village = _VoyageStep(p["village"], kind="village",
                                      min_supply_days=self.min_supply_days)
             direct = [_VoyageStep(p["village"], kind="village",
-                                  min_supply_days=self.min_supply_days)]
+                                  min_supply_days=self.min_supply_days,
+                                  prices_at=self.chain.prices_at if self.chain else ())]
             if self._too_far(p["village"]):
                 # A route ends at a village as well as at a port (user, 2026-12-25). The planner
                 # keeps the days back to a harbour out of its last leg.
