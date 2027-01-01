@@ -32,13 +32,15 @@ def _good(name, x, y, qty=100):
 
 class AClearOutUsesLoadAll(unittest.TestCase):
 
-    def _run(self, goal, wanted, load_all_at=(1560, 1009)):
+    def _run(self, goal, wanted, load_all_at=(1560, 1009), page=None, more_below=True):
         import brain.activities.market_sell as ms
         taps = []
         state = mock.MagicMock(last_intent=None, scrolled_pages=0, sold=[],
                                award_claimed=True, sold_pending=[])
         with mock.patch("actions.sell_goods._find_sell_commit", lambda *a, **k: None), \
-             mock.patch("actions.sell_goods._sell_page", lambda *a, **k: wanted), \
+             mock.patch("actions.sell_goods._sell_page", lambda *a, **k: page or wanted), \
+             mock.patch("vision.market_reader.sell_page_can_have_more_below",
+                        lambda *a, **k: more_below), \
              mock.patch.object(ms, "selection_for", lambda *a, **k: wanted), \
              mock.patch.object(ms, "_load_all_button", lambda f: load_all_at), \
              mock.patch.object(ms, "_cargo_this_pass_declined", lambda *a, **k: []):
@@ -62,6 +64,20 @@ class AClearOutUsesLoadAll(unittest.TestCase):
         wanted = [_good("Iron", 571, 315), _good("Birch Tree", 1007, 316)]
         _out, taps = self._run(FreeHold(keep=("Raisin",)), wanted)
         self.assertEqual([(571, 315)], taps)
+
+    def test_a_sale_of_everything_shown_is_one_sale(self):
+        """Suez, 2026-12-31: seven goods, each in a sale of its own, for Water and Food were "kept"."""
+        from brain.activities.market import SellHold
+        goods = [_good("Squash", 571, 315), _good("Chicken", 1007, 316), _good("Pipe", 572, 796)]
+        load_all, one = [(1560, 1009)], [(571, 315)]
+        for goal, wanted, more_below, taps in (
+                (SellHold(exclude=("Water", "Food")), goods, True, load_all),
+                (SellHold(exclude=("Ebony",)), goods, False, load_all),
+                (SellHold(exclude=("Ebony",)), goods, True, one),         # Ebony may lie below
+                (SellHold(exclude=("Pipe",)), goods[:2], False, one),
+                (SellHold(only=("Pipe",)), goods[:1], False, one)):
+            with self.subTest(goal=str(goal), more_below=more_below):
+                self.assertEqual(self._run(goal, wanted, page=goods, more_below=more_below)[1], taps)
 
     def test_no_load_all_button_falls_back_to_staging(self):
         from brain.activities.market import FreeHold

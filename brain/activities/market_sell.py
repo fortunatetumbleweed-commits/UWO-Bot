@@ -55,10 +55,17 @@ _MAX_PRICE_READS = 2
 _CART_EMPTY = ("select the goods",)
 
 
-def _wants_the_whole_hold(goal) -> bool:
-    """A clear-out that keeps nothing — the case Load All was made for."""
-    return (type(goal).__name__ == "FreeHold"
-            and not tuple(getattr(goal, "keep", ()) or ()))
+def _wants_the_whole_hold(goal, wanted=(), goods=(), more_below: bool = True) -> bool:
+    """A clear-out that keeps nothing, or a sale of every good the hold shows: Load All. A sale that
+    protected Water and Food, which this page never lists, sold seven goods in seven sales, over a
+    minute each (user, 2026-12-31: "should just sell all at once")."""
+    if type(goal).__name__ == "FreeHold" and not tuple(getattr(goal, "keep", ()) or ()):
+        return True
+    if not 1 < len(goods) == len(wanted):
+        return False
+    named = [*(getattr(goal, "exclude", ()) or ()), *(getattr(goal, "keep", ()) or ()),
+             *(getattr(goal, "only", ()) or ())]
+    return not more_below or all(str(n).strip().lower() in ("water", "food") for n in named)
 
 
 def _load_all_button(frame):
@@ -203,10 +210,11 @@ def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
         #
         # A loop that acts four times and looks none cannot see the world change under its
         # first action. That is the sub-loop rule, and Load All obeys it for free.
-        if _wants_the_whole_hold(goal):
+        if _wants_the_whole_hold(goal, wanted, goods,
+                                 sell_page_can_have_more_below(frame, omni_fn(frame))):
             spot = _load_all_button(frame)
             if spot is not None:
-                logger.info(f"[market] the goal keeps nothing — Load All @ {spot} rather "
+                logger.info(f"[market] nothing here is kept — Load All @ {spot} rather "
                             f"than staging {len(wanted)} tiles one at a time")
                 tap_fn(*spot)
                 state.did("tapped Load All", page_signature(goods))
