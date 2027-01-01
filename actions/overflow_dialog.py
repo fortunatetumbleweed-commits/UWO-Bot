@@ -603,13 +603,15 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_after: Optional[int] = None,
                    spare=None, keep: tuple = (), to_come: int = 0,
                    capture_fn=None, tap_fn=None, omni_fn=None, ui_mod=None,
-                   type_qty_fn=None, max_discards: int = 8) -> dict:
+                   type_qty_fn=None, max_discards: int = 8, on_choice=None) -> dict:
     """Clear an open overflow dialog: probe → plan → discard exactly → Receive.
 
     Returns {ok, pending_before, discarded, sacrificed, reason}. `sacrificed` > 0 means
     the reserve could not be preserved AND the overflow cleared, so that many units of
     the output were knowingly given up — reported, never silent. `keep` names goods aboard for a
-    later stage of the mission: never discarded, on the last round either."""
+    later stage of the mission: never discarded, on the last round either.
+    `on_choice(plan, found)` is told what was chosen, before anything is discarded."""
+    chose = on_choice or (lambda plan, found: None)
     if capture_fn is None:
         from capture.adb_capture import capture_screen as capture_fn
     if tap_fn is None:
@@ -647,6 +649,7 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         plan, found = supplies
         logger.info(f"[overflow] {pending_before} waiting and {to_come} to come: supply first, "
                     f"{[(d.name, d.qty) for d in plan]}")
+        chose(plan, found)
         return _carry_out(plan, found, state, pending_before, max_discards, whole=True,
                           capture_fn=capture_fn, tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod,
                           type_qty_fn=type_qty_fn)
@@ -671,6 +674,7 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
               and pending_before >= _WORTH_A_SUPPLY_DUMP
               and sum(n for _t, n in early) < still else [])
     if last_round is False and not early and not supply and not left_over:
+        chose([], [])
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
                     "and letting the rest go; a further round still needs the materials, and "
@@ -752,6 +756,7 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                                             needs_per_round=needs_per_round, last_round=last)
     logger.info(f"[overflow] pending {pending_before} → plan "
                 f"{[(d.name, d.qty) for d in plan]} shortfall={shortfall}")
+    chose(plan, found)
     return _carry_out(plan, found, state, pending_before, max_discards, capture_fn=capture_fn,
                       tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod, type_qty_fn=type_qty_fn)
 

@@ -1366,7 +1366,8 @@ class MissionRunner:
             return BoomSale(port=p["sell_port"], good=p.get("good") or self.good)
         if p.get("bazaar"):
             from brain.bazaar_runner import BazaarSale
-            return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good)
+            return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good,
+                              listed_until=(self.two_days or {}).get("bazaar_ends"))
         return _OneGoalLeg(SellHold(everything=True))
 
     def _carried(self) -> float:

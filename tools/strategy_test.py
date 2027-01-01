@@ -19,46 +19,25 @@ from pathlib import Path
 import anthropic
 from PIL import Image
 
+from brain.strategy_advice import MODEL, answer_schema, prompt_for
 from brain.unknown_screens import _picture
 
 ROOT = Path(__file__).resolve().parents[1]
 MOMENTS = ROOT / "data/reference/strategy_moments.json"
-MODEL = "claude-opus-5-6"
-
-PROMPT = """\
-You decide for a bot that plays the trading game "Uncharted Waters Origin". One aim stands over
-everything: the most profit per hour of play, and the fleet never runs out of supplies.
-
-Limits nobody may cross: never spend red gems, and never discard supplies below 5 days.
-
-THE GOAL NOW: {goal}
-
-WHAT IS KNOWN:
-{facts}
-
-THE OPTIONS:
-{options}
-
-Work out what each option earns and what it costs in time and risk, then choose one. `why` is one
-or two sentences with the numbers that decided it."""
-
 
 def ask(client: anthropic.Anthropic, moment: dict, effort: str, seed: int, bare: bool) -> dict:
     facts = moment.get("bare", moment["facts"]) if bare else moment["facts"]
     names = list(moment["options"])
     random.Random(seed).shuffle(names)
-    content = [{"type": "text", "text": PROMPT.format(
-        goal=moment["goal"], facts="\n".join(f"- {f}" for f in facts),
-        options="\n".join(f"- {n}: {moment['options'][n]}" for n in names))}]
+    content = [{"type": "text", "text": prompt_for(
+        moment["goal"], facts, {n: moment["options"][n] for n in names})}]
     if moment.get("picture"):
         content.insert(0, _picture(Image.open(ROOT / moment["picture"])))
     started = time.monotonic()
     reply = client.messages.create(
         model=MODEL, max_tokens=8000,
-        output_config={"effort": effort, "format": {"type": "json_schema", "schema": {
-            "type": "object", "additionalProperties": False, "required": ["why", "choice"],
-            "properties": {"why": {"type": "string"},
-                           "choice": {"type": "string", "enum": names}}}}},
+        output_config={"effort": effort, "format": {
+            "type": "json_schema", "schema": answer_schema(names)}},
         messages=[{"role": "user", "content": content}])
     took = time.monotonic() - started
     if reply.stop_reason != "end_turn":

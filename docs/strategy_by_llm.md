@@ -18,8 +18,24 @@ port or sail on; sell now or wait; where to buy what is missing; a tap that fail
 ## Steps
 
 1. **Recorded moments, no phone.** Done, below.
-2. **Advise during a live run** while the rules decide; log both choices.
+2. **Advise during a live run** while the rules decide; log both choices. Built, not met live yet.
 3. **Let it decide**, starting with the full hold and the time left at a village.
+
+## Step 2: what is asked in a run
+
+`run_barter.py` turns it on for every real run (not `--dry-run`). The run never waits for an answer.
+
+| Decision | When | The rules' way |
+|---|---|---|
+| `full hold` | goods wait and the hold is full | `actions/overflow_dialog.py` |
+| `another round` | two rounds or fewer fit before the fleet must leave for the bazaar | leave when none fits |
+| `event or market` | ashore at the port of the bazaar sale | the market, the schedule, the market again |
+| `sell or schedule` | the Sell page shows the price index | the schedule first |
+
+`brain/strategy_questions.py` works out the numbers, `brain/strategy_advice.py` asks and keeps the
+rows in `data/training/strategy/decisions.jsonl`: the question, both choices, Claude's reason, and what
+came of the rules' choice. In the log: `grep '\[strategy\]'`; the run's last such line counts how often
+the two agreed.
 
 ## Step 1: 20 moments
 

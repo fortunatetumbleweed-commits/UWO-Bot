@@ -325,6 +325,7 @@ reading of each frame (slow).
 ```bash
 python -m tools.analyze_run                 # today's log
 python -m tools.analyze_run --since 10:30   # one run
+grep '\[strategy\]' data/sessions/trace_<name>_<ts>/run.log   # where Claude would have chosen otherwise
 ```
 
 Counts what failed and how often; read the SUSPECT lines first.

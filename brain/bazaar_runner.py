@@ -17,12 +17,13 @@ are needed.
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from brain import strategy_advice, strategy_questions
 from brain.activities.market import LookAtGood, SellHold
 from brain.activities.port import WaitAshore
 from brain.activities.world_map import ReadEventSchedule
@@ -49,6 +50,7 @@ class BazaarSale:
     port: str
     good: str
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    listed_until: Optional[float] = None     # the bazaar the run was planned for closes then
 
     status: str = RUNNING
     reason: str = ""
@@ -56,11 +58,13 @@ class BazaarSale:
     _pending: Any = None
     _category: str = ""
     _event: Any = None
+    _asked: list = field(default_factory=list)
 
     def next_goal(self, result: Optional[Any], state: Any) -> Optional[Any]:
         if self.status != RUNNING:
             return None
         if self._pending is None:
+            self._advice("event or market", strategy_questions.event_or_market)
             return self._ask(LookAtGood(self.good))
         status = getattr(result, "status", None)
         observed = getattr(result, "observed", None) or {}
@@ -73,6 +77,9 @@ class BazaarSale:
             self._category = str(observed.get("category") or "")
             if not self._category:
                 return self._keep(f"no {self.good} with a readable category on the Sell page")
+            if observed.get("index"):
+                self._advice("sell or schedule", strategy_questions.sell_or_schedule,
+                             index=observed["index"], least=MIN_INDEX)
             return self._ask(ReadEventSchedule())
         if isinstance(self._pending, ReadEventSchedule):
             return self._plan(observed.get("events") or ())
@@ -81,9 +88,22 @@ class BazaarSale:
                 self.status = DONE
                 self.reason = f"sold at the {self._category} bazaar in {self.port}"
                 logger.info(f"[bazaar] {self.reason}")
+                self._came_of()
                 return None
             return self._wait_until(self.clock() + _LOOK_AGAIN)
         return self._sell()                                      # the wait is over
+
+    def _advice(self, kind: str, question: Callable[..., dict], **known) -> None:
+        """Claude's view of it, asked and written down; what is done next does not depend on it."""
+        now = self.clock()
+        until = (datetime.fromtimestamp(self.listed_until, timezone.utc)
+                 if self.listed_until else None)
+        self._asked.append(strategy_advice.ask(kind, lambda: question(
+            good=self.good, port=self.port, now=now, listed_until=until, **known)))
+
+    def _came_of(self) -> None:
+        for ident in self._asked:
+            strategy_advice.came_of(ident, self.reason)
 
     # ── the decisions ────────────────────────────────────────────────────────
     def _plan(self, events) -> Optional[Any]:
@@ -128,4 +148,5 @@ class BazaarSale:
     def _keep(self, why: str) -> None:
         self.status, self.reason = FAILED, f"{why} — the {self.good} stays aboard, unsold"
         logger.warning(f"[bazaar] {self.reason}")
+        self._came_of()
         return None

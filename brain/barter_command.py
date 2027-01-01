@@ -303,7 +303,8 @@ def _two_days_record(cmd, times, rounds_a_day: int) -> dict:
     if times.bazaar_ends is not None:
         sail = sailing_time(*_way(village_position(cmd.village), port_position(cmd.tail_value)))
         latest = td.leave_by(times.bazaar_ends, sail).timestamp()
-    return {"reset": times.reset.timestamp(), "leave_by": latest, "rounds_a_day": rounds_a_day}
+    return {"reset": times.reset.timestamp(), "leave_by": latest, "rounds_a_day": rounds_a_day,
+            "bazaar_ends": times.bazaar_ends.timestamp() if times.bazaar_ends else None}
 
 
 def _where_from(from_port: Optional[str], here: Optional[dict]) -> Optional[str]:

@@ -175,6 +175,10 @@ from brain.barter_command import run_barter_command
 from brain import freeze_watch
 
 freeze_watch.start()
+if not dry_run:
+    from brain import strategy_advice
+    strategy_advice.start(session_dir.name if session_dir else "untraced")
+result = {}
 try:
     result = run_barter_command(command,
                                 cargo_capacity=_int_flag("capacity"),
@@ -185,6 +189,8 @@ try:
                                 from_port=_str_flag("from"),
                                 dry_run=dry_run)
 finally:
+    if not dry_run:
+        strategy_advice.finish({k: result.get(k) for k in ("ok", "step", "reason")})
     if trace:
         from actions import action_trace
         done = action_trace.stop()

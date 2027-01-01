@@ -159,6 +159,7 @@ class TwoDayBarter:
     reset: float                             # `time.time()` stamps, all three
     entered: float = 0.0                     # when the fleet last entered the village; 0: unknown
     leave_by: Optional[float] = None
+    bazaar_ends: Optional[float] = None      # for the sale at the end, see `BazaarSale.listed_until`
     rounds_a_day: int = 7
     supply_days: Optional[float] = None      # what the mission carries, see `Barter`
     clock: Callable[[], float] = time.time

@@ -453,7 +453,8 @@ def _run(cmd, entry, here, dry_run, capacity, from_port) -> dict:
     if cmd.two_days:
         ends = ready.times.bazaar_ends
         two_days = {"reset": ready.times.reset.timestamp(), "rounds_a_day": ready.rounds_a_day,
-                    "leave_by": td.leave_by(ends, ready.home).timestamp() if ends else None}
+                    "leave_by": td.leave_by(ends, ready.home).timestamp() if ends else None,
+                    "bazaar_ends": ends.timestamp() if ends else None}
     record = {"command": _which(cmd), "plan": asdict(ready.plan), "route": ready.route, "stage": 0,
               "two_days": two_days, "grades": grades, "kept_days": ready.kept_days}
     return {**_go(cmd, entry, ready.plan, record, 0), "chain": ready, "chain_text": describe(cmd, ready)}
@@ -542,7 +543,8 @@ def way_home(cmd, entry: dict, route: str, marks: Optional[dict] = None) -> WayH
     sale = None
     if cmd.bazaar:
         from brain.bazaar_runner import BazaarSale
-        sale = BazaarSale(port=cmd.tail_value, good=cmd.good)
+        two_days = ((mission_progress.current() or {}).get("chain") or {}).get("two_days") or {}
+        sale = BazaarSale(port=cmd.tail_value, good=cmd.good, listed_until=two_days.get("bazaar_ends"))
     elif cmd.tail_kind == "sail":
         from brain.activities.market import SellHold
         from brain.mission_runner import _OneGoalLeg

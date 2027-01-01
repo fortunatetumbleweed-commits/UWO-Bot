@@ -114,6 +114,7 @@ _SURELY_FRIENDLY = 91_500
 # negotiated one 61 s (5 of them, and 111 for the one that was still being learned).
 PLAIN_ROUND_S = 46
 NEGOTIATED_ROUND_S = 65
+_CLOSE_CALL = 2                 # rounds still in time at which "another one, or leave?" is a question
 
 
 class VillageActivity:
@@ -188,6 +189,8 @@ class VillageActivity:
         self._next_round_makes = 0
         # The goal's own two-day fields, and the rounds there is still time for (None: no hurry).
         self._rounds_later, self._leave_by, self._in_time = 0, None, None
+        # What was asked about the next round, and the materials as read then.
+        self._asked_at_tap, self._materials_before = None, []
         self._goal_key = None
         self._selects = 0
         self._forget_the_negotiating()
@@ -491,6 +494,7 @@ class VillageActivity:
             return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
         negotiate = goal.needs_grade is None and self._may_negotiate()
         self._in_time = self._rounds_in_time(negotiate)
+        self._ask_about_another_round(goal, panel, negotiate)
         if self._in_time == 0:
             return self._done(goal, "no time for another round before the fleet has to leave")
         # READ IT NOW, WHILE THE PANEL IS THE FRONT WINDOW. If this exchange fills the hold
@@ -718,6 +722,24 @@ class VillageActivity:
         a_round = NEGOTIATED_ROUND_S if negotiate else PLAIN_ROUND_S
         return max(0, int((self._leave_by - time.time()) // a_round))
 
+    def _ask_about_another_round(self, goal: Barter, panel, negotiate: bool) -> None:
+        """Claude's view of it, beside the rule's (`brain.strategy_advice`): once a round, and only
+        when the clock is close enough to matter."""
+        if self._in_time is None or self._in_time > _CLOSE_CALL or self._asked_at_tap == self._taps:
+            return
+        from brain import strategy_advice, strategy_questions
+        from brain.two_day_barter import MARGIN
+        self._asked_at_tap = self._taps
+        reading = self._reading()
+        have = [f"{m.label} {m.have}/{m.need}" for m in getattr(reading, "materials", None) or []]
+        before, self._materials_before = self._materials_before, have
+        strategy_advice.ask("another round", lambda: strategy_questions.another_round(
+            good=goal.good, in_time=self._in_time, now=time.time(), leave_by=self._leave_by,
+            round_s=NEGOTIATED_ROUND_S if negotiate else PLAIN_ROUND_S,
+            margin_s=MARGIN.total_seconds(), rounds_played=self._taps,
+            brings=getattr(reading, "output_quantity", None),
+            funded=getattr(panel, "rounds_remaining", None), materials=have, before=before))
+
     def _rounds_after_this(self) -> Optional[int]:
         """Rounds the day still allows once this one is played. None when the strip is unread.
 
@@ -925,7 +947,8 @@ class VillageActivity:
                                          last_round=self._is_last_round(pending),
                                          rounds_after=self._rounds_after,
                                          spare=self._spare, to_come=self._to_come(),
-                                         supply_days=goal.supply_days, keep=goal.keep))
+                                         supply_days=goal.supply_days, keep=goal.keep,
+                                         leave_by=self._leave_by))
         jettison(pending)
         return ActivityResult(WORKING, {"rounds_committed": self._committed,
                                         "rounds_left": self._rounds_after,
@@ -1254,7 +1277,7 @@ def _default_commit(before_state=None) -> dict:
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
                       last_round: Optional[bool] = None, spare=None,
                       supply_days: Optional[float] = None, rounds_after: Optional[int] = None,
-                      keep: tuple = (), to_come: int = 0):
+                      keep: tuple = (), to_come: int = 0, leave_by: Optional[float] = None):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
     (user, 2026-12-31): supply first, down to what the longest leg needs; then what no barter
     here uses; then the materials no round can use; abandon barter goods only after both. Barter goods fetch very high profit, so
@@ -1275,11 +1298,23 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
     def jettison(pending: int) -> dict:
         from actions.overflow_dialog import clear_overflow
         from brain.supply_planner import VILLAGE_LEG_RESERVE_DAYS, supply_needed_each
+        from brain import strategy_advice, strategy_questions
         reserve = supply_needed_each(supply_days or VILLAGE_LEG_RESERVE_DAYS)
+        asked = []
+
+        def on_choice(plan, found):
+            now = time.time()
+            asked.append(strategy_advice.ask("full hold", lambda: strategy_questions.full_hold(
+                good=good, pending=pending, to_come=to_come, rounds_after=rounds_after,
+                last_round=last_round, spare=spare, needs=needs_per_round, reserve=reserve,
+                plan=plan, found=found, now=now, leave_by=leave_by)))
+
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
                              rounds_after=rounds_after, keep=keep, to_come=to_come,
-                             reserves={"water": reserve, "food": reserve})
+                             reserves={"water": reserve, "food": reserve}, on_choice=on_choice)
+        for ident in asked:
+            strategy_advice.came_of(ident, {k: res.get(k) for k in ("discarded", "sacrificed", "reason")})
         if res.get("sacrificed"):
             logger.warning(f"[village] {res['sacrificed']} unit(s) of {good} given up — the "
                            "supply reserve could not be preserved any other way")
