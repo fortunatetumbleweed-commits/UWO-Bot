@@ -100,3 +100,38 @@ def test_every_sell_page_teaches_a_price():
     assert prices.expected("Guinea Pig", "Banjarmasin") == 56_060
     assert prices.expected("Guinea Pig", "Barrow") == 53_692             # not seen there: the least elsewhere
     assert not prices.seen_at("Guinea Pig", "Barrow") and prices.expected("Pipe", "Suez") is None
+
+
+# ── what the cargo sells for elsewhere, on the world map ─────────────────────
+
+def _el(label, cx, cy):
+    return NS(label=label, cx=cx, cy=cy)
+
+
+# As the parser read it near Edo on 2027-01-01, its "105%6" included.
+TRADE_INFO = [_el("Trade Info", 2078, 143), _el("Recommended Market: Sakai", 2077, 205), _el("1,509", 2291, 312),
+              _el("Owned Trade Goods Recommendation", 2085, 500), _el("Guinea Pig", 2076, 584), _el("5,020", 2290, 603),
+              _el("icon", 2161, 670), _el("icon", 2106, 671), _el("Chang'an", 2001, 675), _el("105%6", 2041, 717),
+              _el("79,305(+74,285)", 2228, 717), _el("Booming Notice", 1932, 792), _el("Kilwa", 2080, 920)]
+NOTHING = [*TRADE_INFO[:4], _el("No Trade Goods in Cargo Hold.", 2078, 584), _el("No Cities Available", 2079, 699),
+           *TRADE_INFO[-2:]]
+
+
+def _look(monkeypatch, els):
+    from brain.activities.world_map import ReadCargoPrice, WorldMapActivity
+    monkeypatch.setattr("vision.omniparser.parse_fast_cached", lambda *_a, **_k: els)
+    act = WorldMapActivity(capture_fn=lambda: object())
+    act._tap_at = lambda *_a: pytest.fail("the arrow beside the port sets sail")
+    return act._read_the_cargo_price(ReadCargoPrice())
+
+
+def test_the_map_says_what_the_cargo_brings_elsewhere(monkeypatch):
+    assert _look(monkeypatch, TRADE_INFO).status == "finished"
+    assert prices.expected("Guinea Pig", "Chang'an") == round(79_305 / 1.05)
+
+
+def test_an_empty_hold_has_no_price_and_a_misread_one_is_not_kept(monkeypatch):
+    assert _look(monkeypatch, NOTHING).status == "finished"
+    wrong = [_el("19,305(+74,285)", e.cx, e.cy) if "(" in e.label else e for e in TRADE_INFO]
+    assert _look(monkeypatch, wrong).status == "unread"
+    assert prices.PRICES.rows() == []

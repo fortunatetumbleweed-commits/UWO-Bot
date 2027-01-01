@@ -140,6 +140,21 @@ class ReadBoomOffer:
 
 
 @dataclass(frozen=True)
+class ReadCargoPrice:
+    """Where the game would sell a good aboard and for how much, kept for the planner (`brain.prices`)."""
+    kind: str = "trade"
+    where: str = ""
+
+    def __str__(self) -> str:
+        return "read what the cargo sells for elsewhere"
+
+    @property
+    def reached_by(self) -> str:
+        return "the Trade tab, whose Trade Info panel names it under 'Owned Trade Goods Recommendation'; " \
+               "nothing in the panel is tapped, its arrows set sail at once"
+
+
+@dataclass(frozen=True)
 class MoveViaLocationInfo:
     """Depart to `where` through a city pin's Location Info panel.
 
@@ -267,7 +282,8 @@ class WorldMapActivity:
                       "edge comes out from under it"}
     _zoom = 1.0                # how much larger than the normal level the map is shown
     _tab_taken: Optional[str] = None
-    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, CheckForBoom, ReadBoomOffer, MoveViaLocationInfo,
+    GOALS: tuple = (ChooseDestination, RemoteCheck, ReadEventSchedule, CheckForBoom, ReadBoomOffer, ReadCargoPrice,
+                    MoveViaLocationInfo,
                     FindLowPort, PlanRoute)
 
     _TAB_FOR = {"port": "port", "village": "explore", "route": "route", "trade": "trade"}
@@ -489,6 +505,8 @@ class WorldMapActivity:
             return self._look_for_a_boom(goal)
         if isinstance(goal, ReadBoomOffer) and local in self._BOOM_CONTEXTS:
             return self._read_the_boom_offer(goal)
+        if isinstance(goal, ReadCargoPrice) and local in self._BOOM_CONTEXTS:
+            return self._read_the_cargo_price(goal)
 
         if in_reach and local != _ctx.EVENT_SCHEDULE:
             return self._open_the_schedule(goal)
@@ -1101,6 +1119,19 @@ class WorldMapActivity:
                                   detail=f"the boom's {window or 'notice'} could not be read")
         self._tap_at(at.cx, at.cy)
         return ActivityResult(WORKING, {"did": did}, detail=str(goal))
+
+    def _read_the_cargo_price(self, goal) -> ActivityResult:
+        from types import SimpleNamespace
+        from brain import prices
+        from vision.omniparser import parse_fast_cached
+        from vision.trade_info_reader import read_recommendation
+        seen = read_recommendation(parse_fast_cached(self._frame()))
+        if seen is None:
+            return ActivityResult(UNREAD, {"state": "world_map"}, detail="the Trade Info panel could not be read")
+        if seen.port:
+            logger.info(f"[world_map] the game would sell {seen.good} at {seen.port}: {seen.price:,} at {seen.index}%")
+            prices.keep([SimpleNamespace(name=seen.good, sell_price=seen.price, index_pct=seen.index)], seen.port)
+        return ActivityResult(FINISHED, {"sells": vars(seen)}, detail=str(goal))
 
     def _open_the_schedule(self, goal) -> ActivityResult:
         """The map with nothing on it: press the schedule's button, or report what it said.

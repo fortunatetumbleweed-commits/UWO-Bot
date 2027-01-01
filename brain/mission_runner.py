@@ -1543,7 +1543,14 @@ class MissionRunner:
         fleet is not there."""
         if self._from or self._last_world != "village" or not self._at_the_last_village():
             return None
-        return [_ByWhatIsAboard(lambda days: self._ways_from_the_last_village(place, days))]
+        return [_ByWhatIsAboard(lambda days: [
+            *self._look_at_the_prices(), *self._ways_from_the_last_village(place, days)])]
+
+    def _look_at_the_prices(self) -> list:
+        """With goods of an earlier stage aboard, the map that is opened to sail says what they bring elsewhere
+        (user, 2027-01-01: "that page can be checked both in port or sailing")."""
+        from brain.activities.world_map import ReadCargoPrice
+        return [_OneGoalLeg(ReadCargoPrice(), support=True)] if self.chain and self.chain.came_from else []
 
     def _ways_from_the_last_village(self, place: str, aboard: Optional[float]) -> list:
         """Straight there when what is aboard lasts the way, else by a port on the way that it
@@ -1667,7 +1674,7 @@ class MissionRunner:
                 more = None if self.output is None else max(
                     0, round(self.output * _NEGOTIATED) - aboard)
                 to_village = [_RoomForGoods(more, aboard, self._days_out_and_back(p["village"], back)),
-                              *to_village]
+                              *self._look_at_the_prices(), *to_village]
             if self.two_days or self.chain:
                 return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],
