@@ -116,7 +116,7 @@ def test_the_menu_is_opened_when_the_page_is_not_up(monkeypatch):
     ("50", BLUE_GEM, True), ("50", UNKNOWN, False), ("50", RED_GEM, False)])
 def test_the_question_may_not_change_the_currency(monkeypatch, label, kind, ok):
     monkeypatch.setattr("vision.region_detectors.gifting.currency_in", lambda f, box: kind)
-    el = NS(label=label, x1=0, y1=0, x2=9, y2=9)
+    el = NS(label=label, x1=0, y1=0, x2=9, y2=9, element_type="button")
     pays = wd.WorkInHand("gift", "", "", paid_in=BLUE_GEM)
     assert wd.WorkDialogs._payable(pays, el, None) is ok
     assert wd.WorkDialogs._payable(wd.WorkInHand("talk", "", ""), el, None)      # other work is as before

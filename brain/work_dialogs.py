@@ -34,6 +34,7 @@ from brain.unknown_screens import (_controls, _lesson_from, _lines, _listed_cont
 LEARNED_DIR = Path(__file__).resolve().parents[1] / "memory/knowledge/learned_work"
 
 _MAX_STEPS = 10           # controls pressed and looks waited for one piece of work
+_BESIDE = 150             # px each side of a control's words, where a price's gem would be
 _MAX_PRESSES = 2          # the same control on a screen that did not change
 
 PRESS, WAIT, BACK_OUT = "tap_control", "wait", "back_out"
@@ -71,7 +72,8 @@ Answer these:
     wait          something is still playing or loading
     back_out      the work cannot be done here as it was asked. Give the control that leaves
                   without committing to anything (Cancel, or the close X) in control_id
-- control_id: the id of that control, or "" for wait.
+- control_id: the id of that control, or "" for wait. When the control is plainly on the screen but
+  is not among the CONTROLS, give the id of the LINE written on it ("L12"). Do not wait for it.
 - control: what the control is, in a few words.
 - uses_up: what pressing it uses up or commits to: "nothing", "only_what_the_work_may_use",
   "ducats", "blue_gems", "red_gems" or "something_else".
@@ -141,7 +143,7 @@ class WorkDialogs:
         if same and self._steps:
             last = self._steps[-1]
             if self._presses < _MAX_PRESSES:
-                el = find_control(last, lines, controls)
+                el = find_control(last, lines, controls + _written(lines))
                 if el is not None:
                     return self._press(last, el, frame, again=True)
             trouble = f"Pressing {last['control']} changed nothing on this screen."
@@ -150,7 +152,7 @@ class WorkDialogs:
         at = len(self._steps)
         if not trouble and at < len(self._known) and matches(self._known[at], lines):
             step = self._known[at]
-            el = find_control(step, lines, controls)
+            el = find_control(step, lines, controls + _written(lines))
             if el is not None and self._allowed(el, lines) and self._payable(work, el, frame):
                 logger.info(f"[work] {step['name']}: known from before — {step['control']}")
                 return self._press(step, el, frame)
@@ -191,8 +193,9 @@ class WorkDialogs:
                 and answer["uses_up"].replace("_gems", " gem") != work.paid_in:
             logger.warning(f"[work] REFUSING {answer['control']}: it uses up {answer['uses_up']}")
             return self._leave(work, frame, lines, controls)
-        step = _lesson_from({**answer, "name": _safe_name(answer["name"])}, lines, controls)
-        el = _by_id(answer["control_id"], controls)
+        el = _by_id(answer["control_id"], controls, lines)
+        step = _lesson_from({**answer, "name": _safe_name(answer["name"]), "control_id": "C0"},
+                            lines, [el]) if el is not None else None
         if step is None or el is None or not self._allowed(el, lines) \
                 or not self._payable(work, el, frame):
             return self._leave(work, frame, lines, controls)
@@ -214,7 +217,7 @@ class WorkDialogs:
         from actions import ui
         from brain.commit_actions import has_positive_background
         work.given_up = True
-        named = _by_id(control_id, controls)
+        named = _by_id(control_id, controls, lines)
         ways = ([named] if named is not None else []) + [
             e for e in controls if _norm(e.label) in _WAY_OUT]
         for el in ways:
@@ -244,7 +247,10 @@ class WorkDialogs:
         # Clear of the rim: what is behind the button shows round it, and a crewmate's red clothes
         # round the "Yes." of the frame of 2026-08-14 were taken for a red gem.
         rim = int(0.15 * (el.y2 - el.y1))
-        kind = currency_in(frame, (el.x1 + rim, el.y1 + rim, el.x2 - rim, el.y2 - rim))
+        box = (el.x1 + rim, el.y1 + rim, el.x2 - rim, el.y2 - rim)
+        if el.element_type == "text":             # only its words were found: look beside them too
+            box = (el.cx - _BESIDE, el.y1, el.cx + _BESIDE, el.y2)
+        kind = currency_in(frame, box)
         if kind == RED_GEM or (re.search(r"\d", el.label or "") and kind != work.paid_in):
             logger.warning(f"[work] REFUSING to press {el.label!r}: its price is in {kind}, "
                            f"not in {work.paid_in}")
@@ -252,8 +258,18 @@ class WorkDialogs:
         return True
 
 
-def _by_id(control_id: str, controls: list):
-    return {f"C{i}": e for i, e in enumerate(controls)}.get(control_id)
+def _written(lines: list) -> list:
+    """Each line of text as something to press, for a control the parse saw only the words of.
+
+    Live 2026-12-31: a see-through "Yes." over a busy picture came back as text and no button, twice
+    running, so the right answer was refused and the work was given up."""
+    from vision.omniparser import DetectedElement
+    return [DetectedElement(t, "text", x - 30, y - 12, x + 30, y + 12) for t, x, y in lines]
+
+
+def _by_id(control_id: str, controls: list, lines: list):
+    return {**{f"C{i}": e for i, e in enumerate(controls)},
+            **{f"L{i}": e for i, e in enumerate(_written(lines))}}.get(control_id)
 
 
 def _load(name: str) -> list:

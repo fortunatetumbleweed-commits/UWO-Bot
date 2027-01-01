@@ -103,6 +103,35 @@ class TestLearning(_Case):
         self.assertIn("changed nothing", self.asked[1])
 
 
+class TestAControlSeenOnlyAsItsWords(_Case):
+    """Live 2026-12-31: the "Yes." of a gift was see-through over a crewmate, and came back as text."""
+
+    def setUp(self):
+        super().setUp()
+        self.screen = (_ONE[0] + [("Yes.", 500, 300)], [_el("Gifting", 800, 300)])
+
+    def test_it_is_pressed_by_its_line_and_learned(self):
+        learner, work = self.learner(_answer("L2")), self.work()
+        learner.step(_STATE, work)
+        work.done = True
+        learner.settle()
+        self.learner().step(_STATE, self.work())          # asks nobody
+        self.assertEqual(self.pressed, ["Yes.", "Yes."])
+        self.assertEqual(len(self.asked), 1)
+
+    def test_an_id_that_is_neither_presses_nothing(self):
+        self.assertIsNone(self.learner(_answer("L9")).step(_STATE, self.work()))
+        self.assertEqual(self.pressed, [])
+
+    def test_a_price_beside_the_words_still_refuses_it(self):
+        from vision.region_detectors.canal_office import RED_GEM
+        work = wd.WorkInHand("gift", "", "", paid_in="Friendship Token")
+        with patch("vision.region_detectors.gifting.currency_in", return_value=RED_GEM) as looked:
+            self.assertIsNone(self.learner(_answer("L2")).step(_STATE, work))
+        self.assertEqual(looked.call_args[0][1], (350, 288, 650, 312))
+        self.assertEqual(self.pressed, [])
+
+
 class TestWhatIsRefused(_Case):
 
     def test_gems_and_ducats_are_not_spent_whatever_the_answer_says(self):
