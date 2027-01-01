@@ -92,12 +92,18 @@ class SellHold:
     """Sell what is profitable, protecting `exclude`.
 
     `only` names the goods to sell and leaves the rest alone; `min_index` sells them at that price
-    index or above and not below it. Together they are a sale at a bazaar."""
+    index or above and not below it. Together they are a sale at a bazaar.
+
+    `everything` is the last stop of a voyage (user, 2026-12-31): no barter still needs the materials, and
+    a hold that is empty is worth more than the loss on a few of them."""
     exclude: tuple = ()
     only: tuple = ()
     min_index: Optional[int] = None
+    everything: bool = False
 
     def __str__(self) -> str:
+        if self.everything:
+            return "sell everything in the hold"
         if self.only:
             return (f"sell {', '.join(self.only)}"
                     + (f" at {self.min_index}% or more" if self.min_index else ""))
@@ -234,7 +240,7 @@ class MarketActivity:
             return self._buy_toward(goal, port)
         if isinstance(goal, (FreeHold, SellHold)):
             return self._sell_off(getattr(goal, "keep", None) or getattr(goal, "exclude", ()),
-                                  port, clear=isinstance(goal, FreeHold))
+                                  port, clear=isinstance(goal, FreeHold) or getattr(goal, "everything", False))
         if isinstance(goal, TrimHold):
             return self._trim_to(goal, port)
         return ActivityResult(BLOCKED, {}, detail=f"the market cannot serve {goal!r}")

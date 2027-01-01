@@ -72,12 +72,22 @@ class AClearOutUsesLoadAll(unittest.TestCase):
         load_all, one = [(1560, 1009)], [(571, 315)]
         for goal, wanted, more_below, taps in (
                 (SellHold(exclude=("Water", "Food")), goods, True, load_all),
+                (SellHold(everything=True), goods, True, load_all),
                 (SellHold(exclude=("Ebony",)), goods, False, load_all),
                 (SellHold(exclude=("Ebony",)), goods, True, one),         # Ebony may lie below
                 (SellHold(exclude=("Pipe",)), goods[:2], False, one),
                 (SellHold(only=("Pipe",)), goods[:1], False, one)):
             with self.subTest(goal=str(goal), more_below=more_below):
                 self.assertEqual(self._run(goal, wanted, page=goods, more_below=more_below)[1], taps)
+
+    def test_the_last_stop_sells_leftovers_at_a_loss_too(self):
+        from brain.activities.market import SellHold
+        from brain.activities.market_sell import selection_for
+        ebony, pipe = _good("Ebony", 571, 315), _good("Pipe", 1007, 316)
+        ebony.profit_per_unit, ebony.is_loss = -92, True
+        with mock.patch("actions.sell_goods._is_loss", lambda g: g.profit_per_unit < 0):
+            self.assertEqual(selection_for(SellHold(), [ebony, pipe]), [pipe])
+            self.assertEqual(selection_for(SellHold(everything=True), [ebony, pipe]), [ebony, pipe])
 
     def test_no_load_all_button_falls_back_to_staging(self):
         from brain.activities.market import FreeHold

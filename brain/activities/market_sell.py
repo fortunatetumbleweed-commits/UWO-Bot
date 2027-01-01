@@ -59,7 +59,8 @@ def _wants_the_whole_hold(goal, wanted=(), goods=(), more_below: bool = True) ->
     """A clear-out that keeps nothing, or a sale of every good the hold shows: Load All. A sale that
     protected Water and Food, which this page never lists, sold seven goods in seven sales, over a
     minute each (user, 2026-12-31: "should just sell all at once")."""
-    if type(goal).__name__ == "FreeHold" and not tuple(getattr(goal, "keep", ()) or ()):
+    if getattr(goal, "everything", False) \
+            or type(goal).__name__ == "FreeHold" and not tuple(getattr(goal, "keep", ()) or ()):
         return True
     if not 1 < len(goods) == len(wanted):
         return False
@@ -82,7 +83,7 @@ def selection_for(goal: Any, goods: Sequence) -> list:
     """The goods this goal wants sold, from a page reading. The existing chooser."""
     from actions.sell_goods import select_sellable
     kind = type(goal).__name__
-    if kind == "FreeHold":
+    if kind == "FreeHold" or getattr(goal, "everything", False):
         return list(select_sellable(goods, "clear", list(getattr(goal, "keep", ()) or ()),
                                     None, None))
     if tuple(getattr(goal, "only", ()) or ()):

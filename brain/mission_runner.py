@@ -1363,7 +1363,7 @@ class MissionRunner:
         if p.get("bazaar"):
             from brain.bazaar_runner import BazaarSale
             return BazaarSale(port=p["sell_port"], good=p.get("good") or self.good)
-        return _OneGoalLeg(SellHold(exclude=tuple(self.keep)))
+        return _OneGoalLeg(SellHold(everything=True))
 
     def _carried(self) -> float:
         """The days of supply the leg can count on: what the village left room for, what the command
@@ -1625,7 +1625,7 @@ class MissionRunner:
                 needs_grade=self.chain.grade if self.chain else None)))]
         if leg.kind == "sail_route":
             return [_VoyageStep(p["route"], kind="route"),
-                    _OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
+                    _OneGoalLeg(SellHold(everything=True))]
         if leg.kind == "sail_to_sell":
             before = [self._boom_still_on(p)] if p.get("boom") else []
             if self._from:
@@ -1638,7 +1638,7 @@ class MissionRunner:
                         self._sale(p)]
             return [*before, _VoyageStep(p["sell_port"]), self._sale(p)]
         if leg.kind == "sell":
-            return [_OneGoalLeg(SellHold(exclude=tuple(self.keep)))]
+            return [_OneGoalLeg(SellHold(everything=True))]
         if leg.kind == "supply_verify":
             # "Can this leg be supplied at all? A port can; being adrift or in a building
             # cannot." That is what a successful hold read establishes — the fleet panel

@@ -546,7 +546,7 @@ def way_home(cmd, entry: dict, route: str, marks: Optional[dict] = None) -> WayH
     elif cmd.tail_kind == "sail":
         from brain.activities.market import SellHold
         from brain.mission_runner import _OneGoalLeg
-        sale = _OneGoalLeg(SellHold(exclude=("Water", "Food")))
+        sale = _OneGoalLeg(SellHold(everything=True))
     return WayHome(cmd.village, cmd.good, cmd.tail_value, route, entry["to"], sale,
                    cmd.supply_days or _LEG_DAYS, marks=dict(marks or {}))
 
