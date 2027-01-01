@@ -30,6 +30,7 @@ from brain.boom_watch import GAME_DAYS, sailing_time
 
 _PLANNED = Path(__file__).resolve().parents[1] / "memory/knowledge/world_map/planned_routes.json"
 _A_DAY_SPARE = 1.0            # supplies beyond the longest leg, for a slow voyage
+_ON_THE_WAY = 1.0             # days: how far out of the way a port to sell at may be
 _LEG_DAYS = 12                # what the fleet carries when the command does not say
 _THIN = 4.0                   # a stop at a port whose shelf is scarce takes this many times as long
 
@@ -210,6 +211,8 @@ def _plan(cmd, offers: dict, rounds_a_day: int, capacity: int, start: Optional[s
                       kept_days=kept, sources=_sources(offers), start=_where(start) if start else None,
                       where=_where, days=voyage_days, slow=_slow,
                       low_yield=td.LOW_YIELD if cmd.two_days else 1.0)
+    if not cmd.two_days and cmd.tail_value:             # over two days the clock decides, not the load
+        plan = _fuller(cmd, plan, kept)
     ready = _Ready(plan, kept, rounds_a_day=rounds_a_day or MAX_DAILY_BARTER_ROUNDS)
     days = [s.days for s in plan.stops]
     if start and None not in days:
@@ -227,6 +230,50 @@ def _plan(cmd, offers: dict, rounds_a_day: int, capacity: int, start: Optional[s
             when = "" if ready.times.verdict == td.STOP else _when_to_start(ready.trip)   # it says so itself
             ready.problems.append(f"not now: {ready.times.why}" + (f". {when}" if when else ""))
     return ready
+
+
+def _fuller(cmd, plan: ChainPlan, kept: float) -> ChainPlan:
+    """More rounds at the villages on the way, what is over sold at a port on it (`brain.voyage_planner`)."""
+    from brain import prices, voyage_planner
+    from brain.canals import voyage_days
+    from brain.route_stops import one_stop, ports_on_the_way
+    from brain.supply_planner import PER_DAY_EACH
+    last, before = plan.stops[-1], plan.stops[-2]
+    hops = []
+    if before.stage is not None:                        # no port between the last two villages
+        on_it = ports_on_the_way(_where(before.place), _where(last.place), _ON_THE_WAY)
+        known = [p for _d, p in on_it if any(prices.seen_at(s.good, p) for s in plan.stages[:-1])]
+        hops = list(dict.fromkeys([p for _d, p in on_it[:1]] + known[:2]))
+    asked: dict = {}
+
+    def lasts(a: str, b: str, days: float) -> bool:
+        """Do these days of supply reach the next stop, or a port on the way that loads as many again?"""
+        from brain.sea_distance import days_to_carry
+        key = a, b, int(days)
+        if key not in asked:
+            carry = days_to_carry(_where(a), _where(b))
+            asked[key] = carry is None or carry <= days or one_stop(
+                _where(a), _where(b), days, 0.0, _ON_THE_WAY, first=days) is not None
+        return asked[key]
+
+    def can_sail(p: ChainPlan) -> bool:
+        return all(lasts(a.place, b.place, (p.capacity - a.goods) / (2 * PER_DAY_EACH))
+                   for a, b in zip(p.stops, p.stops[1:]))
+
+    days = [s.days or 0.0 for s in plan.stops]
+    minutes = (sailing_time(sum(days), len(days) + len(plan.stages) - 1)
+               + sum(s.rounds for s in plan.stages) * td.A_ROUND).total_seconds() / 60
+    found = voyage_planner.ways(plan, kept, prices.expected, cmd.tail_value, known=prices.seen_at, hops=hops,
+                                a_round=td.A_ROUND.total_seconds() / 60,
+                                a_stop=sailing_time(0.0).total_seconds() / 60)
+    way = voyage_planner.choose(found, minutes, can_sail)
+    if way is None or not (way.more or way.sold):
+        return plan
+    here = None
+    for stop, old in zip(way.plan.stops, [*plan.stops, None]):
+        stop.days = old.days if old is not None and old.place == stop.place else voyage_days(here, _where(stop.place))
+        here = _where(stop.place)
+    return way.plan
 
 
 def _when_to_start(trip: Optional[timedelta]) -> str:
@@ -250,7 +297,8 @@ def describe(cmd, ready: _Ready) -> str:
     for n, s in enumerate(plan.stops, 1):
         spent += sailing_time(s.days or 0.0)
         if s.stage is None:
-            what = "buy " + ", ".join(f"{q:,} {m}" for m, q in s.buys.items())
+            what = "; ".join(f"{does} " + ", ".join(f"{q:,} {m}" for m, q in of.items())
+                             for does, of in (("buy", s.buys), ("sell", s.sells)) if of)
         else:
             st = plan.stages[s.stage]
             what = (f"barter {st.rounds} round(s): " + ", ".join(f"{q:,} {m}" for m, q in st.takes.items())
@@ -580,6 +628,8 @@ def stage_mission(cmd, entry, plan: ChainPlan, i: int, record: dict, seen: Optio
     for t in graph:
         t.deps = tuple(d for d in t.deps if d not in drop)
         t.done = t.id in (seen.get("gathered") or ())
+        if t.kind == "gather" and not t.params["orders"]:
+            t.params["only_sells"] = True
 
     def kept_at(village: str) -> float:
         return max(MIN_SUPPLY_DAYS, days_to_a_harbour(village) + _A_DAY_SPARE)

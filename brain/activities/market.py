@@ -447,6 +447,7 @@ class MarketActivity:
         try:
             from actions.sell_goods import _sell_page
             goods = _sell_page(self._frame()) or []
+            self._state.page = goods
             owned = {str(getattr(g, "name", "")).strip().lower(): int(getattr(g, "owned_qty", 0) or 0)
                      for g in goods if getattr(g, "owned_qty", None) is not None}
             if owned:
@@ -463,6 +464,15 @@ class MarketActivity:
         return led
 
     def _on_sell_page(self, goal: Any, port: str) -> ActivityResult:
+        """The page is read for the amounts; what the goods bring here is on it too (`brain.prices`)."""
+        from brain import prices
+        self._state.page = None
+        try:
+            return self._work_the_sell_page(goal, port)
+        finally:
+            prices.keep(self._state.page, port)
+
+    def _work_the_sell_page(self, goal: Any, port: str) -> ActivityResult:
         if isinstance(goal, Hold):
             # WE ARE ON THE PAGE THE HOLD IS LEGIBLE ON, so read it here — the grid is in
             # front of us and this is the only screen that prints a per-good owned count.

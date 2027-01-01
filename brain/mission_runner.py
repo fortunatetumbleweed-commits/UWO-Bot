@@ -1624,6 +1624,11 @@ class MissionRunner:
             # a known Iron source, with Iron on the shelf — it bought only the Matchlock Gun
             # it had been assigned and left the Iron behind.
             wanted = self._everything_still_wanted()
+            if p.get("only_sells"):
+                # A PORT CALLED AT TO SELL (`brain.voyage_planner`): the trim after the gathers does it.
+                return (self._from_the_last_village(p["port"])
+                        or self._direct_if_supplied(p["port"], [_VoyageStep(p["port"])],
+                                                    [self._voyage_to(p["port"])]))
             return [*(self._from_the_last_village(p["port"])
                       or self._direct_if_supplied(p["port"], [_VoyageStep(p["port"])],
                                                   [self._voyage_to(p["port"])])),

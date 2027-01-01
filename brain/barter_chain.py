@@ -70,6 +70,7 @@ class Stop:
     stage: Optional[int] = None                  # at a village: which stage is played
     days: Optional[float] = None                 # by sea from the stop before; None: not measured
     aboard: dict = field(default_factory=dict)   # leaving it
+    sells: dict = field(default_factory=dict)    # at a port: what no later stage takes (`brain.voyage_planner`)
 
     @property
     def goods(self) -> int:
@@ -91,13 +92,20 @@ class ChainPlan:
         return self.stops[at[i - 1] + 1 if i else 0:at[i]]
 
     def keep_from(self, i: int) -> dict:
-        """{material: units} that the stages from `i` on take of what is bought at ports."""
+        """{material: units} that the stages from `i` on take of what is bought at ports, and of the goods
+        whose rest is sold on the way to stage `i`."""
         out: dict = {}
         for st in self.stages[i:]:
             for m, q in st.takes.items():
                 if m in self.buys:
                     out[m] = out.get(m, 0) + q
-        return {m: min(self.buys[m], _with_margin(q, self._a_round(m))) for m, q in out.items()}
+        keep = {m: min(self.buys[m], _with_margin(q, self._a_round(m))) for m, q in out.items()}
+        return {**keep, **{g: self.kept_of(g, i) for s in self.segment(i) for g in s.sells}}
+
+    def kept_of(self, good: str, i: int) -> int:
+        """What has to stay aboard of a good an earlier stage made, for the stages from `i` on."""
+        need = sum(s.takes.get(good, 0) for s in self.stages[i:])
+        return _with_margin(need, self._a_round(good)) if need else 0
 
     def _a_round(self, material: str) -> int:
         return min(s.offer.materials[material] for s in self.stages if material in s.offer.materials)

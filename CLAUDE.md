@@ -741,6 +741,11 @@ Detail:
 - **★ Booms (BUILT 2026-12-27; none caught live yet)** → `docs/trade_system.md`.  `python run_boom.py`
   looks, `--plan` prices, `--catch` goes: buy the good at a port or barter it at a village, look again
   before the last voyage, and sell at 500% or more or not at all.  `brain/boom_catch.py`.
+- **★ The voyage planner, and prices learned on the way (BUILT 2027-01-01, not sailed yet)** →
+  `docs/voyage_planner.md`.  A barter in stages plays more rounds at the early villages and sells the rest at a
+  port on the way, when that earns more per hour: `brain/voyage_planner.py` lists the ways and picks one (an AI
+  model may pick later), `brain/prices.py` keeps every Sell page.  Both learn through `brain/experience.py`
+  (`docs/experience.md`), like the sailing days.
 - **★ Event selling — FIRST LIVE SALE 2026-08-24 (branch `even_selling`)** → flow and cues in
   `docs/trade_system.md` ("Selling into a Bazaar").  The fleet hubs at London, reads the
   **Trade Event Schedule** (`vision/trade_event_reader.py`, times are **Korean UTC+9**), and

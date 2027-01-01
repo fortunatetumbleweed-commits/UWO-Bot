@@ -774,8 +774,9 @@ def _the_persisted_settlement_is_not_the_live_one(tmp_path, monkeypatch):
 def _no_test_learns_or_has_learned(monkeypatch, tmp_path):
     """Experience is the bot's own: a test neither adds to it nor is decided by it."""
     import brain.experience
-    from brain import sea_distance
+    from brain import prices, sea_distance
     monkeypatch.setattr(brain.experience, "_DIR", tmp_path / "experience")
-    monkeypatch.setattr(sea_distance.VOYAGES, "_rows", None)
+    for kind in (sea_distance.VOYAGES, prices.PRICES):
+        monkeypatch.setattr(kind, "_rows", None)
     yield
-    sea_distance.VOYAGES._rows = None
+    sea_distance.VOYAGES._rows = prices.PRICES._rows = None

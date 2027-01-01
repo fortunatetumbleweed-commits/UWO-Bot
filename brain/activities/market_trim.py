@@ -88,7 +88,7 @@ def on_sell_page(state, goal, *, frame, tap_fn, omni_fn, set_bulk_fn=None,
     from actions.sell_goods import _find_sell_commit, _sell_page
 
     keep = dict(getattr(goal, "keep_qty", {}) or {})
-    goods = _sell_page(frame)
+    goods = state.page = _sell_page(frame)
     if goods is None:
         # NONE IS NOT AN EMPTY HOLD. `_sell_page` says None for "I was not looking at the
         # hold" and [] for "I was, and it holds nothing"; collapsing them is what once

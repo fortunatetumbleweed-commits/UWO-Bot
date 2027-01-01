@@ -152,6 +152,20 @@ def one_stop(start, there, lasts: float, back: float = 0.0,
     return min(found)[1] if found else None
 
 
+def ports_on_the_way(start, there, detour: float) -> list:
+    """[(days from the port to the end, name)], the last one of the way first: the ports a voyage can call at
+    for no more than `detour` days."""
+    whole = sd.sailing_days(start, there)
+    if whole is None:
+        return []
+    found = []
+    for name, at in sd.all_ports().items():
+        going, on = sd.sailing_days(start, at), sd.sailing_days(there, at)
+        if going is not None and on is not None and going + on <= whole + detour and not sd.is_closed(name):
+            found.append((on, name))
+    return sorted(found)
+
+
 def nearest_port(at: Tuple[float, float], within: float) -> Optional[str]:
     """The catalogue port nearest `at` (catalogue units), when one is within `within` of it."""
     best = None

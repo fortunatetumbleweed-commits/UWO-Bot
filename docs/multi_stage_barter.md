@@ -10,6 +10,10 @@ One command should run a whole chain — `barter Eagle Feather`, `barter Moccasi
 
 ---
 
+
+Since 2027-01-01 the early villages play more rounds than the last good takes, when selling the rest on the
+way pays: [voyage_planner.md](voyage_planner.md).
+
 ## 0. The first chain: Pipe (planned with the user and built, 2026-12-31; not run live)
 
 One voyage with the fullest load possible, both sides of the reset at Dene (user). Read from the game:

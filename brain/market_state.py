@@ -44,6 +44,7 @@ class MarketState:
     # without a card. Same shape as the buy side's `awaiting_credit`.
     sold_pending: List[str] = field(default_factory=list)
     ledger: Any = None
+    page: Any = None             # the Sell page as it was read last, for `brain.prices`
 
     # THE MOST THIS PORT WAS SEEN TO HOLD, per material, this visit. Read on sight beside
     # the season, and kept because the decision that needs it comes LATER — by the time the

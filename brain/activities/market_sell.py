@@ -134,7 +134,7 @@ def on_sell_page(state, goal, *, frame, capture_fn, tap_fn, omni_fn) -> dict:
     from actions.sell_goods import _find_sell_commit, _sell_page
     from vision.market_reader import sell_page_can_have_more_below
 
-    goods = _sell_page(frame)
+    goods = state.page = _sell_page(frame)
     if goods is None:
         # NOT AN EMPTY HOLD — we did not manage to look at one. `None` and `[]` are different
         # answers and collapsing them is what sailed a full hold to Tripoli.
