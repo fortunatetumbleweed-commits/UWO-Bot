@@ -34,6 +34,18 @@ port or sail on; sell now or wait; where to buy what is missing; a tap that fail
 
 An answer takes 4 s, the slowest 11 s, and costs about 1 cent. Low effort is enough.
 
+**The local Qwen, same questions** (18 judged moments without a picture, 3 times each; picking blindly
+gives about 23 of 54):
+
+| | costs worked out | only the screens | an answer |
+|---|---|---|---|
+| Qwen2.5 7B | 25 of 54 | 23 of 54 | 7 s |
+| Qwen2.5 1.5B, the one the bot uses | 20 of 54 | 18 of 54 | 1.5 s |
+
+Both paid the red gems every time and mostly discarded supplies below 5 days, with both limits stated
+in the question. So Qwen does not decide strategy, and is not the fallback either: without an answer
+from Claude, the rules decide.
+
 **What this does not show.**
 
 - The moments were picked because the bot had gone wrong there: 2 of 13 is not how often it is wrong.
