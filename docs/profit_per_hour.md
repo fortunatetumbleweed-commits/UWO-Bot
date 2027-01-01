@@ -31,6 +31,8 @@ dear on the way home.
 - *Is a leg covered?* Its days by the chart, plus the way back to a harbour if it ends at a village, against
   what is aboard. The chart's days are used whole: 27 voyages of December took at most 0.83 of them (at 90 s
   a day) and the game's own estimates run up to 0.99.
+- Making room before a village keeps the days there and on to a harbour (Hangzhou, 2027-01-01: Custom was
+  picked for the room, 14 days for a voyage of 14; the fleet was sent to Aceh for supplies).
 - *How much does a full hold leave room for at the village?* `route_stops.days_kept_at`: the most of 5, the
   way back to a harbour, and the longest leg the way home cannot avoid. The whole way home if that is at
   most 3 days more. Bergen from Svear keeps 5.8 and goes direct; Narvik, 8.8, stops once.

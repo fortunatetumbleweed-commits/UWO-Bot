@@ -219,10 +219,14 @@ class _RoomForGoods:
     """The ratio with the most room for goods, and the supplies over it sold: before the way home, and
     before buying `need` units that would not fit beside what the picked ratio loads (user, 2026-12-30:
     at Cape Town 840 goods were switched for, with room for 3,780). Buying is done with Apply Load Ratio
-    off, so goods may take room the ratio keeps for supplies and only the whole hold counts."""
+    off, so goods may take room the ratio keeps for supplies and only the whole hold counts.
+
+    `days`: what the supplies still have to last for the voyage after it. Hangzhou, 2027-01-01: Trade's 25
+    days were enough for Qashqai, so Custom was picked for the room, and its 14 lasted 14 days of sailing."""
 
     need: Optional[int] = None         # None: as much room as there can be
     aboard: int = 0
+    days: Optional[float] = None
     status: str = RUNNING
     reason: str = ""
     _ask: Any = None
@@ -237,7 +241,7 @@ class _RoomForGoods:
                     + max(self.aboard, picked["goods"])):
                 self.status = DONE
                 return None
-            self._ask = _OneGoalLeg(LoadSupplies(), support=True)
+            self._ask = _OneGoalLeg(LoadSupplies(self.days, room=self.days is not None), support=True)
             result = None
         goal = self._ask.next_goal(result, state)
         self.status, self.reason = self._ask.status, self._ask.reason
@@ -1398,6 +1402,13 @@ class MissionRunner:
         return max(sailing_days(port_position(way.enter), start),
                    sailing_days(port_position(way.leave), there))
 
+    def _days_out_and_back(self, village: str, back: float) -> Optional[float]:
+        """The days to the village and on to a harbour, or None where they cannot be measured."""
+        from brain.sea_distance import village_position
+        start, there = self._start_of_leg(), village_position(village)
+        days = self._longest_leg(start, there) if self.days_fn and start and there else None
+        return None if days is None else days + back
+
     def _too_far(self, destination: str) -> bool:
         """Beyond the supplies by the chart (an upper bound), so sailed by a route. So is a leg a
         canal shortens, however short: `RouteRunner` is what takes the fleet through one."""
@@ -1591,9 +1602,8 @@ class MissionRunner:
             else:
                 to_village = [to_village]
             usual = to_village
-            to_village = self._direct_if_supplied(
-                p["village"], direct, to_village,
-                back=days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0)
+            back = days_to_a_harbour(p["village"]) if is_village(p["village"]) else 0.0
+            to_village = self._direct_if_supplied(p["village"], direct, to_village, back=back)
             if to_village is usual and self._from:
                 if self.chain:                  # a restart in the harbour, the supplies aboard
                     to_village = [_DirectIfSupplied(self._carried(), direct,
@@ -1603,7 +1613,8 @@ class MissionRunner:
                 aboard = self._goods_aboard()
                 more = None if self.output is None else max(
                     0, round(self.output * _NEGOTIATED) - aboard)
-                to_village = [_RoomForGoods(more, aboard), *to_village]
+                to_village = [_RoomForGoods(more, aboard, self._days_out_and_back(p["village"], back)),
+                              *to_village]
             if self.two_days or self.chain:
                 return to_village               # the barter leg asks for both days itself
             return [*to_village, _OneGoalLeg(Barter(good=self.good, village=p["village"],

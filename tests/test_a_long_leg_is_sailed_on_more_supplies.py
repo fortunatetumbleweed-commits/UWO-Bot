@@ -92,6 +92,15 @@ def test_room_for_goods_sells_what_is_over():
     assert Harbour().run(LoadSupplies())[0].status == FINISHED
 
 
+@pytest.mark.parametrize("days, ratio, left", [(20, "trade", 1621), (9, "custom", 865)])
+def test_room_for_goods_keeps_what_the_leg_takes(days, ratio, left):
+    """Hangzhou, 2027-01-01: with Trade picked, and 2,058 goods aboard for Qashqai, 20 days with the way
+    to a harbour. Custom was picked for the room, and the fleet sailed 14 days on supplies for 14."""
+    harbour = Harbour(goods=2058, lit="trade", water=900, food=900)
+    assert harbour.run(LoadSupplies(days, room=True))[0].status == FINISHED
+    assert (harbour.lit, harbour.water + harbour.food) == (ratio, left)
+
+
 def test_departing_leaves_the_supply_page_by_its_title():
     harbour = Harbour()
     harbour.where = "sub_menu:supply"
@@ -130,6 +139,21 @@ def test_the_way_to_a_village_counts_the_way_back_to_a_harbour():
     from brain.route_stops import days_to_a_harbour, position
     way = sailing_days(position("Hangzhou"), position("Qashqai Village"))
     assert first.days == pytest.approx(way + days_to_a_harbour("Qashqai Village"))
+
+
+def test_room_before_a_village_is_made_for_the_days_it_takes():
+    from brain.route_stops import days_to_a_harbour, position
+    facts = {"supply_ratio": ({"name": "trade", "loads": 1621, "goods": 2058}, 0), "fleet_capacity": (5401, 0)}
+    with mock.patch("memory.observed_facts.recall", lambda k, **_: facts.get(k)):
+        m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Balas Ruby",
+                          village="Qashqai Village", days_fn=sailing_days)
+        m._from, m._last_world = "Hangzhou", "port"
+        room, voyage = m._runner_for(SubTask(id="v", kind="sail_to_village", location="",
+                                             params={"village": "Qashqai Village"}))[:2]
+        ask = room.next_goal(None, NS())
+    way = sailing_days(position("Hangzhou"), position("Qashqai Village"))
+    assert isinstance(voyage, _VoyageStep) and ask.room
+    assert ask.days == pytest.approx(way + days_to_a_harbour("Qashqai Village"))
 
 
 def test_dene_is_not_as_far_as_a_map_stretched_towards_the_poles_says():
@@ -336,7 +360,10 @@ def test_the_village_is_left_for_with_room_for_what_it_gives():
     assert (room.need, room.aboard) == (5141 - 3570, 3570)
     with mock.patch("memory.observed_facts.recall",
                     lambda k: ({"supply_ratio": TRADE, "fleet_capacity": 5401}[k], 9.0)):
-        assert room.next_goal(None, NS()) == LoadSupplies()
+        ask = room.next_goal(None, NS())
+    assert ask.room and ask.days < 7
+    harbour = Harbour(goods=3570, lit="trade", water=811, food=810)
+    assert harbour.run(ask)[0].status == FINISHED and harbour.lit == "custom"
     m._from, m._last_world = None, "village"
     assert not isinstance(m._runner_for(leg)[0], _RoomForGoods), "no harbour to ask"
 

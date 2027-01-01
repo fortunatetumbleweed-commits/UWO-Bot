@@ -56,11 +56,14 @@ class RecruitCrew:
 class LoadSupplies:
     """The supplies this harbour loads cover `days` of sailing, on the least of the game's saved ratios
     that does (user, 2026-12-30). None: the ratio with the most room for goods, and no more aboard than
-    it allows, which is what a market wants before buying."""
+    it allows, which is what a market wants before buying.
+
+    `room`: both at once. The most room for goods that still covers `days`, whatever is picked now."""
     days: Optional[float] = None
+    room: bool = False
 
     def __str__(self) -> str:
-        return (f"load supplies for {self.days:.0f} days" if self.days
+        return (f"load supplies for {self.days:.0f} days{' and no more' if self.room else ''}" if self.days
                 else "leave the most room for goods")
 
 
@@ -160,12 +163,13 @@ class HarborActivity:
         left = [r for r in _RATIOS if r not in too_little]
         # The ratio already picked stays if it covers the days (Trujillo, 2026-12-30: Trade did, and
         # Custom was tried first all the same). Without days it is the room that counts: Custom.
-        wanted = page.lit if goal.days and page.lit in left else left[0] if left else _RATIOS[0]
+        stays = goal.days and not goal.room and page.lit in left
+        wanted = page.lit if stays else left[0] if left else _RATIOS[0]
         if page.lit != wanted:
             ui.tap_element(page.tabs[wanted], why=f"the {wanted} ratio: {goal}")
             if left:
                 return ActivityResult(WORKING, {"did": f"picked {wanted}"}, detail=str(goal))
-        elif left and not goal.days and page.overloaded:
+        elif left and (goal.room or not goal.days) and page.overloaded:
             if page.sell_overload is None:
                 return ActivityResult(UNREAD, {}, detail="Sell Overload is not seen")
             ui.tap_element(page.sell_overload, why="supplies beyond the ratio take the goods' room")
