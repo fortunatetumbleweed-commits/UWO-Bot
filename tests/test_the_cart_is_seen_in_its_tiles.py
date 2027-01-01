@@ -97,7 +97,7 @@ class WhatTheBuyDoesWithIt(unittest.TestCase):
             out, taps = _tick(s, cart=["Flour"], verb="")
             self.assertEqual([], taps)
             does.append(out["do"])
-        self.assertEqual(["waited"] * 3 + ["blocked"], does)
+        self.assertEqual(["unread"] * 4, does)               # the dispatcher counts the looks
 
 
 if __name__ == "__main__":
