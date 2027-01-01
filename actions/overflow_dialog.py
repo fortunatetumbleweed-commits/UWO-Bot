@@ -317,6 +317,7 @@ def probe_tiles(capture_fn, tap_fn, state: OverflowState, *, omni_fn, ui,
 
 
 _DISCARD_TAPS = 2
+_KEYPAD_TAPS = 3
 
 
 def _opened(omni_fn, capture_fn) -> Optional[DiscardState]:
@@ -812,8 +813,16 @@ def _carry_out(plan, found, state, pending_before, max_discards, *, capture_fn, 
                 if dc.cancel is not None:
                     ui_mod.tap_element(dc.cancel, dwell="dialog", why="no qty field")
                 continue
-            ui_mod.tap_element(dc.qty_field, dwell="dialog", why="open the keypad")
-            if not type_qty_fn(action.qty, capture_fn=capture_fn, tap_fn=tap_fn):
+            # TAPPED AGAIN WHILE THE CARD STANDS WITHOUT A KEYPAD: the game ignored the tap at Dene
+            # (2026-12-31), "digit '1' not detected", and 139 Pipe went with 2,242 Water aboard.
+            for _attempt in range(_KEYPAD_TAPS):
+                ui_mod.tap_element(dc.qty_field, dwell="dialog", why="open the keypad")
+                typed = type_qty_fn(action.qty, capture_fn=capture_fn, tap_fn=tap_fn)
+                again = None if typed else read_discard(omni_fn(capture_fn()))
+                if again is None or again.qty_field is None:
+                    break
+                dc = again
+            if not typed:
                 logger.warning(f"[overflow] could not confirm {action.qty} — cancelling")
                 dc2 = read_discard(omni_fn(capture_fn()))
                 if dc2 is not None and dc2.cancel is not None:

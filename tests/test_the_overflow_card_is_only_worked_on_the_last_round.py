@@ -219,7 +219,7 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
     # The supply sits at its reserve, so these cases are about the materials alone.
     RESERVE = 300
 
-    def _run(self, pending=125, spare=None, row=None, recipe=None, amount_taken=True):
+    def _run(self, pending=125, spare=None, row=None, recipe=None, amount_taken=True, ignored=0):
         from actions.overflow_dialog import CargoTile, OverflowState
         row = row or self.ROW
         tiles = [CargoTile(qty=q, element=_el(str(q), x=500 + 120 * i))
@@ -231,6 +231,8 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         self.taps = []
 
         def type_qty(n, **_k):
+            if self.taps.count("open the keypad") <= ignored:
+                return False
             typed.append(n)
             if amount_taken:
                 open_tile["n"] = n
@@ -278,6 +280,11 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         res, _probed, typed = self._run(amount_taken=False)
         self.assertEqual((len(typed), res["discarded"]), (1, []))
         self.assertEqual(self.taps[-2:], ["not the amount we meant", "receive pending goods"])
+
+    def test_an_ignored_tap_on_the_amount_is_made_again(self):
+        """Dene, 2026-12-31: no keypad came, and 139 Pipe were let go beside 2,242 Water."""
+        res, _probed, typed = self._run(ignored=2)
+        self.assertEqual((len(typed), res["sacrificed"]), (1, 0))
 
     def test_round_four_dumps_the_spare_flour_and_keeps_two_rounds(self):
         res, probed, typed = self._run()
