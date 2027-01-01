@@ -38,6 +38,8 @@ from typing import List, Optional, Tuple
 from loguru import logger
 from PIL import Image
 
+from vision import claude_model
+
 
 # ── Storage paths ──────────────────────────────────────────────────────────
 
@@ -232,8 +234,6 @@ Rules:
 def _call_claude(
     prompt: str,
     frame: Image.Image,
-    model: str = "claude-sonnet-4-6",
-    max_tokens: int = 1024,
 ) -> Optional[dict]:
     """Call Claude with the prompt + a thumbnail.  Returns the parsed
     JSON dict or None on failure.  Silently disabled when
@@ -272,8 +272,7 @@ def _call_claude(
     try:
         client = anthropic.Anthropic(api_key=api_key)
         response = client.messages.create(
-            model=model,
-            max_tokens=max_tokens,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -290,7 +289,7 @@ def _call_claude(
         logger.warning(f"[obstruction_consult] Claude API call failed: {e}")
         return None
 
-    raw_text = response.content[0].text if response.content else ""
+    raw_text = claude_model.text_of(response)
     return {"raw_text": raw_text, "parsed": _extract_json(raw_text)}
 
 

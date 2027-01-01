@@ -10,7 +10,7 @@
 #   llava:7b is a general-purpose 7B model — it can describe a scene but
 #   halluculates heavily when asked to precisely identify interactive UI elements,
 #   their positions, and their game-specific purposes.
-#   Claude (claude-sonnet-4-6 or better) reliably reads text, identifies icons,
+#   Claude reliably reads text, identifies icons,
 #   distinguishes buttons from labels, and understands mobile game UI conventions.
 #
 # Usage:
@@ -30,6 +30,8 @@ from typing import Any
 
 from loguru import logger
 from PIL import Image
+
+from vision import claude_model
 
 # ── data structures ────────────────────────────────────────────────────────────
 
@@ -534,7 +536,7 @@ class ClaudeVision:
     no-op if the key is missing, so the rest of the bot continues to work.
     """
 
-    def __init__(self, model: str = "claude-sonnet-4-6") -> None:
+    def __init__(self, model: str = claude_model.MODEL) -> None:
         self.model = model
         self._client = None
         self._available: bool | None = None
@@ -657,6 +659,7 @@ class ClaudeVision:
                                   # Market / Sell were truncating mid-response
                                   # and producing unparseable JSON, wasting the
                                   # API call and forcing a re-fire next run.
+                output_config=claude_model.SETTINGS["output_config"],
                 system=_SYSTEM_PROMPT,
                 messages=[{
                     "role": "user",
@@ -673,7 +676,7 @@ class ClaudeVision:
                     ],
                 }],
             )
-            raw_text = response.content[0].text
+            raw_text = claude_model.text_of(response)
         except Exception as exc:
             logger.error(f"Claude Vision API error: {exc}")
             return None

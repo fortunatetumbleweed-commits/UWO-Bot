@@ -35,6 +35,7 @@ from typing import Optional
 from loguru import logger
 
 from brain.perceive import PerceiveResult, perceive
+from vision import claude_model
 
 # Default cap on Claude calls per invocation.  10 keeps cost bounded
 # (≈ $0.20 per stuck-screen escapade with Sonnet 4.6 + small thumbnails)
@@ -221,8 +222,7 @@ When in doubt, prefer "wait" with 2-3 seconds over a guess — the bot can re-po
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=600,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -236,7 +236,7 @@ When in doubt, prefer "wait" with 2-3 seconds over a guess — the bot can re-po
         logger.warning(f"[guidance] Claude API call failed: {e}")
         return None
 
-    raw = response.content[0].text.strip()
+    raw = claude_model.text_of(response).strip()
     if raw.startswith("```"):
         raw = raw.split("```")[1]
         if raw.startswith("json"):
@@ -320,8 +320,7 @@ goal was about, or there is any reason to be uncertain."""
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=10,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -335,7 +334,7 @@ goal was about, or there is any reason to be uncertain."""
         logger.warning(f"[guidance] verify-complete API call failed: {e}")
         return None
 
-    raw = response.content[0].text.strip().lower()
+    raw = claude_model.text_of(response).strip().lower()
     confirmed = raw.startswith("y")
     logger.info(
         f"[guidance] verify-complete → {'YES' if confirmed else 'NO'}  raw={raw[:30]!r}"

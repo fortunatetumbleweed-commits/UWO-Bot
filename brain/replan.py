@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from vision import claude_model
 from brain.plan import (
     Goal, Plan, PlanStep, ProgressExpectation, GoalCheckpoint,
     PROVENANCE_CLAUDE_REPLAN,
@@ -385,12 +386,11 @@ def _default_claude_call(frame: Any, prompt: str) -> Optional[str]:
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1200,
+            **claude_model.SETTINGS,
             messages=[{"role": "user", "content": content}],
         )
     except Exception as e:
         logger.warning(f"[replan] Claude API error: {e}")
         return None
 
-    return response.content[0].text
+    return claude_model.text_of(response)

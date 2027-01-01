@@ -34,6 +34,7 @@ from actions.adb_actions import tap, swipe
 from actions.leave import leave_screen
 from capture.adb_capture import capture_screen
 from utils.fuzzy import fuzzy_contains, token_sim
+from vision import claude_model
 
 # ── Flow coordinate scaling ────────────────────────────────────────────────────
 # analyse_flow.py sends 1000px-wide thumbnails; actual screen is 2400×1080.
@@ -1697,8 +1698,7 @@ Return ONLY valid JSON:
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=512,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -1708,7 +1708,7 @@ Return ONLY valid JSON:
                 ],
             }],
         )
-        raw = response.content[0].text.strip()
+        raw = claude_model.text_of(response).strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             if raw.startswith("json"):
@@ -1925,8 +1925,7 @@ Return ONLY valid JSON:
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=512,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -1936,7 +1935,7 @@ Return ONLY valid JSON:
                 ],
             }],
         )
-        raw = response.content[0].text.strip()
+        raw = claude_model.text_of(response).strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             if raw.startswith("json"):

@@ -180,3 +180,20 @@ Layers added since the original pipeline:
   lenient parser for the ship-action-radius noise.  See
   `docs/sea_capture_and_steering.md` and
   `memory/project_sea_hud_latlon.md`.
+
+## Which Claude reads for the bot
+
+`vision/claude_model.py` names it once for popups, market tiles, new scenes and the recovery questions.
+Moved from Sonnet 4.6 to Sonnet 5.6 (low effort) on 2027-01-01, after this comparison on saved frames:
+
+| | Sonnet 4.6 | Sonnet 5.6 |
+|---|---|---|
+| 44 market tiles | the quantity given as the price on 9 | none of those; otherwise the same |
+| cost, time per tile | 0.20 cents, 1.6 s | 0.14 cents, 1.1 s |
+| 32 popups | "tap anywhere" on things that are no popup | says that nothing is in the way |
+| cost, time per popup | 0.86 cents, 4.2 s | 0.95 cents, 4.0 s |
+
+None of the 32 popup answers, from either model, would have made `brain/perceive.py` tap.
+
+Sonnet 5.6 always thinks first, so the answer is not the first part of the reply
+(`claude_model.text_of`), and the thinking counts against `max_tokens`.

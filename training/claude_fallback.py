@@ -26,6 +26,8 @@ from typing import Any
 from loguru import logger
 from PIL import Image
 
+from vision import claude_model
+
 
 # ── shared Claude client ───────────────────────────────────────────────────────
 
@@ -81,8 +83,7 @@ def _call_claude(image: Image.Image, prompt: str, system: str) -> dict | None:
         return None
     try:
         resp = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=256,
+            **claude_model.SETTINGS,
             system=system,
             messages=[{
                 "role": "user",
@@ -99,7 +100,7 @@ def _call_claude(image: Image.Image, prompt: str, system: str) -> dict | None:
                 ],
             }],
         )
-        raw = resp.content[0].text
+        raw = claude_model.text_of(resp)
         parsed = _extract_json(raw)
         if parsed is None:
             logger.warning(f"Claude fallback: could not parse JSON: {raw[:200]}")

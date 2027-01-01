@@ -34,6 +34,7 @@ from loguru import logger
 
 from brain.kb import RECOVERY_TAP_BUTTON, RECOVERY_WAIT, RECOVERY_TAP_OK_OR_X, RGN_Y_MIN, RGN_Y_MAX, RGN_X_MIN, RGN_X_MAX
 from brain.perceive import CONFIDENCE_LOW
+from vision import claude_model
 
 
 class RecoveryError(Exception):
@@ -322,8 +323,7 @@ Rules:
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=512,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -333,7 +333,7 @@ Rules:
                 ],
             }],
         )
-        raw = response.content[0].text.strip()
+        raw = claude_model.text_of(response).strip()
         logger.debug(f"  [recovery] Claude flow-step response: {raw[:200]}")
         if not raw:
             return None

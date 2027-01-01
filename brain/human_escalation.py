@@ -37,6 +37,8 @@ from typing import Optional
 
 from loguru import logger
 
+from vision import claude_model
+
 _LEARNED_DIR = Path("memory/knowledge/fsm")
 _LEARNED_FILE = _LEARNED_DIR / "learned_recoveries.json"
 
@@ -637,8 +639,7 @@ def _parse_with_claude(
 
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1024,
+            **claude_model.SETTINGS,
             system=_PARSE_SYSTEM,
             messages=[{
                 "role": "user",
@@ -651,7 +652,7 @@ def _parse_with_claude(
                 ],
             }],
         )
-        raw = response.content[0].text.strip()
+        raw = claude_model.text_of(response).strip()
         logger.debug(f"  [escalate] Claude raw response: {raw[:200]}")
         if not raw:
             logger.error("  [escalate] Claude returned empty response")

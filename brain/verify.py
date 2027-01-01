@@ -32,6 +32,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from vision import claude_model
 from brain.plan import (
     Cue, CueCatalog, CueProvenance, CueStats,
     Goal, ProgressExpectation,
@@ -480,8 +481,7 @@ def _default_claude_call(frame, prompt: str) -> Optional[str]:
     client = anthropic.Anthropic(api_key=api_key)
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=600,
+            **claude_model.SETTINGS,
             messages=[{
                 "role": "user",
                 "content": [
@@ -495,7 +495,7 @@ def _default_claude_call(frame, prompt: str) -> Optional[str]:
         logger.warning(f"[verify.heavy] Claude API error: {e}")
         return None
 
-    return response.content[0].text
+    return claude_model.text_of(response)
 
 
 # ── Cue catalog updates ──────────────────────────────────────────────────────
