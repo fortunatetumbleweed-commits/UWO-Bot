@@ -434,7 +434,6 @@ class LearningLoopTests(_RegistryIsolationMixin, unittest.TestCase):
             tmpdir_path = Path(tmpdir)
             with patch.object(cv, "_LEARNED_FP_DIR", tmpdir_path):
                 # Learning hook fires; saves a usable Fingerprint shape
-                # AND hot-registers it into the live registry.
                 cv._maybe_save_learned_candidate(
                     inv=inv, detected_elements=elements,
                     frame_w=SCREEN_W, frame_h=SCREEN_H,
@@ -447,18 +446,11 @@ class LearningLoopTests(_RegistryIsolationMixin, unittest.TestCase):
                 self.assertTrue(fp_shape["state_id"].startswith("learned_"))
                 self.assertGreater(len(fp_shape["positive_signals"]), 0)
 
-                # 3. Hot-registration: the learned fingerprint should
-                #    already be in the registry.  Same elements should
-                #    now classify to the new learned state.
-                self.assertIn(fp_shape["state_id"], FINGERPRINT_REGISTRY)
-                second_verdict = classify_via_registry(
-                    elements, SCREEN_W, SCREEN_H,
-                )
-                self.assertIsNotNone(second_verdict)
-                self.assertTrue(
-                    second_verdict.state.startswith("learned_"),
-                    f"expected a learned_* match, got {second_verdict.state}",
-                )
+                # 3. Saved, and NOT switched on: nothing serves a learned_*
+                #    state, so the screen stays unnamed (live 2026-12-31).
+                self.assertNotIn(fp_shape["state_id"], FINGERPRINT_REGISTRY)
+                self.assertIsNone(classify_via_registry(
+                    elements, SCREEN_W, SCREEN_H))
 
     def test_learned_fingerprint_does_not_clobber_foundation(self):
         """If a learned candidate's state_id collides with a foundational

@@ -471,38 +471,9 @@ def _maybe_save_learned_candidate(
         f"visit #{visit_count})"
     )
 
-    # Hot-register the new fingerprint into the live registry so the
-    # NEXT classify_screen call sees it — no process restart required.
-    # If the state_id collides with a foundational fingerprint, we
-    # silently skip (foundation wins).
-    try:
-        from vision.state_fingerprints import (
-            FINGERPRINT_REGISTRY, Fingerprint,
-            LabelSetSignal, ElementCountSignal, TextContainsSignal,
-            _signal_from_dict,
-        )
-        if state_id in FINGERPRINT_REGISTRY:
-            return
-        positive = tuple(
-            _signal_from_dict(s) for s in fingerprint_shape.get("positive_signals", [])
-        )
-        negative = tuple(
-            _signal_from_dict(s) for s in fingerprint_shape.get("negative_signals", [])
-        )
-        fp = Fingerprint(
-            state_id=state_id,
-            description=fingerprint_shape.get("description", ""),
-            positive_signals=positive,
-            negative_signals=negative,
-            min_positive_to_match=fingerprint_shape.get("min_positive_to_match", 1),
-        )
-        FINGERPRINT_REGISTRY[state_id] = fp
-        logger.info(
-            f"Learned fingerprint hot-registered: {state_id!r} now "
-            f"available for the next classify_screen call"
-        )
-    except Exception as exc:
-        logger.debug(f"Hot-registration skipped: {exc}")
+    # SAVED, NOT REGISTERED: no activity serves a `learned_*` state, so naming a screen one takes it
+    # from whoever owns it (see the note of 2026-09-08 in vision/state_fingerprints_data.py). Live
+    # 2026-12-31 one made from "Explore" and "Loot" took a village's gift page away in mid-gift.
 
 
 # ── Claude Vision API client ───────────────────────────────────────────────────
