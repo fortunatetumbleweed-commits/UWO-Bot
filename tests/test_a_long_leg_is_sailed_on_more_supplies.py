@@ -162,6 +162,63 @@ def test_the_harbours_answer_picks_the_way(answer, way):
     assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) is None and leg.status == DONE
 
 
+# ── by one port on the way ───────────────────────────────────────────────────
+
+def test_the_port_that_makes_two_legs_of_it():
+    """User, 2026-12-31: Buenos Aires to Jakarta is two straight legs by Cape Town, on Trade's 25 days."""
+    from brain.route_stops import one_stop, position as at
+    assert one_stop(at("Buenos Aires"), at("Jakarta"), 25.3, detour=1) == "Cape Town"
+    assert one_stop(at("Buenos Aires"), at("Jakarta"), 20) is None       # under 5 would be left
+    assert one_stop(at("London"), at("Kuching"), 25.3) is None           # one stop is not enough
+
+
+def _by(*stops):
+    """A leg of 30 days on supplies for 25. `stops`: what each look for a port finds."""
+    found = list(stops)
+    return _DirectIfSupplied(30, [_VoyageStep("Jakarta")], [_RouteStep("Jakarta", 25)], lasts=25,
+                             stop=lambda lasts, detour: found.pop(0))
+
+
+def test_a_port_on_the_way_asks_no_harbour_and_plans_no_route():
+    leg = _by("Cape Town")
+    with mock.patch.object(_VoyageStep, "next_goal", lambda s, r, st: s.destination if r is None else
+                           setattr(s, "status", DONE)):
+        assert leg.next_goal(None, NS()) == "Cape Town"
+        assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) == "Jakarta"
+        assert leg.next_goal(ActivityResult(FINISHED, {}), NS()) is None and leg.status == DONE
+
+
+@pytest.mark.parametrize("second, way", [("Cape Town", _VoyageStep), (None, _RouteStep)])
+def test_a_longer_way_round_waits_for_the_harbours_no(second, way):
+    leg = _by(None, second)
+    assert leg.next_goal(None, NS()) == LoadSupplies(30)
+    with mock.patch("brain.supply_planner.days_aboard", return_value=25.0), \
+            mock.patch.object(way, "next_goal", lambda s, r, st: s.destination):
+        assert leg.next_goal(ActivityResult(BLOCKED, {}), NS()) == (second or "Jakarta")
+
+
+@pytest.mark.parametrize("lasts, room, leg_days", [
+    (25.3, [], 20), (14.0, [], 12), (8.0, [], 8), (25.3, [_RoomForGoods()], 12)])
+def test_the_legs_of_a_route_are_as_long_as_the_supplies_allow(lasts, room, leg_days):
+    route = _RouteStep("Jakarta", 12)
+    _DirectIfSupplied(40, [], [*room, route])._by_a_route(lasts)
+    assert route.leg_days == leg_days
+
+
+def test_where_the_user_gave_the_stops_only_those_are_taken():
+    """The chart alone would stop at Barrow on the way from Tainan to Dene."""
+    from brain.activities.route_planner import given_stops
+    from brain.route_stops import days_to_a_harbour, one_stop, position as at
+    from brain.sea_distance import ice_open
+    given = given_stops("Tainan", "Dene Village")
+    assert given == ["Edo", "Korf"] and given_stops("London", "Jakarta") == []
+    with ice_open():
+        back = days_to_a_harbour("Dene Village")
+        ends = at("Tainan"), at("Dene Village")
+        assert one_stop(*ends, 25.3, back, 1, given) is None
+        assert one_stop(*ends, 25.3, back, 3, given) == "Korf"
+
+
 # ── the direct course is refused ─────────────────────────────────────────────
 
 class Refused(_VoyageStep):

@@ -12,6 +12,23 @@ Sailing management that investment, trade and barter all use (user, 2026-12-17).
    (`days of sailing left`, `ETA`) and the sea runner's decision; `brain.sea_distance` already
    answers "nearest by sea".
 
+## Before a route is planned (user, 2026-12-31)
+
+A mission plans a route only when nothing quicker does. In this order, with what the supplies really last:
+
+1. **Straight**, when what is aboard lasts.
+2. **Straight to one port on the way, and straight on**, when that port is no more than a day out of the
+   way and each leg leaves the 5 days the fleet keeps. Buenos Aires → Cape Town → Jakarta on Trade's 25
+   days. No route and no other supply setting. A stop took 2.5 minutes, a route 6.
+3. **Straight on another supply setting**, when the harbour has one that lasts.
+4. One port on the way, up to 3 days round.
+5. **A route**, its legs as long as the supplies allow with 5 days kept. 12 is only what is assumed when
+   the supplies were never read.
+
+Where the user gave the stops (`planned_routes.json`), only those are offered: the chart alone would go
+from Tainan to Dene by Barrow. The code is `_DirectIfSupplied` in `brain/mission_runner.py` and `one_stop`
+in `brain/route_stops.py`.
+
 ## The route planner, as the game draws it
 
 World Map → Route tab → **Empty Slot** opens it. The tabs go; **Cancel / Undo / Save** come up.

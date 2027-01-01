@@ -178,6 +178,13 @@ def forget_route(name: str) -> None:
                       {d: n for d, n in kept_routes().items() if n != name})
 
 
+def given_stops(origin: str, to: str) -> List[str]:
+    """The user's stops for this leg, without the destination (`planned_routes.json`)."""
+    from brain.sail_runner import _same_place
+    return next((r["stops"][:-1] for r in json.loads(_PLANNED_ROUTES.read_text())["routes"]
+                 if _same_place(r["from"], origin) and _same_place(r["to"], to)), [])
+
+
 def known_stops(origin: str, to: str) -> List[str]:
     """The stops of the last route saved for this leg, whether the game still holds it or not; or the
     user's, from `planned_routes.json`."""

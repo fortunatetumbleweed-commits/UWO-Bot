@@ -244,6 +244,9 @@ class _RoomForGoods:
         return goal
 
 
+_ON_THE_WAY = 1.0      # days: a port no further out of the way costs less than another supply setting
+
+
 @dataclass
 class _DirectIfSupplied:
     """A long leg (user, 2026-12-30): sail it direct when one of the harbour's ratios covers it with the
@@ -252,19 +255,49 @@ class _DirectIfSupplied:
 
     `otherwise` is also the way when the game refuses the direct course and the fleet has not left: some
     waters take a higher ice breaking or momentum than it has (user, 2026-12-31). Once, and never for a
-    voyage that failed on its way."""
+    voyage that failed on its way.
+
+    BY ONE PORT ON THE WAY before that (user, 2026-12-31: "it should try to minimize the route planning").
+    Planning a route takes some 6 minutes, a stop 2.5, and another supply setting over a minute each way.
+    So a port that is hardly a detour is taken on the supplies as they are, without asking; a longer one
+    once the harbour has said no."""
 
     days: float
     direct: list
     otherwise: list
+    stop: Optional[Callable] = None      # (how long the supplies last, the most days out of the way) -> port
+    lasts: Optional[float] = None        # what a harbour loads as the supplies are set now
 
     status: str = RUNNING
     reason: str = ""
     _ask: Any = None
     _steps: Optional[list] = None        # given at the start: the supplies are aboard, no harbour is asked
     _refused: str = ""                   # why the direct course was not to be had
+    _stopping: float = 0.0               # the days the supplies last, when it goes by a port on the way
+
+    def _by_a_stop(self, lasts: Optional[float], detour: float) -> Optional[list]:
+        port = self.stop(lasts, detour) if self.stop and lasts else None
+        if port is None:
+            return None
+        logger.info(f"[mission_runner] {self.days:.0f} days on supplies for {lasts:.0f}: by {port}, "
+                    "straight both times")
+        self._stopping = lasts
+        return [_VoyageStep(port), *self.direct]
+
+    def _by_a_route(self, lasts: Optional[float]) -> list:
+        """Its legs as long as the supplies allow, with 5 days kept: the longer they are, the fewer the
+        stops to plan. Not where room is made for goods first, which takes supplies out again."""
+        from brain.supply_planner import MIN_SUPPLY_DAYS
+        longer = not any(isinstance(step, _RoomForGoods) for step in self.otherwise)
+        for step in self.otherwise:
+            if isinstance(step, _RouteStep) and lasts is not None:
+                most = max(step.leg_days, lasts - MIN_SUPPLY_DAYS) if longer else step.leg_days
+                step.leg_days = round(min(most, lasts))
+        return list(self.otherwise)
 
     def next_goal(self, result, state):
+        if self._steps is None and self._ask is None:
+            self._steps = self._by_a_stop(self.lasts, _ON_THE_WAY)
         if self._steps is None:
             if self._ask is None:
                 self._ask, result = _OneGoalLeg(LoadSupplies(self.days)), None
@@ -274,11 +307,10 @@ class _DirectIfSupplied:
             if self._ask.status == DONE:
                 self._steps = list(self.direct)
             else:
+                from brain.route_stops import A_STOP_IN_DAYS
                 from brain.supply_planner import days_aboard
-                self._steps, lasts = list(self.otherwise), days_aboard()
-                for step in self._steps:
-                    if isinstance(step, _RouteStep) and lasts is not None:
-                        step.leg_days = min(step.leg_days, round(lasts))
+                lasts = days_aboard()
+                self._steps = self._by_a_stop(lasts, A_STOP_IN_DAYS) or self._by_a_route(lasts)
             result = None
         while self._steps:
             goal = self._steps[0].next_goal(result, state)
@@ -290,7 +322,11 @@ class _DirectIfSupplied:
             if isinstance(step, _VoyageStep) and step.kind != "route" and step.never_sailed() \
                     and not self._refused:
                 logger.warning(f"[mission_runner] {step.destination}: {step.reason} — by a route instead")
-                self._refused, self._steps = step.reason, list(self.otherwise)
+                self._refused = step.reason
+                if self._stopping:
+                    self._steps = self._by_a_route(self._stopping)
+                    continue
+                self._steps = list(self.otherwise)
                 for s in self._steps:
                     if isinstance(s, _RouteStep):       # what is aboard lasts the whole way
                         s.leg_days = max(s.leg_days, int(self.days))
@@ -1408,7 +1444,19 @@ class MissionRunner:
             else _VoyageStep(port)
         if days <= MIN_SUPPLY_DAYS:
             return [direct]
-        return [_DirectIfSupplied(days, [direct], [_RoomForGoods(), self._route_to(port)])]
+        return [_DirectIfSupplied(days, [direct], [_RoomForGoods(), self._route_to(port)],
+                                  stop=self._stop_between(start, port, here, there))]
+
+    def _stop_between(self, origin: str, place: str, start, there, back: float = 0.0) -> Optional[Callable]:
+        """Finds the port that makes two legs of this one, among the user's own stops where they gave any.
+        None for a way through a canal, which is the route runner's."""
+        from brain.activities.route_planner import given_stops
+        from brain.canals import crossing
+        from brain.route_stops import one_stop
+        if crossing(start, there):
+            return None
+        given = given_stops(origin, place)
+        return lambda lasts, detour: one_stop(start, there, lasts, back, detour, given)
 
     def _direct_if_supplied(self, place: str, direct: list, otherwise: list,
                             back: float = 0.0) -> list:
@@ -1428,7 +1476,9 @@ class MissionRunner:
             return direct if crossing(start, there) else otherwise
         logger.info(f"[mission_runner] {place} is {days + back:.1f} days: direct, if the harbour can "
                     "load for it")
-        return [_DirectIfSupplied(days + back, direct, otherwise)]
+        return [_DirectIfSupplied(days + back, direct, otherwise,
+                                  stop=self._stop_between(self._from, place, start, there, back),
+                                  lasts=self._carried())]
 
     def _from_the_last_village(self, place: str) -> Optional[list]:
         """The way out of the village a chain's last stage was played at: straight there when what is
@@ -1439,7 +1489,7 @@ class MissionRunner:
         from brain.canals import crossing
         from brain.route_stops import days_to_a_harbour, is_village
         from brain.sea_distance import village_position
-        from brain.supply_planner import MIN_SUPPLY_DAYS
+        from brain.supply_planner import MIN_SUPPLY_DAYS, days_aboard
         village = is_village(place)
         there = self._position(place) or village_position(place)
         back = days_to_a_harbour(place) if village else 0.0
@@ -1459,7 +1509,9 @@ class MissionRunner:
         if longest + back <= MIN_SUPPLY_DAYS:
             return [_VoyageStep(port), step]
         return [_VoyageStep(port),
-                _DirectIfSupplied(longest + back, [step], [self._route_to(place)])]
+                _DirectIfSupplied(longest + back, [step], [self._route_to(place)],
+                                  stop=self._stop_between(port, place, at, there, back),
+                                  lasts=days_aboard(self._goods_aboard()))]
 
     def _voyage_to(self, port: str):
         if self._too_far(port):
