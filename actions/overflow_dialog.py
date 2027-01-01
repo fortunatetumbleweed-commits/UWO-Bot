@@ -507,6 +507,17 @@ def plan_for_overflow(state: OverflowState, found: list, *, output_good: str,
 _WORTH_AN_EARLY_DUMP = 20
 
 
+def _left_over_tiles(state: OverflowState, spare) -> list:
+    """The tiles no barter here uses, dumped before any of its materials (user, 2026-12-31, at Dene:
+    "the ship is carrying some left over materials, they should be dumped first"). The largest tile that
+    is neither supply nor a material is the output itself, which cannot be discarded."""
+    materials = {left for left, _extra in spare or []}
+    others = [t for t in state.tiles[2:] if t.qty and t.qty not in materials]
+    output = max(others, key=lambda t: t.qty, default=None)
+    return sorted((t for t in others if t is not output and t.qty >= _WORTH_AN_EARLY_DUMP),
+                  key=lambda t: -t.qty)
+
+
 def _spare_tiles(state: OverflowState, spare) -> list:
     """[(tile, units)] to dump while rounds remain: the fewest that cover what is pending.
 
@@ -555,22 +566,25 @@ def _supply_candidates(state: OverflowState, spare, reserves: dict) -> list:
             if (t.qty or 0) > floor and t.qty not in materials]
 
 
-def _supply_the_other_cannot_match(state: OverflowState, pending: int, reserves: dict, probe):
-    """(action, what the probe found) for the water or food beyond the other of the two, or None when it
-    would not take in everything waiting.
+def _supply_first(state: OverflowState, pending: int, to_come: int, reserves: dict, probe):
+    """([what to discard], what the probe found) from water and food, or None when they cannot take in
+    everything waiting.
 
-    THE FLEET SAILS UNTIL THE FIRST OF THEM RUNS OUT, so the rest of the larger is dead weight, and it
-    goes before any material does (user, 2026-12-31, at Dene: 2,242 Water beside 718 Food). All of it at
-    once: what is free then takes the next rounds too, and each card costs over a minute.
+    AS MUCH OF THE OUTPUT AS POSSIBLE, AND SUPPLY IS WHAT MAKES ROOM FIRST, down to what the longest leg
+    needs, which is `reserves` (user, 2026-12-31, at Dene: spare muntjac was discarded beside 2,242
+    Water). The fleet sails until the first of the two runs out, so what one has beyond the other goes
+    first, and then both alike. `to_come` is what the rounds still to play will leave waiting: room for
+    it is made now, for each card costs over a minute.
 
     Discarding cannot be undone, so both tiles are opened and must say what the card says."""
     from brain.jettison_planner import DumpAction
     pair = state.tiles[:2]                          # the supplies lead the row
     if len(pair) < 2 or not all(t.qty for t in pair):
         return None
-    more, less = sorted(pair, key=lambda t: -t.qty)
-    extra = more.qty - max(less.qty, *(int(v) for v in (reserves or {}).values()), 0)
-    if extra < pending:
+    floor = max((int(v) for v in (reserves or {}).values()), default=0)
+    level = max(floor, min(pair[0].qty, pair[1].qty,
+                           (pair[0].qty + pair[1].qty - pending - to_come) // 2))
+    if sum(max(0, t.qty - level) for t in pair) < pending:
         return None
     found = probe(pair)
     if {_norm(f["name"]) for f in found} != {"water", "food"} \
@@ -578,14 +592,13 @@ def _supply_the_other_cannot_match(state: OverflowState, pending: int, reserves:
         logger.info(f"[overflow] the first two tiles are not water and food as read: "
                     f"{[(f['name'], f['qty']) for f in found]}")
         return None
-    name = next(f["name"] for f in found if f["tile"] is more)
-    return DumpAction(name, extra, None), found
+    return [DumpAction(f["name"], f["qty"] - level, None) for f in found if f["qty"] > level], found
 
 
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
                    rounds_after: Optional[int] = None,
-                   spare=None, keep: tuple = (),
+                   spare=None, keep: tuple = (), to_come: int = 0,
                    capture_fn=None, tap_fn=None, omni_fn=None, ui_mod=None,
                    type_qty_fn=None, max_discards: int = 8) -> dict:
     """Clear an open overflow dialog: probe → plan → discard exactly → Receive.
@@ -622,16 +635,18 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         return {"ok": ok, "pending_before": 0, "discarded": [], "sacrificed": 0,
                 "reason": "nothing pending — received"}
 
-    useless = _supply_the_other_cannot_match(
-        state, pending_before, reserves,
+    supplies = _supply_first(
+        state, pending_before, to_come, reserves,
         lambda tiles: probe_tiles(capture_fn, tap_fn, replace(state, tiles=tiles), omni_fn=omni_fn,
-                                  ui=ui_mod)) if last_round or pending_before >= _WORTH_A_SUPPLY_DUMP else None
-    if useless:
-        action, found = useless
-        logger.info(f"[overflow] pending {pending_before}: {action.qty} {action.name} is more than the "
-                    "other supply lasts — all of it goes")
-        return _carry_out([action], found, state, pending_before, max_discards, capture_fn=capture_fn,
-                          tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod, type_qty_fn=type_qty_fn)
+                                  ui=ui_mod)) if (
+        last_round or pending_before + to_come >= _WORTH_A_SUPPLY_DUMP) else None
+    if supplies:
+        plan, found = supplies
+        logger.info(f"[overflow] {pending_before} waiting and {to_come} to come: supply first, "
+                    f"{[(d.name, d.qty) for d in plan]}")
+        return _carry_out(plan, found, state, pending_before, max_discards, whole=True,
+                          capture_fn=capture_fn, tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod,
+                          type_qty_fn=type_qty_fn)
 
     # WHILE A ROUND REMAINS, ONLY WHAT NO ROUND CAN USE IS WORTH DUMPING (user, 2026-12-14).
     # The rounds' own materials are protected, the output is never a candidate, and what that
@@ -642,13 +657,17 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     # plan `[('Water', 3), ('Food', 3)]` against 47 pending — six units recoverable at best,
     # bought with supply. User: *"if it is not the last round, just receive. Just lose the 47
     # that overflowed. Only do probe at the last round."*
-    early = (_spare_tiles(state, spare)
-             if last_round is False and _needs_map(needs_per_round) else [])
+    left_over = (_left_over_tiles(state, spare)
+                 if last_round is False and _needs_map(needs_per_round)
+                 and pending_before >= _WORTH_A_SUPPLY_DUMP else [])
+    still = pending_before - sum(t.qty for t in left_over)
+    early = (_spare_tiles(replace(state, pending=still) if left_over else state, spare)
+             if last_round is False and _needs_map(needs_per_round) and still > 0 else [])
     supply = (_supply_candidates(state, spare, reserves)
               if last_round is False and _needs_map(needs_per_round)
               and pending_before >= _WORTH_A_SUPPLY_DUMP
-              and sum(n for _t, n in early) < pending_before else [])
-    if last_round is False and not early and not supply:
+              and sum(n for _t, n in early) < still else [])
+    if last_round is False and not early and not supply and not left_over:
         ok = _receive(state, ui_mod)
         logger.info(f"[overflow] not the last round — receiving what fits of {pending_before} "
                     "and letting the rest go; a further round still needs the materials, and "
@@ -659,8 +678,9 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                           "spending supply or a round's materials"}
 
     found = probe_tiles(capture_fn, tap_fn,
-                        replace(state, tiles=[t for t, _n in early] + supply)
-                        if early or supply else state,
+                        replace(state, tiles=left_over + [t for t, _n in early]
+                                + [t for t in supply if t not in left_over])
+                        if early or supply or left_over else state,
                         omni_fn=omni_fn, ui=ui_mod)
     held_back = {_norm(k) for k in keep}
     for f in found:
@@ -671,9 +691,9 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
     found = [f for f in found if _norm(f["name"]) not in held_back]
     # Decided BEFORE anything is discarded, and logged WITH ITS REASON, because it is the
     # one judgement here that can cost a whole round's product if it is wrong either way.
-    if early:
+    if early or left_over:
         last = False
-        why = ("rounds remain, and these are more than they can use: "
+        why = (f"rounds remain: {[t.qty for t in left_over]} no barter here uses, then these are more than they can use: "
                f"{[(t.qty, n) for t, n in early]} (aboard, spare)"
                + (", with supply above the reserve for the rest" if supply else ""))
     elif supply:
@@ -702,18 +722,24 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         why = (f"LAST ROUND — {why}; dumping every material"
                if last else "a further round is still funded — materials are protected")
     logger.info(f"[overflow] {why}")
-    if early:
+    if early or left_over:
         # NAMED BEFORE IT IS DUMPED: a quantity can belong to water as easily as to Flour.
         from brain.jettison_planner import DumpAction
         units = {id(t): n for t, n in early}
-        plan = [DumpAction(f["name"], min(units[id(f["tile"])], f["qty"]), None)
-                for f in found if _norm(f["name"]) in _needs_map(needs_per_round)]
+        needed = _needs_map(needs_per_round)
+        plan = [DumpAction(f["name"], f["qty"], None) for f in found
+                if any(f["tile"] is t for t in left_over) and _norm(f["name"]) not in
+                {*needed, _norm(output_good), "water", "food"}]
+        plan += [DumpAction(f["name"], min(units[id(f["tile"])], f["qty"]), None)
+                 for f in found if id(f["tile"]) in units and _norm(f["name"]) in needed]
         shortfall = max(0, pending_before - sum(d.qty for d in plan))
         if supply and shortfall:
             # BOTH, WHERE NEITHER IS ENOUGH: one used to stand in for the other. 81 spare units hid 400
             # of supply at Svear, and then 41 of supply hid 265 of material at Turk Village, where 292
             # Mastic went (2026-12-30 and 31).
-            more, shortfall = plan_for_overflow(replace(state, pending=shortfall), found,
+            more, shortfall = plan_for_overflow(replace(state, pending=shortfall),
+                                                [f for f in found
+                                                 if all(f["tile"] is not t for t in left_over)],
                                                 output_good=output_good, reserves=reserves,
                                                 needs_per_round=needs_per_round, last_round=False)
             plan += more
@@ -728,8 +754,8 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
 
 
 def _carry_out(plan, found, state, pending_before, max_discards, *, capture_fn, tap_fn, omni_fn, ui_mod,
-               type_qty_fn) -> dict:
-    """Discard what was planned, and Receive."""
+               type_qty_fn, whole: bool = False) -> dict:
+    """Discard what was planned, and Receive. `whole`: all of it, not only until nothing waits."""
     by_name = {_norm(f["name"]): f["tile"] for f in found}
 
     # RIGHT TO LEFT, because DISCARDING RE-FLOWS THE ROW. The tiles here were located during
@@ -817,7 +843,7 @@ def _carry_out(plan, found, state, pending_before, max_discards, *, capture_fn, 
         if is_discard_dialog(els):
             continue
         state = read_overflow(els) or state
-        if nothing_waits(state):
+        if nothing_waits(state) and not whole:
             logger.info("[overflow] everything is aboard — receiving, nothing more to dump")
             break
 

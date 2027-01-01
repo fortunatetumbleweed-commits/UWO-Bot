@@ -756,6 +756,17 @@ class VillageActivity:
         rounds = min([self._rounds_after] + [left / need for left, need in rows])
         return [(left, max(0, left - math.ceil(need * rounds))) for left, need in rows]
 
+    def _to_come(self) -> int:
+        """Units the full rounds after this one will leave waiting: with the hold full, all that each
+        brings beyond what it uses."""
+        reading = self._reading()
+        rows = [(m.have - m.need, m.need) for m in getattr(reading, "materials", None) or [] if m.need]
+        if not rows or not self._rounds_after:
+            return 0
+        rounds = min([self._rounds_after] + [left // need for left, need in rows])
+        brings = (getattr(reading, "output_quantity", None) or 0) - sum(need for _left, need in rows)
+        return max(0, rounds * brings)
+
     def _reduced_round_after_this(self, panel) -> int:
         """Units a round on the LEFTOVERS would bring, once the last full one is played. 0
         when there is none to play, or when the strip could not be read to say so.
@@ -913,7 +924,7 @@ class VillageActivity:
                                                       else self._committed),
                                          last_round=self._is_last_round(pending),
                                          rounds_after=self._rounds_after,
-                                         spare=self._spare,
+                                         spare=self._spare, to_come=self._to_come(),
                                          supply_days=goal.supply_days, keep=goal.keep))
         jettison(pending)
         return ActivityResult(WORKING, {"rounds_committed": self._committed,
@@ -1243,11 +1254,11 @@ def _default_commit(before_state=None) -> dict:
 def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int] = None,
                       last_round: Optional[bool] = None, spare=None,
                       supply_days: Optional[float] = None, rounds_after: Optional[int] = None,
-                      keep: tuple = ()):
+                      keep: tuple = (), to_come: int = 0):
     """THE ORDER OF SACRIFICE, decided in advance so nothing is escalated mid-round
-    (user, 2026-08-26): dump the non-barter goods first; if that is not enough, spend supply
-    down to a six-day floor; abandon barter goods only after both. Barter goods fetch very
-    high profit, so the only real constraint is that the fleet must not run out of supply.
+    (user, 2026-12-31): supply first, down to what the longest leg needs; then what no barter
+    here uses; then the materials no round can use; abandon barter goods only after both. Barter goods fetch very high profit, so
+    the only real constraint is that the fleet must not run out of supply.
 
     `needs_per_round` is the recipe, and it is what lets the overflow module tell a MATERIAL
     from any other trade good. Without it materials are dumped on any round, which can throw
@@ -1267,7 +1278,7 @@ def _default_jettison(good: str, needs_per_round=None, rounds_done: Optional[int
         reserve = supply_needed_each(supply_days or VILLAGE_LEG_RESERVE_DAYS)
         res = clear_overflow(output_good=good, needs_per_round=needs_per_round,
                              rounds_done=rounds_done, last_round=last_round, spare=spare,
-                             rounds_after=rounds_after, keep=keep,
+                             rounds_after=rounds_after, keep=keep, to_come=to_come,
                              reserves={"water": reserve, "food": reserve})
         if res.get("sacrificed"):
             logger.warning(f"[village] {res['sacrificed']} unit(s) of {good} given up — the "

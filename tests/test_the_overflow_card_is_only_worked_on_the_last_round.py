@@ -297,7 +297,9 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
 
     def test_water_with_the_same_quantity_is_not_dumped(self):
         row = [("Water", 829), ("Food", 829)] + self.ROW[3:]
-        self.assertEqual(self._run(row=row)[0]["discarded"], [])
+        res, probed, _typed = self._run(row=row)
+        self.assertEqual(probed, ["Water", "Food"])
+        self.assertEqual(res["discarded"], [("Food", 63), ("Water", 63)], "as supply, never as Flour")
 
     def test_an_unknown_recipe_dumps_nothing(self):
         self.assertEqual(self._run(recipe={})[1], [])
@@ -343,12 +345,12 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
 
     def test_a_misread_tile_is_not_acted_on(self):
         """718 Food read as 18 would leave water for half a day."""
-        from actions.overflow_dialog import CargoTile, OverflowState, _supply_the_other_cannot_match
+        from actions.overflow_dialog import CargoTile, OverflowState, _supply_first
         water, food = CargoTile(qty=2242, element=_el("w")), CargoTile(qty=18, element=_el("f"))
         card = OverflowState(pending=149, cargo_used=1, cargo_capacity=1, tiles=[water, food],
                              receive=None)
         found = [{"name": "Water", "qty": 2242, "tile": water}, {"name": "Food", "qty": 718, "tile": food}]
-        self.assertIsNone(_supply_the_other_cannot_match(card, 149, {}, lambda _tiles: found))
+        self.assertIsNone(_supply_first(card, 149, 0, {}, lambda _tiles: found))
 
     def test_an_ignored_ok_is_pressed_again(self):
         """Dene, 2026-12-31: the card stood after OK, and the bot tapped Receive behind it."""
@@ -401,6 +403,32 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
     def test_a_small_overflow_is_still_just_received(self):
         res, probed, _typed = self._run(pending=47)
         self.assertEqual((probed, res["sacrificed"]), ([], 47))
+
+    def test_what_no_barter_here_uses_goes_before_the_materials(self):
+        """Dene, 2026-12-31: Chicken and Goose of the last village lay aboard."""
+        from actions.overflow_dialog import CargoTile, OverflowState, _left_over_tiles
+        qtys = (224, 224, 10, 22, 22, 229, 540, 1030, 548)
+        tiles = [CargoTile(qty=q, element=_el(str(q))) for q in qtys]
+        card = OverflowState(pending=149, cargo_used=1, cargo_capacity=1, tiles=tiles, receive=None)
+        self.assertEqual(_left_over_tiles(card, [(229, 0), (548, 384), (540, 376)]), [tiles[3], tiles[4]])
+        row = [("Water", 192), ("Food", 192), ("Chicken", 60), ("Goose", 50)] + self.ROW[2:]
+        res, probed, _typed = self._run(pending=149, row=row, spare=[(378, 200), (189, 0), (378, 200)])
+        self.assertEqual(probed[:2], ["Chicken", "Goose"])
+        self.assertEqual(res["sacrificed"], 0)
+
+    def test_room_is_made_once_for_the_rounds_to_come(self):
+        """Dene again, with three rounds of 265 after this one: the two end level, never under the leg."""
+        from actions.overflow_dialog import CargoTile, OverflowState, _supply_first
+        for water, food, to_come, left in ((2242, 718, 795, 718), (1000, 718, 795, 387),
+                                           (1000, 718, 5000, 224)):
+            tiles = [CargoTile(qty=water, element=_el("w")), CargoTile(qty=food, element=_el("f"))]
+            card = OverflowState(pending=149, cargo_used=1, cargo_capacity=1, tiles=tiles, receive=None)
+            plan, _found = _supply_first(card, 149, to_come, {"water": 224, "food": 224}, lambda ts: [
+                {"name": n, "qty": t.qty, "tile": t} for n, t in zip(("Water", "Food"), ts)])
+            held = {"Water": water, "Food": food}
+            for d in plan:
+                held[d.name] -= d.qty
+            self.assertEqual(held, {"Water": left, "Food": left})
 
     # The parent's own cases are about material spare; they are not repeated here.
     test_round_four_dumps_the_spare_flour_and_keeps_two_rounds = None

@@ -49,7 +49,17 @@ so do 2.7 minutes of 3.5 hours. A dearer good raises both alike. A stop of 8 min
 The port near a village is called at only when the supplies do not cover the way there and back to a harbour,
 and no configuration does either (user, 2026-12-31). Before, it was called at whenever it was on the way.
 
-**3. Discarding.** Discard what is worth least a unit first, while what comes in is worth more. Test cases:
+**3. Discarding.** Built 2026-12-31, the user's rule: take as much of the output as possible, and make the
+room in this order (`actions/overflow_dialog.py`):
+
+1. Water and food, down to what the longest leg needs. First what one has beyond the other, for the fleet
+   sails until the first runs out (at Dene 2,242 Water beside 718 Food), then both alike. Room is made at
+   once for the rounds still to play, each card costing over a minute.
+2. Goods no barter here uses.
+3. Materials beyond what the rounds left can use.
+
+Under 100 units waiting, and none to come, the card is just received. The unit-price view it started from:
+Discard what is worth least a unit first, while what comes in is worth more. Test cases:
 - 972 Silverware for 129 Mastic (Turk Village, 00:03): refused, it was five more rounds.
 - 265 Coffee and Wine no round could use, against 333 Mastic waiting (09:04 the same day): discarded. The
   rules took 41 supplies instead and 292 Mastic were lost, 4.6M. FIXED 2026-12-31: spare materials go
