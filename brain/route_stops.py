@@ -129,11 +129,13 @@ def next_stops(here: str, to: str, leg_days: float, refused: Iterable[str] = (),
 
 
 def one_stop(start, there, lasts: float, back: float = 0.0,
-             detour: float = A_STOP_IN_DAYS, among: Iterable[str] = ()) -> Optional[str]:
+             detour: float = A_STOP_IN_DAYS, among: Iterable[str] = (),
+             first: Optional[float] = None) -> Optional[str]:
     """The port that makes two legs of a voyage the supplies do not last, each with the 5 days the fleet
     keeps left at its end (user, 2026-12-31): Buenos Aires to Jakarta by Cape Town. None when no port
     does within `detour` days of the straight way. `lasts` is what a harbour loads, and `back` the way
-    from a village to one. `among`: only these ports, for a leg whose stops the user has given."""
+    from a village to one. `among`: only these ports, for a leg whose stops the user has given.
+    `first`: what is aboard for the leg to the port, when that is not what a harbour loads."""
     from brain.supply_planner import MIN_SUPPLY_DAYS
     whole = sd.sailing_days(start, there)
     if whole is None:
@@ -143,7 +145,7 @@ def one_stop(start, there, lasts: float, back: float = 0.0,
         if sd.is_closed(name) or (among and name not in among):
             continue
         going = sd.sailing_days(start, at)
-        if going is None or going > reach:
+        if going is None or going > (reach if first is None else first - MIN_SUPPLY_DAYS):
             continue
         on = sd.sailing_days(there, at)
         if on is not None and on + back <= reach and going + on <= whole + detour:

@@ -298,6 +298,37 @@ def test_a_voyage_that_began_is_not_begun_again(sailed):
     assert _refused(leg) is None and leg.status == "failed"
 
 
+def _leaving(village, place, kind="gather"):
+    from brain.mission_runner import InAChain
+    m = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Pipe", village="Amis Village",
+                      days_fn=sailing_days, chain=InAChain(came_from=village))
+    m._last_world = "village"
+    return m._from_the_last_village(place)[0]
+
+
+def test_the_supplies_are_read_once_the_village_is_left():
+    from brain.activities.sea import ClearOfTheVillage, ReadHold
+    look, seen = _leaving("Bororó Village", "Jakarta"), []
+    look.ways = lambda days: seen.append(days) or [Step("there")]
+    assert isinstance(look.next_goal(None, NS(state="village")), ClearOfTheVillage)
+    assert isinstance(look.next_goal(None, NS(state="sea")), ReadHold)
+    assert isinstance(look.next_goal(ActivityResult(WORKING, {}), NS(state="sea")), ReadHold)
+    look.next_goal(ActivityResult(FINISHED, {"supply_days": 17.2}), NS(state="sea"))
+    assert seen == [17.2]
+
+
+@pytest.mark.parametrize("place, aboard, first", [
+    ("Jakarta", 17.0, "Buenos Aires"),       # Cape Town is 16.6 by the chart: 5 days would not be left
+    ("Jakarta", 22.0, "Cape Town"),
+    ("Cape Town", 22.0, "Cape Town"),
+    ("Cape Town", 17.0, "Buenos Aires"),
+    ("Jakarta", None, "Buenos Aires")])      # unread: what was planned to be aboard
+def test_the_next_stop_is_picked_by_what_is_aboard(place, aboard, first):
+    look = _leaving("Bororó Village", place)
+    with mock.patch("brain.supply_planner.days_aboard", return_value=25.0):
+        assert look.ways(aboard)[0].destination == first
+
+
 def test_from_amis_to_dene_round_the_waters_the_fleet_cannot_sail():
     from brain.activities.route_planner import _next_known, known_stops
     from brain.mission_runner import InAChain
@@ -308,7 +339,8 @@ def test_from_amis_to_dene_round_the_waters_the_fleet_cannot_sail():
                           days_fn=sailing_days, chain=InAChain(came_from="Amis Village"))
         m._last_world = "village"
         leg = SubTask(id="v", kind="sail_to_village", location="", params={"village": "Dene Village"})
-        harbour, on = m._runner_for(leg)
+        look, = m._runner_for(leg)
+        harbour, on = look.ways(5.0)
         assert harbour.destination == "Tainan" and isinstance(on, _DirectIfSupplied)
         assert on.direct[0].destination == on.otherwise[0].destination == "Dene Village"
         most = int(on.days) - days_to_a_harbour("Dene Village")

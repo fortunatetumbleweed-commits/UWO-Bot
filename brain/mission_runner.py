@@ -28,7 +28,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from loguru import logger
 
-from brain.activities.sea import ArriveAshore
+from brain.activities.sea import ArriveAshore, ClearOfTheVillage
 
 from brain.activities.harbor import LoadSupplies
 from brain.activities.market import FreeHold, Hold, SellHold, TrimHold
@@ -344,6 +344,40 @@ class _DirectIfSupplied:
         self.status = DONE
         return None
 
+
+@dataclass
+class _ByWhatIsAboard:
+    """Out of a village and on, by the supplies the ship has (user, 2027-01-01: "the fleet should look at
+    the real number to decide the next stop"). A village shows none, so the number is read once it is left:
+    Bororó was left on 17 days and the stop was picked for the 5 that were planned to be there."""
+
+    ways: Callable                       # the days aboard, None when they did not read -> the steps
+    status: str = RUNNING
+    reason: str = ""
+    _ask: Any = None
+    _steps: Optional[list] = None
+
+    def next_goal(self, result, state):
+        if self._steps is None:
+            if self._ask is None:
+                if getattr(state, "state", None) not in ("sea", "world_map"):
+                    return ClearOfTheVillage()
+                self._ask, result = _OneGoalLeg(ReadHold(), support=True), None
+            goal = self._ask.next_goal(result, state)
+            if goal is not None:
+                return goal
+            self._steps = list(self.ways((getattr(result, "observed", None) or {}).get("supply_days")))
+            result = None
+        while self._steps:
+            goal = self._steps[0].next_goal(result, state)
+            if goal is not None:
+                return goal
+            step, result = self._steps.pop(0), None
+            if step.status != DONE:
+                self.status, self.reason = FAILED, step.reason
+                return None
+        self.status = DONE
+        return None
 
 
 # ── the mission ──────────────────────────────────────────────────────────────
@@ -1504,13 +1538,18 @@ class MissionRunner:
                                   lasts=self._carried())]
 
     def _from_the_last_village(self, place: str) -> Optional[list]:
-        """The way out of the village a chain's last stage was played at: straight there when what is
-        aboard lasts, else by the harbour beside it, where supplies and a route can be had. None when
-        the fleet is not there."""
+        """The way out of the village a chain's last stage was played at, by what is aboard. None when the
+        fleet is not there."""
         if self._from or self._last_world != "village" or not self._at_the_last_village():
             return None
+        return [_ByWhatIsAboard(lambda days: self._ways_from_the_last_village(place, days))]
+
+    def _ways_from_the_last_village(self, place: str, aboard: Optional[float]) -> list:
+        """Straight there when what is aboard lasts and leaves 5 days, else by a port on the way that it
+        reaches, else by the harbour beside the village."""
+        from brain.activities.route_planner import given_stops
         from brain.canals import crossing
-        from brain.route_stops import days_to_a_harbour, is_village
+        from brain.route_stops import days_to_a_harbour, is_village, one_stop
         from brain.sea_distance import village_position
         from brain.supply_planner import MIN_SUPPLY_DAYS, days_aboard
         village = is_village(place)
@@ -1518,9 +1557,16 @@ class MissionRunner:
         back = days_to_a_harbour(place) if village else 0.0
         step = _VoyageStep(place, kind="village" if village else "port")
         days = self._days_to_carry(self._start_of_leg(), there) if self.days_fn else None
-        if days is not None and days + back <= self.chain.kept_there:
+        aboard = aboard or self.chain.kept_there
+        logger.info(f"[mission_runner] {place} is {'?' if days is None else round(days + back)} days from "
+                    f"{self.chain.came_from}, with {aboard:.0f} days aboard")
+        if days is not None and days + back + MIN_SUPPLY_DAYS <= aboard:
             return [step]
-        port = self._port_by(self.chain.came_from)
+        loads = days_aboard(self._goods_aboard())
+        beside = self._port_by(self.chain.came_from)
+        start = self._start_of_leg()
+        port = (one_stop(start, there, loads, back, _ON_THE_WAY, given_stops(beside, place), first=aboard)
+                if loads and beside and there and not crossing(start, there) else None) or beside
         if port is None or _same_port(port, place):
             return [step]
         at = self._position(port)
@@ -1534,7 +1580,7 @@ class MissionRunner:
         return [_VoyageStep(port),
                 _DirectIfSupplied(longest + back, [step], [self._route_to(place)],
                                   stop=self._stop_between(port, place, at, there, back),
-                                  lasts=days_aboard(self._goods_aboard()))]
+                                  lasts=loads)]
 
     def _voyage_to(self, port: str):
         if self._too_far(port):

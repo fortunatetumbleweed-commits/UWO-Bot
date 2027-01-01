@@ -445,7 +445,7 @@ def test_a_restart_goes_on(game, stop):
 @pytest.mark.parametrize("village, nth", [("Bororó Village", 1), ("Amis Village", 1)])
 def test_a_restart_in_the_village_just_played_is_not_an_arrival(game, village, nth):
     """The next stage has begun and the fleet still stands in the village of the one before."""
-    game.kill = lambda g, goal: g.place == village and type(goal).__name__ == "ChooseDestination"
+    game.kill = lambda g, goal: g.place == village and type(goal).__name__ == "ClearOfTheVillage"
     with pytest.raises(Killed):
         go(game)
     game.kill = None
