@@ -1394,6 +1394,11 @@ def detect_keypad_grid(frame, elements=None) -> dict:
         grid["display_box"] = (int(display.x1), int(display.y1),
                                int(display.x2), int(display.y2))
         grid["display_label"] = (getattr(display, "label", "") or "").strip()
+        # Its own X: on the title's line, at the display's right end.
+        x = next((e for e in els if e.x1 > title.x2 and abs(e.x2 - display.x2) < 60
+                  and e.y1 < (title.y1 + title.y2) / 2 < e.y2 and e.x2 - e.x1 < 90), None)
+        if x is not None:
+            grid["close"] = (int((x.x1 + x.x2) / 2), int((x.y1 + x.y2) / 2))
         return grid
     except Exception as exc:
         logger.debug(f"[keypad] grid detection failed: {exc}")
@@ -1519,6 +1524,16 @@ def _read_keypad_display(frame: Image.Image, digits: dict,
             # reading — the caller presses Enter only when it EQUALS what was typed.
             big = crop.convert("RGB").resize((crop.width * 2, crop.height * 2))
             raw = _get_reader().readtext(np.array(big), detail=0, allowlist="0123456789")
+        if not raw:
+            # NOR EVEN THEN: a `4` read as nothing, was taken for an empty field and typed again to 44
+            # (Qashqai, 2027-01-01). Where the digit stands is plain to see, so only that is read.
+            grey = np.asarray(crop.convert("L"))[10:-10, 14:-14]
+            ys, xs = np.where(grey > 215)
+            if xs.size and np.ptp(xs) < 60:
+                raw = _get_reader().recognize(
+                    np.asarray(crop.convert("L").crop((int(xs.min()) + 2, int(ys.min()) + 2,
+                                                       int(xs.max()) + 27, int(ys.max()) + 19))),
+                    detail=0, allowlist="0123456789")
     except Exception as exc:
         logger.debug(f"  Keypad display OCR failed: {exc}")
         return None
@@ -1608,6 +1623,9 @@ def type_quantity_on_keypad(quantity: int, *, x_min: int = _SELL_KEYPAD_X_MIN,
         logger.warning(f"  Keypad: display reads {shown!r}, wanted {quantity} "
                        f"(attempt {attempt + 1}/{max_attempts}) — retyping")
     logger.error(f"  Keypad: could not confirm {quantity} — NOT pressing Enter")
+    if grid.get("close"):       # left up, it takes the taps meant for what is under it (2027-01-01)
+        tap_fn(*grid["close"])
+        time.sleep(random.uniform(0.5, 0.9))
     return False
 
 

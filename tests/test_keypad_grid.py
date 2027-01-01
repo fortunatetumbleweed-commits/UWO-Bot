@@ -283,3 +283,13 @@ class TestDisplayValueIsRelativeToTheElement:
         keys_right = max(g[d][0] for d in "0123456789")
         assert box[2] > keys_right + 140, (
             "the display extends past keys+140 — a padded band truncates the last digit")
+
+
+class TestAKeypadGivenUpOn:
+    """Qashqai, 2027-01-01: left up over the discard card, it took the taps meant for the tiles."""
+
+    def test_it_is_closed_and_not_entered(self):
+        k = _Keypad(212, drop=range(1, 99))
+        k.grid = detect_keypad_grid(None, _live_keypad() + [_El(1402, 231, 1453, 285, "icon", "icon")])
+        assert not k.type(4)
+        assert k.keys[-1] == "close" and "enter" not in k.keys
