@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from brain.sea_distance import _DIR, port_position, sailing_days
+from brain.sea_distance import _DIR, ice_open, port_position, sailing_days
 
 
 def _days(a, b):
@@ -33,7 +33,8 @@ def test_every_port_but_one_is_on_the_water():
     coast of Australia and on Tasmania (user, 2026-12-13)."""
     names = [p["name"] for p in
              json.loads((_DIR / "port_coordinates.json").read_text())["ports"].values()]
-    assert [n for n in names if _days("Karibib", n) is None] == ["Arviat"]
+    with ice_open():                    # Barrow and Cambridge Bay lie in waters closed without it
+        assert [n for n in names if _days("Karibib", n) is None] == ["Arviat"]
     assert _days("Port Pirie", "Hobart") < 5
 
 

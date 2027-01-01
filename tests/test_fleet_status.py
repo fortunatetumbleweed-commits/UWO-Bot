@@ -7,6 +7,8 @@ import types
 import unittest
 from unittest import mock
 
+from PIL import Image
+
 from actions.fleet_status import read_fleet_status, verify_supply_for_leg
 
 
@@ -19,7 +21,8 @@ def _patch(loc_seq, elements, icon=_ICON):
     locs = iter(loc_seq)
     return [
         mock.patch("actions.ui.find_menu_icon", return_value=icon),
-        mock.patch("capture.adb_capture.capture_screen", return_value=object()),
+        mock.patch("capture.adb_capture.capture_screen",
+                   return_value=Image.new("RGB", (2400, 1080))),
         mock.patch("actions.sail_actions.where_am_i",
                    side_effect=lambda *_a, **_k: {"location": next(locs)}),
         mock.patch("vision.omniparser.parse_fast_cached", return_value=elements),

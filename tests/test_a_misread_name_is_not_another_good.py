@@ -78,7 +78,7 @@ def test_the_chain_reads_what_it_looks_up():
     act = WorldMapActivity.__new__(WorldMapActivity)
     act._merge_fn, act._screens = None, DENE
     trades = act._merge_screens()
-    check = NS(status="done", reason="", rounds_remaining=5, barters_total=5, amity_grade="Neutral",
+    check = NS(status="done", reason="", rounds_remaining=5, barters_total=5, barters_used=0, amity_grade="Neutral",
                trades=trades, trade_for=lambda g: next((t for t in trades if t.good == g), None))
     with mock.patch("brain.run_goal.run_task", return_value=check):
         offer, _whole, _grade, locked = cc._read("Dene Village", "Pipe")

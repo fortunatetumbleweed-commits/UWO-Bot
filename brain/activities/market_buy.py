@@ -35,7 +35,6 @@ from loguru import logger
 # One re-stage, then report — `village._MAX_SELECT_ATTEMPTS`, and the remedy in
 # `memory/the-sell-tab-is-where-the-hold-lives`.
 _MAX_STAGE_ATTEMPTS = 1
-_MAX_BUTTON_LOOKS = 3
 # How many ticks to keep looking for a restock control that is not on screen. The
 # usual cause is the live screen having drifted from the tick's, which one
 # re-perceive fixes; a shelf with no control at all is a fact, and three looks is
@@ -308,9 +307,8 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
     from vision.region_detectors.cart import goods_in_cart
     cart = goods_in_cart(frame, els, rows, commit)
     if cart and staged_cost <= 0 and "purchas" not in str(getattr(commit, "verb", "")).lower():
-        if state.repeated("no purchase button", _MAX_BUTTON_LOOKS):
-            return {"do": "blocked", "why": f"{', '.join(cart)} in the cart and no Purchase button"}
-        return {"do": "waited", "why": f"{', '.join(cart)} in the cart, the button did not read"}
+        # A failed look, not a refusal: the dispatcher counts these (`_MAX_UNREAD_LOOKS`).
+        return {"do": "unread", "why": f"{', '.join(cart)} in the cart, the button did not read"}
 
     if staged_cost > 0 or cart:
         # THE CART IS LOADED — its tiles or the price say so. Commit, and remember the shelf as it stands
@@ -338,7 +336,6 @@ def on_purchase_page(state, goal, port, *, frame, capture_fn, tap_fn, omni_fn, s
         state.exact_committed = ((state.exact_good, state.exact_qty) if state.exact_loaded else None)
         market_buy_exact.clear(state)
         state.landed("exact price")
-        state.landed("no purchase button")
         tap_fn(commit.cx, commit.cy)
         return {"do": "committed", "cost": staged_cost}
 

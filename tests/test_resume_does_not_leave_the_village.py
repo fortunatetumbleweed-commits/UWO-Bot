@@ -198,6 +198,8 @@ class TheTailIsPartOfTheTask(unittest.TestCase):
                    return_value={"ok": True, "state": "village", "port": None,
                                  "sub_menu": None, "scene_type": "village"}), \
              patch.object(barter_command, "_depart_village_to_sea", return_value=True), \
+             patch.object(barter_command, "_resume_tail_as_a_mission", side_effect=lambda *_a: (
+                 called.append("the sale as a mission") or {"ok": True})), \
              patch("brain.mission_progress.finish"):
             barter_command._resume_at_village(cmd, {"rounds": 1})
         return called
@@ -207,7 +209,7 @@ class TheTailIsPartOfTheTask(unittest.TestCase):
                          ["barter", "sail_route", "sell"])
 
     def test_a_sail_tail_runs_after_the_barter(self):
-        self.assertEqual(self._run("sail", "London"), ["barter", "sail_to_sell", "sell"])
+        self.assertEqual(self._run("sail", "London"), ["barter", "the sale as a mission"])
 
     def test_no_tail_ends_after_the_barter(self):
         self.assertEqual(self._run("none"), ["barter"])

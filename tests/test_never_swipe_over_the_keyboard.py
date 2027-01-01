@@ -109,8 +109,10 @@ class TheKeyboardIsPutAwayBeforeTheContextIsDecided(unittest.TestCase):
         import types
         from unittest.mock import patch
         from brain.activities.world_map import ChooseDestination
-        act._goal_key = (goal_where, "port")        # not a fresh goal, so counters stand
         goal = ChooseDestination(where=goal_where, kind="port")
+        # not a fresh goal, so counters stand
+        act._goal_key = (type(goal).__name__, goal.where, goal.kind, getattr(goal, "skip", None),
+                         getattr(goal, "settled", None), getattr(goal, "origin", None))
         state = types.SimpleNamespace(state="world_map", location="world_map", frame=None)
         with patch.object(act, "_ensure_tab", return_value=True), \
              patch.object(act, "_classify") as classify:

@@ -147,6 +147,16 @@ class TheEmptyShelfBranchRefusesToPayOnADoubtfulCart(unittest.TestCase):
         self.assertEqual("waited", res.get("do"))
         self.assertEqual([], taps, "the restock at (1399,160) must not be tapped")
 
+    def test_a_loaded_cart_whose_button_did_not_read_is_looked_at_again(self):
+        """It answered BLOCKED after three looks, which ended the purchase. The dispatcher counts
+        the looks (user, 2026-12-12), so every one of them is the same answer and taps nothing."""
+        taps = []
+        with mock.patch("vision.region_detectors.cart.goods_in_cart", return_value=["Azurite"]):
+            for _look in range(5):
+                res = self._tick("", taps)
+                self.assertEqual("unread", res.get("do"))
+        self.assertEqual([], taps)
+
     def test_a_readable_empty_cart_is_still_allowed_to_refresh(self):
         """The guard must not cost the bot the refreshes it is right to buy."""
         taps = []

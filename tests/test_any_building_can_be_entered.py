@@ -98,11 +98,12 @@ class OneRuleForEveryBuilding(unittest.TestCase):
 
     def _goals(self):
         from brain.activities.bureau import Invest
-        from brain.activities.harbor import Depart, RecruitCrew
+        from brain.activities.harbor import Depart, LoadSupplies, RecruitCrew
         from brain.activities.immigration import UseCanal
-        from brain.activities.market import FreeHold, Hold, SellHold, TrimHold
-        return {"market": [Hold({"Iron": 200}), FreeHold(), TrimHold({}), SellHold()],
-                "harbor": [Depart("Faro"), RecruitCrew()], "bureau": [Invest(2_000)],
+        from brain.activities.market import FreeHold, Hold, LookAtGood, SellHold, TrimHold
+        return {"market": [Hold({"Iron": 200}), FreeHold(), TrimHold({}), SellHold(),
+                           LookAtGood("Iron")],
+                "harbor": [Depart("Faro"), RecruitCrew(), LoadSupplies()], "bureau": [Invest(2_000)],
                 "immigration office": [UseCanal("Suez")]}
 
     def test_out_of_any_other_building_then_in(self):

@@ -27,7 +27,7 @@ from brain.mission_runner import DONE, RUNNING, MissionRunner
 
 
 def _leg(kind, ident, done=False):
-    return types.SimpleNamespace(kind=kind, id=ident, done=done, deps=())
+    return types.SimpleNamespace(kind=kind, id=ident, done=done, deps=(), params={})
 
 
 class _Step:

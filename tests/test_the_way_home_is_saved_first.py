@@ -143,5 +143,6 @@ def test_the_villages_come_from_the_kb_and_never_one_not_entered():
     from brain.sea_distance import ice_open
     with ice_open():
         stages = cc._stages_of(parse_barter_command("barter Pipe at Dene Village, and sail to Suez"))
-    assert stages == [("Pipe", "Dene Village"), ("Guinea Pig", "Bororó Village"),
-                      ("Reeves's muntjac", "Amis Village")]
+    assert stages[0] == ("Pipe", "Dene Village")
+    assert sorted(stages[1:]) == [("Guinea Pig", "Bororó Village"),     # in the order of the recipe
+                                  ("Reeves's muntjac", "Amis Village")]

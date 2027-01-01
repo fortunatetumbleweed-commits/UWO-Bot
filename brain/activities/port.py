@@ -77,7 +77,8 @@ STATE = "port_overworld"
 _SCREENS_OF = {
     "market": ("building:market", "sub_menu:market", "sub_menu:purchase", "sub_menu:sell"),
     "harbor": ("building:harbor", "building:harbour",
-               "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure"),
+               "sub_menu:harbor", "sub_menu:harbour", "sub_menu:departure",
+               "sub_menu:supply"),
     "bureau": ("building:bureau", "sub_menu:invest"),
     # The title is "Immigration Office"; perceive names it by the word it knows.
     "immigration office": ("building:office",),
