@@ -555,6 +555,33 @@ def _supply_candidates(state: OverflowState, spare, reserves: dict) -> list:
             if (t.qty or 0) > floor and t.qty not in materials]
 
 
+def _supply_the_other_cannot_match(state: OverflowState, pending: int, reserves: dict, probe):
+    """(action, what the probe found) for the water or food beyond the other of the two, or None when it
+    would not take in everything waiting.
+
+    THE FLEET SAILS UNTIL THE FIRST OF THEM RUNS OUT, so the rest of the larger is dead weight, and it
+    goes before any material does (user, 2026-12-31, at Dene: 2,242 Water beside 718 Food). All of it at
+    once: what is free then takes the next rounds too, and each card costs over a minute.
+
+    Discarding cannot be undone, so both tiles are opened and must say what the card says."""
+    from brain.jettison_planner import DumpAction
+    pair = state.tiles[:2]                          # the supplies lead the row
+    if len(pair) < 2 or not all(t.qty for t in pair):
+        return None
+    more, less = sorted(pair, key=lambda t: -t.qty)
+    extra = more.qty - max(less.qty, *(int(v) for v in (reserves or {}).values()), 0)
+    if extra < pending:
+        return None
+    found = probe(pair)
+    if {_norm(f["name"]) for f in found} != {"water", "food"} \
+            or any(f["qty"] != f["tile"].qty for f in found):
+        logger.info(f"[overflow] the first two tiles are not water and food as read: "
+                    f"{[(f['name'], f['qty']) for f in found]}")
+        return None
+    name = next(f["name"] for f in found if f["tile"] is more)
+    return DumpAction(name, extra, None), found
+
+
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                    rounds_done: Optional[int] = None, last_round: Optional[bool] = None,
                    rounds_after: Optional[int] = None,
@@ -594,6 +621,17 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
         ok = _receive(state, ui_mod)
         return {"ok": ok, "pending_before": 0, "discarded": [], "sacrificed": 0,
                 "reason": "nothing pending — received"}
+
+    useless = _supply_the_other_cannot_match(
+        state, pending_before, reserves,
+        lambda tiles: probe_tiles(capture_fn, tap_fn, replace(state, tiles=tiles), omni_fn=omni_fn,
+                                  ui=ui_mod)) if last_round or pending_before >= _WORTH_A_SUPPLY_DUMP else None
+    if useless:
+        action, found = useless
+        logger.info(f"[overflow] pending {pending_before}: {action.qty} {action.name} is more than the "
+                    "other supply lasts — all of it goes")
+        return _carry_out([action], found, state, pending_before, max_discards, capture_fn=capture_fn,
+                          tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod, type_qty_fn=type_qty_fn)
 
     # WHILE A ROUND REMAINS, ONLY WHAT NO ROUND CAN USE IS WORTH DUMPING (user, 2026-12-14).
     # The rounds' own materials are protected, the output is never a candidate, and what that
@@ -685,6 +723,13 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
                                             needs_per_round=needs_per_round, last_round=last)
     logger.info(f"[overflow] pending {pending_before} → plan "
                 f"{[(d.name, d.qty) for d in plan]} shortfall={shortfall}")
+    return _carry_out(plan, found, state, pending_before, max_discards, capture_fn=capture_fn,
+                      tap_fn=tap_fn, omni_fn=omni_fn, ui_mod=ui_mod, type_qty_fn=type_qty_fn)
+
+
+def _carry_out(plan, found, state, pending_before, max_discards, *, capture_fn, tap_fn, omni_fn, ui_mod,
+               type_qty_fn) -> dict:
+    """Discard what was planned, and Receive."""
     by_name = {_norm(f["name"]): f["tile"] for f in found}
 
     # RIGHT TO LEFT, because DISCARDING RE-FLOWS THE ROW. The tiles here were located during
@@ -756,13 +801,19 @@ def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,
             if dc is not None and dc.cancel is not None:
                 ui_mod.tap_element(dc.cancel, dwell="dialog", why="not the amount we meant")
             continue
-        ui_mod.tap_element(dc.ok, dwell="dialog", why=f"discard {action.qty} {action.name}")
+        # PRESSED AGAIN WHILE THE SAME CARD STANDS: the game ignored the first OK at Dene (2026-12-31),
+        # and the bot went on to Receive with nothing discarded.
+        for _attempt in range(_DISCARD_TAPS):
+            ui_mod.tap_element(dc.ok, dwell="dialog", why=f"discard {action.qty} {action.name}")
+            els = omni_fn(capture_fn())
+            dc = read_discard(els)
+            if dc is None or dc.ok is None or dc.selected != action.qty:
+                break
         discarded.append((action.name, action.qty))
         # LOOK BEFORE THE NEXT ONE. The plan was made for a full hold; once everything
         # waiting is aboard, the rest of it would throw cargo away for nothing.
         # NOT THROUGH A DISCARD DIALOG: one still closing covers half the readout, and frame 122
         # read `5,372 free` off a hold with 479.
-        els = omni_fn(capture_fn())
         if is_discard_dialog(els):
             continue
         state = read_overflow(els) or state

@@ -296,7 +296,7 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         self.assertEqual(self._run(pending=47, spare=[(829, 6)])[1], [])
 
     def test_water_with_the_same_quantity_is_not_dumped(self):
-        row = [("Water", 829)] + [r for r in self.ROW if r[0] not in ("Water", "Flour")]
+        row = [("Water", 829), ("Food", 829)] + self.ROW[3:]
         self.assertEqual(self._run(row=row)[0]["discarded"], [])
 
     def test_an_unknown_recipe_dumps_nothing(self):
@@ -321,16 +321,39 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
 
     def test_round_four_dumps_water_and_keeps_the_maya_blue(self):
         res, probed, typed = self._run()
-        self.assertEqual(probed, ["Water", "Food", "Maya Blue"],
-                         "the materials are known by their quantity and are not opened")
-        self.assertEqual(typed, [426])
-        self.assertEqual(res["discarded"], [("Water", 426)])
+        self.assertEqual(probed, ["Water", "Food"])
+        self.assertEqual(typed, [1531], "all the food cannot match, and the next rounds have room too")
+        self.assertEqual(res["discarded"], [("Water", 1531)])
         self.assertEqual(res["sacrificed"], 0)
 
     def test_a_little_material_spare_does_not_hide_the_supply(self):
         """Svear, 2026-12-30: 148 cookies went while spare supply lay aboard."""
         res, _probed, _typed = self._run(spare=[(378, 81), (189, 0), (378, 0)])
-        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 426)], 0))
+        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 1531)], 0))
+
+    def test_supply_in_step_is_taken_for_what_waits_and_no_more(self):
+        res, _probed, _typed = self._run(row=[("Water", 1000), ("Food", 1000)] + self.ROW[2:])
+        self.assertEqual((sum(n for _name, n in res["discarded"]), res["sacrificed"]), (426, 0))
+
+    def test_useless_water_goes_before_spare_material(self):
+        """Dene, 2026-12-31: 149 muntjac went beside 2,242 Water and 718 Food."""
+        res, probed, _typed = self._run(pending=149, spare=[(378, 378), (189, 189), (378, 378)],
+                                        row=[("Water", 2242), ("Food", 718)] + self.ROW[2:])
+        self.assertEqual((probed, res["discarded"]), (["Water", "Food"], [("Water", 1524)]))
+
+    def test_a_misread_tile_is_not_acted_on(self):
+        """718 Food read as 18 would leave water for half a day."""
+        from actions.overflow_dialog import CargoTile, OverflowState, _supply_the_other_cannot_match
+        water, food = CargoTile(qty=2242, element=_el("w")), CargoTile(qty=18, element=_el("f"))
+        card = OverflowState(pending=149, cargo_used=1, cargo_capacity=1, tiles=[water, food],
+                             receive=None)
+        found = [{"name": "Water", "qty": 2242, "tile": water}, {"name": "Food", "qty": 718, "tile": food}]
+        self.assertIsNone(_supply_the_other_cannot_match(card, 149, {}, lambda _tiles: found))
+
+    def test_an_ignored_ok_is_pressed_again(self):
+        """Dene, 2026-12-31: the card stood after OK, and the bot tapped Receive behind it."""
+        self._run()
+        self.assertEqual(self.taps.count("discard 1531 Water"), 2)      # this card never closes
 
     def test_a_little_supply_does_not_hide_the_spare_materials(self):
         """Turk Village, 2026-12-31: 24 Water and 17 Food went, and 292 Mastic, beside 265 spare."""

@@ -125,6 +125,7 @@ class _SvearHold:
 
     def __init__(self):
         self.waiting, self.free, self.tapped, self.looks = 330, 0, [], 0
+        self.open = False
         self.receive = _el("Receive", 1140, 900)
         self.elements = {n: _el(str(q), x, y1=y) for n, q, x, y in SVEAR}
 
@@ -144,10 +145,12 @@ class _SvearHold:
             self.tapped.append("Receive")
         elif el.label == "Ok":
             freed = {n: q for n, q, _x, _y in SVEAR}[self.tapped[-1]]
+            self.open = False                       # the card closes
             taken = min(freed, self.waiting)
             self.waiting -= taken
             self.free += freed - taken
         else:
+            self.open = True
             self.tapped.append(next(n for n, e in self.elements.items() if e is el))
 
 
@@ -160,12 +163,12 @@ class ItStopsWhenEverythingIsAboard(unittest.TestCase):
         probe = lambda _c, _t, state, **_kw: [
             {"name": n, "qty": t.qty, "tile": t}
             for t in state.tiles for n, e in hold.elements.items() if e is t.element]
-        discard = lambda _els: types.SimpleNamespace(
-            name=hold.tapped[-1], selected=None, held=None, qty_field=None,
+        discard = lambda _els: hold.open and types.SimpleNamespace(
+            name=hold.tapped[-1], selected={n: q for n, q, _x, _y in SVEAR}[hold.tapped[-1]], held=None, qty_field=None,
             ok=_el("Ok", 1300), cancel=None)
         with mock.patch("actions.overflow_dialog.read_overflow", lambda _e: hold.card()), \
              mock.patch("actions.overflow_dialog.probe_tiles", probe), \
-             mock.patch("actions.overflow_dialog.read_discard", discard):
+             mock.patch("actions.overflow_dialog.read_discard", lambda els: discard(els) or None):
             res = clear_overflow(
                 output_good="Holiday Cookie",
                 needs_per_round={"Flour": 191, "Honey": 148, "Butter": 74, "Ginger": 74},
