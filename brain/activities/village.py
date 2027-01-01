@@ -80,6 +80,9 @@ class Barter:
     # A stage of a longer barter (`brain.barter_chain`): the rounds the later stages have use for, and
     # the goods aboard for them, which no overflow may throw away.
     most_rounds: Optional[int] = None
+    # After those, one on what is left of the materials, which the game offers as a smaller round (user,
+    # 2027-01-01: at Amis 11, 22 and 22 left would have made 124 muntjac more).
+    leftovers: bool = False
     keep: tuple = ()
     # The amity grade the good takes. Below it the barter hands back, for gifts
     # (`brain.barter_at_a_grade`), and no round is negotiated, since that costs amity.
@@ -182,6 +185,7 @@ class VillageActivity:
         # overflow card. Carried for the same reason `_last_after` is: the card COVERS the
         # panel, so the reading cannot be taken on the tick that needs it.
         self._funded_rounds = None
+        self._a_full_round = 0          # the most a round made here, in units
         # HOW MANY ROUNDS THE DAY ALLOWS AFTER THIS ONE, WHAT THEY CANNOT USE, and what a
         # reduced round would still make. All read on the same tick.
         self._rounds_after = None
@@ -490,8 +494,13 @@ class VillageActivity:
         the round did — including whether it was the last one the day allows."""
         panel = self._panel()
         _log_shortfall(panel)
+        makes = getattr(self._reading(), "output_quantity", None) or 0
         if goal.most_rounds is not None and self._committed >= goal.most_rounds:
-            return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
+            if not (goal.leftovers and self._committed == goal.most_rounds
+                    and 0 < makes < self._a_full_round):
+                return self._done(goal, f"{self._committed} round(s) played, all the later stages take")
+            logger.info(f"[village] one round more, on what is left of the materials: {makes} {goal.good}")
+        self._a_full_round = max(self._a_full_round, makes)
         negotiate = goal.needs_grade is None and self._may_negotiate()
         self._in_time = self._rounds_in_time(negotiate)
         self._ask_about_another_round(goal, panel, negotiate)

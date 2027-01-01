@@ -636,7 +636,10 @@ def stage_mission(cmd, entry, plan: ChainPlan, i: int, record: dict, seen: Optio
 
     before = plan.stages[i - 1].village if i else ""
     aboard = next((s.aboard for s in plan.stops if s.stage == i - 1), {}) if i else {}
+    later = plan.stages[i + 1:]                       # a round or a material they need is not left over
     chain = InAChain(rounds=None if last else stage.rounds,
+                     leftovers=not any(s.village == stage.village or set(s.takes) & set(stage.takes)
+                                       for s in later),
                      keep=() if last else plan.goods_from(i + 1),
                      a_round={m: plan._a_round(m) for m in plan.buys
                               if any(m in s.takes for s in plan.stages[i:])},

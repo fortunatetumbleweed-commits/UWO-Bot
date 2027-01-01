@@ -403,6 +403,7 @@ def _same_port(a, b) -> bool:
 class InAChain:
     """What a mission has to know when it is one stage of a longer barter (`brain.barter_chain`)."""
     rounds: Optional[int] = None         # all the later stages take; None: as many as there are
+    leftovers: bool = False              # a smaller round after those, on what is left of the materials
     keep: tuple = ()                     # the later stages' goods, which no overflow may throw away
     a_round: dict = field(default_factory=dict)   # {material bought: what one round takes of it}
     aboard: dict = field(default_factory=dict)    # what the plan has aboard when the stage begins
@@ -1684,6 +1685,7 @@ class MissionRunner:
                 good=p.get("good", self.good), village=self.village,
                 supply_days=self._kept_at_the_village(),
                 most_rounds=self.chain.rounds if self.chain else None,
+                leftovers=bool(self.chain and self.chain.leftovers),
                 keep=self.chain.keep if self.chain else (),
                 needs_grade=self.chain.grade if self.chain else None)))]
         if leg.kind == "sail_route":

@@ -24,6 +24,10 @@ negotiated round, 8 for a stop, 2 for a sale, a purchase of some 200 units 2.2 (
 **Barrow** is the stop before Dene (user): 18.7 and 5.0 days by the chart where the straight way is 23.7. It is offered
 because it is the last port that is on the way, not by name.
 
+**What is left of the materials** makes one smaller round after the planned ones, which the game offers by itself (user,
+2027-01-01: at Amis 11, 22 and 22 would have made 124 muntjac more, and the bot sailed without them). Not where a later
+stage takes one of the materials, or barters at the same village: its rounds are one budget for the day.
+
 ## Prices
 
 One unit aboard shows the price at every market the bot opens, so the goods in the hold are the samples (user). Kept: the

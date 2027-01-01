@@ -73,6 +73,21 @@ def test_a_stage_stops_at_the_rounds_the_later_ones_take():
     assert a.work(goal, VILLAGE).status == FINISHED and len(a.spent) == 1
 
 
+@pytest.mark.parametrize("leftovers, makes, rounds", [(True, 124, 1), (True, 832, 0), (False, 124, 0), (True, 0, 0)])
+def test_what_is_left_of_the_materials_makes_one_smaller_round(leftovers, makes, rounds):
+    """Amis, 2027-01-01: after the round of 832 the panel offered 124 more, and the bot sailed without them."""
+    a = activity(5)
+    goal = Barter("Ruby", "V", most_rounds=1, leftovers=leftovers)
+    a._reading = lambda: NS(output_quantity=832, materials=[], amity_grade="Neutral")
+    a.work(goal, VILLAGE)
+    a._committed = 1
+    a._reading = lambda: NS(output_quantity=makes, materials=[], amity_grade="Neutral")
+    a.work(goal, VILLAGE)
+    assert len(a.spent) == 1 + rounds
+    a._committed = 1 + rounds
+    assert a.work(goal, VILLAGE).status == FINISHED and len(a.spent) == 1 + rounds
+
+
 @pytest.mark.parametrize("last, spare", [(True, None), (False, [(900, 700)])])
 def test_an_overflow_never_takes_a_later_stages_goods(last, spare):
     """Ebony is for Dene, and here it is a material of this barter as well."""

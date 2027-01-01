@@ -66,6 +66,16 @@ def test_the_mission_sells_down_to_what_the_later_stages_take():
     assert legs["gather:Barrow"].params["orders"] == {}
 
 
+def test_leftovers_are_bartered_unless_a_later_stage_needs_them():
+    record = {"grades": {}, "two_days": None, "kept_days": 7}
+    stage = lambda p, i: stage_mission(NS(supply_days=None, gift_gems=0, tail_kind="none", tail_value=""),
+                                       {"to": "Port Said"}, p, i, record).chain.leftovers
+    assert stage(plan(), 0) and stage(plan(), 1)
+    shared = plan()
+    shared.stages[1] = Stage(Offer("Reeves's muntjac", "Bororó Village", 832, MUNTJAC.materials, 7), 1)
+    assert not stage(shared, 0)                                          # its rounds are one budget for the day
+
+
 def test_a_call_to_sell_only_sails_there():
     way = best({**PAID, "Reeves's muntjac": {"Barrow": 90_000}}, hops=["Barrow"])
     mission = stage_mission(NS(supply_days=None, gift_gems=0), {"to": "Port Said"}, way.plan, 2,
