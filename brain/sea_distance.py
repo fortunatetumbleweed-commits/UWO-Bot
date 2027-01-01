@@ -32,6 +32,8 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from brain.experience import Experience
+
 _DIR = Path(__file__).resolve().parents[1] / "memory" / "knowledge" / "world_map"
 _PX = 0.695                    # px of the zoomed-out map for each unit of the port catalogue
 _CELL = 4
@@ -203,15 +205,56 @@ def days_by_latitude(origin, to) -> Optional[float]:
     return cells * DAYS_PER_CELL if np.isfinite(cells) else None
 
 
-# Days over `days_by_latitude`. In 38 voyages the game's own days were under it or at most 1.3 over.
-SUPPLY_MARGIN = 2.0
+# ── what earlier voyages took ────────────────────────────────────────────────
+#
+# THE CHART KNOWS NO WIND. Buenos Aires to Cape Town is 10.7 days by the clock and the fleet sailed it in 6;
+# south down the Atlantic takes 0.65 of the clock's days, north up it 0.85. So the voyages most like a new one
+# say how much of the clock it takes. Each of 45 voyages told from the others: 0.85 days out on average where
+# the clock alone was 2.3, and never more than 1.1 short, which the margin covers (docs/experience.md).
+
+GAME_SPEED = 27.0            # the speed the game's own estimate goes by before sailing (user, 2027-01-01)
+SUPPLY_MARGIN = 2.0          # days aboard over the days expected: rain and snow slow the fleet
+_ALIKE, _MOST_ALIKE = 0.5, 3
+
+
+def _voyages_apart(a: dict, b: dict) -> float:
+    """How far apart the two beginnings and the two ends are, for the length of the voyage."""
+    def gap(p, q):
+        east = abs(p[0] - q[0]) % world_width()
+        return math.hypot(min(east, world_width() - east), p[1] - q[1])
+    length = max(1.0, b["clock"]) / DAYS_PER_CELL * _CELL / _PX
+    return (gap(a["from"], b["from"]) + gap(a["to"], b["to"])) / 2 / length
+
+
+VOYAGES = Experience("voyages", _voyages_apart)
+
+
+def learn_voyage(latlon, to: str, eta_days: float, speed: float, used: Optional[float] = None) -> None:
+    """Keep what a voyage from `latlon` took. The ETA is for the speed of the moment, so in rain it is longer:
+    ETA times speed is the way itself, whatever the weather (user, 2027-01-01). `used`: the days of supply it
+    really cost. Tainan to Dene showed 9 days once under way and cost 12."""
+    at, there = from_latlon(*latlon), port_position(to) or village_position(to)
+    clock = days_by_latitude(there, at) if there else None
+    if clock:
+        VOYAGES.record(**{"from": [round(v) for v in at], "to": list(there), "place": to,
+                          "clock": round(clock, 2), "days": round(eta_days * speed / GAME_SPEED, 2),
+                          "eta": eta_days, "speed": speed, "used": used})
+
+
+def days_expected(origin, to) -> Optional[float]:
+    """How long the voyage is, by the clock and by the voyages most like it: the slowest of them."""
+    clock = days_by_latitude(origin, to)
+    if not clock:
+        return clock
+    alike = VOYAGES.like({"from": origin, "to": to, "clock": clock}, _ALIKE, _MOST_ALIKE)
+    return clock * max((max(v["days"], v.get("used") or 0) / v["clock"] for v in alike), default=1.0)
 
 
 def days_to_carry(origin, to, days: Optional[float] = None) -> Optional[float]:
     """The days of supply a voyage takes, the margin for a slow one included. The chart's own count (`days`)
     is stretched towards the poles: it made Dene 24 days from Tainan where the game said 12, and the fleet
     loaded for 35 and had no room for the Pipe (user, 2026-12-31). Nothing is added to have supplies LEFT:
-    17 days aboard are enough for Cape Town, 14 to 16 away (user, 2027-01-01)."""
+    17 days aboard are enough for Cape Town from Bororó (user, 2027-01-01)."""
     days = sailing_days(origin, to) if days is None else days
-    by_clock = days_by_latitude(origin, to) if days is not None else None
-    return days if by_clock is None else min(days, by_clock + SUPPLY_MARGIN)
+    expected = days_expected(origin, to) if days is not None else None
+    return days if expected is None else min(days, expected + SUPPLY_MARGIN)

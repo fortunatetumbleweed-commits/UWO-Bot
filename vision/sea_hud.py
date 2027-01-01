@@ -324,7 +324,27 @@ def read_latlon(
     if not tokens:
         return None
     joined = " ".join(tokens)
-    return _parse_latlon_text(joined, prev_latlon)
+    return _with_its_signs(_parse_latlon_text(joined, prev_latlon), arr)
+
+
+def _with_its_signs(latlon, arr):
+    """THE MINUS IS LOST IN THE WAVES drawn behind the number: on 2027-01-01 six of nine readings off South
+    America and South Africa came back north or east of where the fleet was. With the background taken out it
+    is read every time, but a digit is lost now and then, so only the signs are taken from that reading."""
+    import numpy as np
+    if latlon is None:
+        return None
+    grey = arr[..., :3].min(axis=2).astype(float)
+    sea, white = np.percentile(grey, 50), grey.max()
+    text = np.clip((grey - (sea + white) / 2) / max(1.0, (white - sea) / 4) * 255, 0, 255)
+    try:
+        raw, _ = _get_rapid_ocr()(np.stack([text] * 3, 2).astype(np.uint8),
+                                  use_det=False, use_cls=False, use_rec=True)
+    except Exception:
+        return latlon
+    read = re.match(r"\s*(-?)\d{1,2}[.,]\d{2}\s*[,.]?\s*(-?)\d", " ".join(t for t, _c in raw or []))
+    return tuple(-abs(v) if read and minus else v
+                 for v, minus in zip(latlon, read.groups() if read else ("", "")))
 
 
 def _parse_latlon_text(

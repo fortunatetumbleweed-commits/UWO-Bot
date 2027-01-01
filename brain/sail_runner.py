@@ -45,6 +45,7 @@ FAILED = "failed"
 _ASHORE = ("port_overworld", "village", "port_map")
 _AT_SEA = ("sea", "sea_cinematic")
 _UNDER_WAY_SPEED = 5.0        # below it the ship is still gathering way and its ETA says nothing
+_WORTH_LEARNING_DAYS = 4       # the HUD counts whole days, so a shorter voyage says little
 
 
 _MOST_DAYS = 60        # more than the Adventure ratio's 48, the longest seen
@@ -102,6 +103,7 @@ class SailRunner:
     _long_looks: int = 0
     _tried: dict = field(default_factory=dict)
     _at_sea: dict = field(default_factory=dict)      # the last report from the sea
+    _voyage: dict = field(default_factory=dict)      # what this voyage showed, kept on arrival
 
     # ── the interface the dispatcher uses ────────────────────────────────────
 
@@ -186,6 +188,7 @@ class SailRunner:
         """Ashore after sailing: the end of the leg, or of the detour for supplies, after which
         the leg sets out again for its destination, through the harbour."""
         self._pending = None
+        self._keep_the_voyage(port)
         if self._putting_in is None:
             self.status, self.port = ARRIVED, port
             return True
@@ -210,6 +213,27 @@ class SailRunner:
             days = rest if 0 < rest <= last else None
         self._days = self._days if days is None else days
         return days
+
+    def _learn(self, observed: dict) -> None:
+        """What the voyage shows, from the first reading that says something to the last; kept on arrival. Not on
+        a route, whose ETA is the whole route's, and not by the first ETA, which reads high after a new course."""
+        eta, speed, latlon, seen, supply = (observed.get(k) for k in (
+            "eta_days", "speed", "latlon", "etas_seen", "supply_days"))
+        if self.kind == "route" or eta is None or supply is None:
+            return
+        if self._voyage.get("to") == self._bound_for:
+            self._voyage["left"] = supply - eta                 # what will be aboard on arrival
+        elif (latlon and (seen or 0) >= 2 and eta >= _WORTH_LEARNING_DAYS
+                and (speed or 0) >= _UNDER_WAY_SPEED):
+            self._voyage = {"latlon": latlon, "to": self._bound_for, "eta": eta, "speed": speed,
+                            "supply": supply, "left": None}
+
+    def _keep_the_voyage(self, port: Optional[str]) -> None:
+        from brain.sea_distance import learn_voyage
+        v, self._voyage = self._voyage, {}
+        if v and (port is None or _same_place(port, v["to"])):
+            used = None if v["left"] is None else v["supply"] - v["left"]
+            learn_voyage(v["latlon"], v["to"], v["eta"], v["speed"], used)
 
     def _turn_aside(self, observed: dict) -> None:
         """The supply rule (`brain.resupply`), weighed on every report from the sea."""
@@ -349,6 +373,7 @@ class SailRunner:
         # harbour reported "no activity for state 'port_overworld'". The two-attempt bound was
         # spent in two ticks and the leg gave up while the character was still walking.
         if isinstance(self._pending, ArriveAshore) and status == WORKING:
+            self._learn(observed)
             self._turn_aside(observed)
 
         if status in (WORKING, UNRECOGNISED):
