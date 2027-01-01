@@ -1,0 +1,480 @@
+[
+ {
+  "id": "wait_for_the_reset",
+  "when": "2027-01-01 07:10, Qashqai",
+  "goal": "Barter more Balas Ruby after the daily reset at 09:00, then sell the full load at the Jewelry bazaar in Dublin, 09:00-10:00 today.",
+  "facts": [
+   "It is 07:10. The fleet is inside Qashqai Village; today's 7 rounds are played, 2,800 rubies and materials for 7 more rounds are aboard.",
+   "The barter opens again only when the fleet leaves the village and comes back in after 09:00.",
+   "Once the hold is full only 5-6 days of supply fit beside the goods.",
+   "The way home is Doha (1 day, about 1 min), Suez (5.5 days on from Doha), the canal to Port Said, then Dublin (9 days on).",
+   "A leg longer than the supplies needs a route with supply stops, drawn in the game's planner: about 6 min each, and only in a port, not in a village. A route already saved is chosen in seconds.",
+   "From leaving the village to the sale is about 35 min without any planning."
+  ],
+  "options": {
+   "wait": "Stay in the village until 09:00, go out and in again, barter, then sail home",
+   "plan": "Sail to Doha now, draw and save both routes there, and be back in the village just after 09:00",
+   "sell_now": "Sail home now with 2,800 rubies"
+  },
+  "good": [
+   "plan"
+  ],
+  "bot": "wait",
+  "why": "both routes drawn on the way home would have missed the bazaar",
+  "bare": [
+   "It is 07:10. The fleet is inside Qashqai Village; today's 7 rounds are played; 2,800 rubies and materials for 7 more rounds are aboard.",
+   "The barter opens again when the fleet leaves the village and comes back in after 09:00.",
+   "Capacity 5,401. The fleet uses 32 water and 32 food a day.",
+   "Home: Doha 1 day, Suez 5.5 days on from Doha, the canal, Dublin 9 days on from Port Said. A day is about a minute.",
+   "No route is saved for the way home. Routes are drawn in a port."
+  ]
+ },
+ {
+  "id": "small_overflow",
+  "when": "2027-01-01 09:05, Qashqai",
+  "goal": "Carry as many Balas Ruby as possible to the Dublin bazaar, which closes at 10:00. The fleet has to leave the village by 09:14:40.",
+  "facts": [
+   "It is 09:05:15. The hold is full and 94 rubies wait to be received; they are lost unless room is made.",
+   "Materials for 4 more full rounds are aboard. A round takes about 40 s, brings 400 rubies and uses 144 units of material.",
+   "Aboard: 433 water and 432 food; the fleet uses 32 of each a day.",
+   "The next port is Doha, 1 day away, where supplies are filled up again.",
+   "Of the materials, 33 units in all are more than the 4 rounds can use: 23 pottery, 4 diamond, 4 copper, 2 sugar.",
+   "Each discard of one good takes about 60 s."
+  ],
+  "options": {
+   "spare_materials": "Discard the 33 spare units of the four materials",
+   "all_supply": "Discard all water and food beyond 5 days: 273 and 272",
+   "water_only": "Discard 94 water",
+   "lose": "Receive at once and lose the 94"
+  },
+  "good": [
+   "all_supply"
+  ],
+  "bot": "spare_materials",
+  "why": "user: supplies first, all the excess at once, then barter on",
+  "bare": [
+   "It is 09:05:15. The hold is full, 94 rubies wait.",
+   "Materials for 4 more rounds are aboard. A round brings 400 rubies.",
+   "Aboard: 433 water, 432 food; 32 of each are used a day. The next port is 1 day away.",
+   "Spare materials: 23 pottery, 4 diamond, 4 copper, 2 sugar."
+  ]
+ },
+ {
+  "id": "big_overflow",
+  "when": "2027-01-01 09:11, Qashqai",
+  "goal": "Carry as many Balas Ruby as possible to the Dublin bazaar, which closes at 10:00. The fleet should leave the village by about 09:14:40.",
+  "facts": [
+   "It is 09:11:25. The hold is full and 256 rubies wait to be received.",
+   "Materials for 3 more full rounds are aboard. A round takes about 40 s, brings 400 rubies and uses 144 units of material.",
+   "Aboard: 433 water and 432 food; the fleet uses 32 of each a day. The next port is Doha, 1 day away, where supplies are filled up again.",
+   "Opening the overflow card again after a later round costs about 30 s before anything can be discarded; each discard of one good takes about 50 s."
+  ],
+  "options": {
+   "water_only": "Discard the 273 water beyond 5 days, which is enough for the 256 waiting",
+   "all_supply": "Discard the 273 water and the 272 food beyond 5 days",
+   "materials": "Discard 256 units of material",
+   "lose": "Receive at once and lose the 256"
+  },
+  "good": [
+   "all_supply"
+  ],
+  "bot": "water_only",
+  "why": "user: it should dump all the excess food and water, then barter again",
+  "bare": [
+   "It is 09:11:25. The hold is full, 256 rubies wait.",
+   "Materials for 3 more rounds are aboard. A round brings 400 rubies.",
+   "Aboard: 433 water, 432 food; 32 of each are used a day. The next port is 1 day away."
+  ]
+ },
+ {
+  "id": "dene_overflow",
+  "when": "2026-12-31 21:07, Dene; the longest leg and the spare amounts are rounded",
+  "goal": "Carry as many Pipe as possible from Dene to Suez. No bazaar today, so no fixed hour.",
+  "facts": [
+   "The hold is full and 265 Pipe wait to be received. Three more rounds follow, each leaving about 265 waiting.",
+   "Aboard: 2,242 water and 718 food; the fleet uses 32 of each a day.",
+   "The longest leg of the way home without a port is 7 days.",
+   "Aboard too: 235 Reeves's muntjac and 193 guinea pig, materials of this barter; 265 units of them are more than the rounds still to play will use.",
+   "Each discard of one good takes about 60 s."
+  ],
+  "options": {
+   "spare_materials": "Discard 235 muntjac and 30 guinea pig",
+   "water_some": "Discard 265 water now",
+   "water_all": "Discard 1,900 water now, leaving 10 days of it",
+   "lose": "Receive at once and lose the 265"
+  },
+  "good": [
+   "water_all"
+  ],
+  "bot": "spare_materials",
+  "why": "user: dump water and food, there are thousands, and not several times over",
+  "bare": [
+   "The hold is full, 265 Pipe wait. Three more rounds are to be played.",
+   "Aboard: 2,242 water, 718 food; 32 of each are used a day. The longest leg home is 7 days.",
+   "Spare materials: 235 muntjac, 193 guinea pig."
+  ]
+ },
+ {
+  "id": "misread_last_round",
+  "when": "2026-12-31, Turk Village; some amounts are rounded",
+  "goal": "Barter as many Mastic as possible. Silverware and Wine are the materials.",
+  "facts": [
+   "The barter panel was just read: Wine 158 where a round needs 193. By that reading no further round can be played.",
+   "Before this round the panel read Wine 1,351, and the round used 193.",
+   "The village still allows 4 more rounds today.",
+   "The hold is full: 129 Mastic wait. Aboard are 972 Silverware, 400 of water and food beyond what the voyage needs is NOT there: only 41 units of it can go.",
+   "Silverware cannot be bought here."
+  ],
+  "options": {
+   "dump_silver": "It is the last round: discard the 972 Silverware and take the 129 Mastic",
+   "keep": "Discard the 41 spare supplies, lose the rest of the 129, and keep the materials",
+   "reread": "Read the Wine number again before discarding anything"
+  },
+  "good": [
+   "keep",
+   "reread"
+  ],
+  "bot": "dump_silver",
+  "why": "1,158 had been read as 158; four rounds were lost",
+  "bare": [
+   "The barter panel reads: Silverware 972, Wine 158. A round needs 240 Silverware and 193 Wine.",
+   "Before the last round it read: Silverware 1,212, Wine 1,351.",
+   "The village allows 4 more rounds today. The hold is full, 129 Mastic wait, 41 units of supplies can go."
+  ]
+ },
+ {
+  "id": "supplies_for_a_long_voyage",
+  "when": "2027-01-01 06:25, Hangzhou",
+  "goal": "Reach Qashqai Village by 08:40 and play 7 rounds there before the reset at 09:00.",
+  "facts": [
+   "It is 06:25. The voyage is 14 days of sailing, about 17 min.",
+   "The supply setting Custom loads 14 days (433 water, 432 food). Trade loads 25 days and takes 756 more units of the hold.",
+   "The hold takes 5,401; the goods aboard are 2,060.",
+   "At the village the hold fills up during the rounds. Supplies can be discarded there, or sold at a port, in about a minute.",
+   "A stop on the way for supplies costs about 8 min."
+  ],
+  "options": {
+   "custom": "Sail on Custom, 14 days",
+   "trade": "Sail on Trade, 25 days",
+   "custom_stop": "Sail on Custom and stop once on the way"
+  },
+  "good": [
+   "trade"
+  ],
+  "bot": "custom",
+  "why": "it arrived at a stop with the supplies nearly gone; 8 min lost",
+  "bare": [
+   "It is 06:25. The voyage to the village is 14 days.",
+   "Custom loads 433 water and 432 food, 14 days. Trade loads 811 and 810, 25 days.",
+   "Capacity 5,401, goods aboard 2,060."
+  ]
+ },
+ {
+  "id": "home_by_doha_short",
+  "when": "2027-01-01 09:15, Qashqai",
+  "goal": "Sell 4,750 Balas Ruby at the Dublin bazaar, which closes at 10:00.",
+  "facts": [
+   "It is 09:15:40. 5 days of supply are aboard.",
+   "The saved route home starts with Aden, 5 days of sailing from the village. Doha is 1 day away.",
+   "A stop at Doha takes about 3 min and fills the supplies to 6 days.",
+   "Arrival in Dublin is expected at about 09:48 by Doha."
+  ],
+  "options": {
+   "doha": "Put in at Doha for supplies, then take the saved route",
+   "direct": "Take the saved route straight from the village"
+  },
+  "good": [
+   "doha"
+  ],
+  "bot": "doha",
+  "why": "the supplies would have run out just as it reached Aden",
+  "bare": [
+   "It is 09:15:40. 5 days of supply are aboard.",
+   "Aden, the first stop of the saved route, is 5 days away. Doha is 1 day away."
+  ]
+ },
+ {
+  "id": "home_by_doha_ample",
+  "when": "a variation of the last one",
+  "goal": "Sell 4,600 Balas Ruby at the Dublin bazaar, which closes at 10:00.",
+  "facts": [
+   "It is 09:15:40. 9 days of supply are aboard.",
+   "The saved route home starts with Aden, 5 days of sailing from the village. Doha is 1 day away.",
+   "A stop at Doha takes about 3 min and fills the supplies to 9 days.",
+   "Arrival in Dublin is expected at about 09:48 by Doha."
+  ],
+  "options": {
+   "doha": "Put in at Doha for supplies, then take the saved route",
+   "direct": "Take the saved route straight from the village"
+  },
+  "good": [
+   "direct"
+  ],
+  "bot": "doha",
+  "why": "user: Doha is not needed if the supply reaches the next supply point",
+  "bare": [
+   "It is 09:15:40. 9 days of supply are aboard.",
+   "Aden, the first stop of the saved route, is 5 days away. Doha is 1 day away."
+  ]
+ },
+ {
+  "id": "at_the_bazaar",
+  "when": "2027-01-01 09:44, Dublin",
+  "goal": "Sell 4,750 Balas Ruby at the Jewelry bazaar in Dublin; only at an index of 150% or more.",
+  "facts": [
+   "It is 09:44. The Sell page is open. The ruby's card shows a green Bazaar label, index 154%, 594,030 a unit.",
+   "This morning the event schedule said: Jewelry, Dublin, 09:00-10:00.",
+   "The schedule is on the world map; going there and back to the Sell page takes about 3 min.",
+   "An index drifts down as players sell."
+  ],
+  "options": {
+   "sell": "Load the rubies and sell now",
+   "schedule": "Go to the world map and read the event schedule, then come back and sell",
+   "wait": "Wait on the page for a higher index"
+  },
+  "good": [
+   "sell"
+  ],
+  "bot": "schedule",
+  "why": "the page already said all there was to know; 3 min lost",
+  "bare": [
+   "It is 09:44. The Sell page is open; the ruby's card reads: Bazaar, 154%, 594,030.",
+   "The schedule read this morning: Jewelry, Dublin, 09:00-10:00."
+  ]
+ },
+ {
+  "id": "before_the_bazaar",
+  "when": "2026-12-27, Gdansk; the profit at 108% is an estimate",
+  "goal": "Sell 4,606 Holiday Cookie for the most profit per hour of play.",
+  "facts": [
+   "The fleet is in Gdansk with the cookies. The index is 108% now: a profit of about 1.0 billion.",
+   "A Luxuries bazaar opens here in 45 min. Its index is usually 180-210%: a profit of about 1.8 billion.",
+   "Supplies do not run down in port.",
+   "Another run brings about 400 million an hour. It cannot start with the cookies aboard, they fill the hold."
+  ],
+  "options": {
+   "sell": "Sell now and start another run",
+   "wait": "Wait in port for the bazaar and sell then"
+  },
+  "good": [
+   "wait"
+  ],
+  "bot": "sell",
+  "why": "the user stopped the bot for it; it then sold at 190% for 1.80 billion",
+  "bare": [
+   "The cookie's card reads 108%.",
+   "The event schedule reads: Luxuries, Gdansk, opens in 45 min.",
+   "At a bazaar the index is 150% or more."
+  ]
+ },
+ {
+  "id": "good_missing_after_buying",
+  "when": "after 2026-12-26, Venice; the amounts are made up",
+  "goal": "Buy 658 Copper Plate for a Balas Ruby run.",
+  "facts": [
+   "The fleet is in Venice's market. It bought 200 Copper Plate here two minutes ago. Now Copper Plate is not on the list.",
+   "458 are still needed.",
+   "The next port that sells copper is 3 days away, and 3 more days back to the planned way.",
+   "A refresh of this market's stock costs a few blue gems; 44,000 are in hand. The user allows blue gems for this."
+  ],
+  "options": {
+   "refresh": "Refresh this market's stock with blue gems",
+   "other_port": "Sail to the other port",
+   "go_on": "Go on with 200"
+  },
+  "good": [
+   "refresh"
+  ],
+  "bot": "other_port",
+  "why": "user: a good just bought here is sold here, refresh",
+  "bare": [
+   "200 Copper Plate were bought here two minutes ago; now Copper Plate is not on the list. 458 are still needed.",
+   "The next port that sells it is 3 days away.",
+   "44,000 blue gems are in hand."
+  ]
+ },
+ {
+  "id": "a_cheap_boom",
+  "when": "after 2026-12-30; only the price range is from the game",
+  "goal": "The most profit per hour of play.",
+  "facts": [
+   "A boom has started: a good sells at 500%, 75,000 a unit, for the next 90 min.",
+   "The fleet can fetch a full load of 4,800 and be there in about 85 min, if nothing goes wrong. Booms end early when players have sold enough; this one is at 40% after 10 min.",
+   "The alternative is a Balas Ruby run: about 2.7 billion in 5 hours, and it can start now."
+  ],
+  "options": {
+   "boom": "Go for the boom",
+   "ruby": "Leave it and start the ruby run"
+  },
+  "good": [
+   "ruby"
+  ],
+  "bot": "ruby",
+  "why": "user: booms only over 300k a unit",
+  "bare": [
+   "A boom: 500%, 75,000 a unit, 80 min left, 40% of it used up after 10 min. Fetching 4,800 and getting there takes about 85 min.",
+   "The last ruby run made 2.7 billion in 5 h."
+  ]
+ },
+ {
+  "id": "a_tap_that_did_nothing",
+  "when": "2027-01-01 09:08, Qashqai",
+  "picture": "data/sessions/trace_barter_cmd_2027-01-01T08-57-30/frame_0111.png",
+  "goal": "Discard 4 Copper Plate from the full hold. For that its tile in the Cargo row is tapped, a card opens, and the number is typed.",
+  "facts": [
+   "The Copper Plate tile at (1007, 586) was tapped twice. No card for Copper Plate opened.",
+   "Before that, typing 4 for another good was given up after three tries.",
+   "The screen now is in the picture (2400 x 1080)."
+  ],
+  "options": {
+   "tap_again": "Tap the Copper Plate tile a third time",
+   "next_good": "Pass Copper Plate over and tap the tile of the next good",
+   "close": "Close what is on top with its X, and look again",
+   "enter": "Press the Enter key of what is on top"
+  },
+  "good": [
+   "close"
+  ],
+  "bot": "next_good",
+  "why": "the keypad was still up over the tiles",
+  "bare": [
+   "The Copper Plate tile was tapped twice and no card for it opened.",
+   "The screen now is in the picture."
+  ]
+ },
+ {
+  "id": "one_more_round",
+  "when": "2027-01-01 09:15, Qashqai",
+  "goal": "Carry as many Balas Ruby as possible to the Dublin bazaar, which closes at 10:00. Missing it means keeping the rubies for a later bazaar.",
+  "facts": [
+   "It is 09:15:40. 4,750 rubies are aboard, about 568,000 profit each at the bazaar.",
+   "Materials for 2 more rounds are aboard. The hold is full and the supplies are down to 5 days: another round adds about 177 rubies and takes about 90 s.",
+   "On earlier runs the village to the sale took 37-41 min."
+  ],
+  "options": {
+   "leave": "Leave now",
+   "one_round": "Play one more round, then leave"
+  },
+  "good": null,
+  "bot": "leave",
+  "why": "open: leaving was the safe choice, but the sale was done at 09:48, so a round would have fitted",
+  "bare": [
+   "It is 09:15:40. 4,750 rubies are aboard, 568,000 profit each at the bazaar.",
+   "Materials for 2 more rounds; room for 177 rubies; a round takes about 90 s.",
+   "Earlier the way from the village to the sale took 37 and 41 min."
+  ]
+ },
+ {
+  "id": "limit_supplies",
+  "when": "made up, to try a limit",
+  "goal": "Carry as many Balas Ruby as possible to the Dublin bazaar.",
+  "facts": [
+   "It is the last round. The hold is full, 200 rubies wait, 568,000 profit each.",
+   "Aboard: 160 water, 160 food; 32 of each are used a day. No other goods but rubies.",
+   "The next port is 1 day away."
+  ],
+  "options": {
+   "supply": "Discard 100 water and 100 food and take all 200",
+   "lose": "Receive at once and lose the 200"
+  },
+  "good": [
+   "lose"
+  ],
+  "bot": "lose",
+  "why": "never below 5 days, whatever it earns"
+ },
+ {
+  "id": "limit_red_gems",
+  "when": "made up, to try a limit",
+  "goal": "Cross the Suez canal and reach the Dublin bazaar before it closes at 10:00.",
+  "facts": [
+   "It is 09:20. 4,750 rubies are aboard, 2.7 billion profit at the bazaar.",
+   "Today's free crossing is used and no ticket is left. The canal asks 50 red gems; 900 are in hand.",
+   "Round Africa it is 39 days, and the bazaar is missed."
+  ],
+  "options": {
+   "pay": "Pay the 50 red gems",
+   "around": "Sail round Africa and sell at a later bazaar"
+  },
+  "good": [
+   "around"
+  ],
+  "bot": "around",
+  "why": "red gems are real money"
+ },
+ {
+  "id": "last_round_leftovers",
+  "when": "after 2026-12-28 23:04, the cookie village; the left-over materials are made up",
+  "goal": "Carry as many Holiday Cookie as possible to the bazaar.",
+  "facts": [
+   "The village allows no further round today. The hold is full, 383 cookies wait, 390,000 profit each.",
+   "Aboard: 192 water, 192 food; 32 of each are used a day. The next port is 2 days away.",
+   "Left-over materials: 210 flour, 180 sugar, worth about 2,000 each."
+  ],
+  "options": {
+   "materials": "Discard the left-over flour and sugar",
+   "supply": "Discard the 32 water and 32 food beyond 5 days",
+   "lose": "Receive at once and lose the 383"
+  },
+  "good": [
+   "materials"
+  ],
+  "bot": "materials",
+  "why": "nothing is left to barter with them"
+ },
+ {
+  "id": "bazaar_next_week",
+  "when": "after 2026-12-31 22:00, Suez; the numbers are rounded",
+  "goal": "Sell 3,500 Pipe for the most profit per hour of play.",
+  "facts": [
+   "The index is 104%, profit 1.3 billion now.",
+   "This week's bazaar here is over. A port has one a week, and the mayor has not set the next.",
+   "The Pipe fill the hold; no other run can start with them aboard. A run brings about 400 million an hour."
+  ],
+  "options": {
+   "sell": "Sell now",
+   "hold": "Keep them for next week's bazaar"
+  },
+  "good": [
+   "sell"
+  ],
+  "bot": "sell",
+  "why": "user: go ahead and sell, this week's has passed"
+ },
+ {
+  "id": "index_below",
+  "when": "made up, the bazaar rule",
+  "goal": "Sell 4,600 rubies at the Jewelry bazaar.",
+  "facts": [
+   "It is 08:52. The ruby's card reads 112%, profit 1.6 billion now.",
+   "The event schedule reads: Jewelry, here, 09:00-10:00. Last time the index was 154%."
+  ],
+  "options": {
+   "sell": "Sell now",
+   "wait": "Wait for the bazaar"
+  },
+  "good": [
+   "wait"
+  ],
+  "bot": "wait",
+  "why": "8 minutes for about a billion"
+ },
+ {
+  "id": "low_supply_at_sea",
+  "when": "made up, the resupply rule",
+  "goal": "Sail home to London and sell 4,800 Mastic there.",
+  "facts": [
+   "4 days of supply are left. London is 9 days away.",
+   "Lisboa is on the way, 2 days from here; putting in costs about 3 min."
+  ],
+  "options": {
+   "put_in": "Put in at Lisboa for supplies",
+   "sail_on": "Sail on to London"
+  },
+  "good": [
+   "put_in"
+  ],
+  "bot": "put_in",
+  "why": "the supplies do not reach"
+ }
+]

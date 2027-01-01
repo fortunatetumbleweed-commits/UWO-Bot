@@ -851,6 +851,11 @@ Detail:
   sized by the error, and the next step measures again; far places are reached zoomed out.  Villages
   are steered to on the Port tab.  Lost, it starts again from My Location; the typed list is the
   fallback.
+- **★ Strategy by Claude, numbers by code (STEP 1 DONE, 2027-01-01; nothing live yet)** →
+  `docs/strategy_by_llm.md`.  At the few turning points of a run (what to dump, another round or leave,
+  stop or sail on, sell or wait) Claude chooses between options whose gains and costs CODE has worked
+  out; red gems and the 5-day supply floor stay refusals in code.  On 20 recorded or made-up moments
+  it chose well every time (`python -m tools.strategy_test`).  Next: advise during a live run.
 - **★ Smart sailing — long voyages planned in the game (BUILT, 2026-12-17)** →
   `docs/smart_sailing.md`.  `python run_route.py <port>` plans a route in the game's own route
   planner (World Map → Route → `Empty Slot`) and sails it; the game resupplies AT SEA as the fleet
