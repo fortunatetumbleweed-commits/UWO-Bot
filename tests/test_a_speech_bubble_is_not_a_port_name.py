@@ -81,5 +81,24 @@ class TheRealNameSurvivesATallerBubble(unittest.TestCase):
                                             acceptable=O._could_be_a_port_name), "north?")
 
 
+class AnArrivalIsOnlyDeniedByAnotherPort(unittest.TestCase):
+    """Live 2027-01-01 a Pipe run stopped in Jakarta: "the voyage ended at 'Jo people', not 'Jakarta'"."""
+
+    def _ended_at(self, name):
+        import brain.mission_runner as M
+        voyage = next(c for c in vars(M).values()
+                      if hasattr(c, "_check_we_are_where_we_meant_to_be"))(destination="Jakarta")
+        voyage.status, voyage._sail = M.DONE, types.SimpleNamespace(port=name)
+        voyage._check_we_are_where_we_meant_to_be()
+        return voyage.status == M.DONE
+
+    def test_prose_is_not_another_port(self):
+        self.assertTrue(self._ended_at("Jo people"))
+        self.assertTrue(self._ended_at("Jakarta"))
+
+    def test_another_port_is(self):
+        self.assertFalse(self._ended_at("Lisboa"))
+
+
 if __name__ == "__main__":
     unittest.main()

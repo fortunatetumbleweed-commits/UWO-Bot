@@ -127,6 +127,12 @@ class _VoyageStep:
             return
         if _same_place(arrived_at, self.destination):
             return
+        # A NAME NO PORT HAS SAYS NOTHING ABOUT WHERE THE FLEET IS. Live 2027-01-01 at Jakarta a passer-by's
+        # speech bubble was read as 'Jo people', and a Pipe run ended in the port it had sailed to.
+        from brain.sea_distance import port_position
+        if port_position(arrived_at) is None:
+            logger.info(f"[mission_runner] {arrived_at!r} is no port: taken for {self.destination}")
+            return
         # AN UNREAD NAME NEVER STOPS A VOYAGE — only a CONFIDENT reading of somewhere else.
         #
         # The rule (user, 2026-09-07): "Unable to read port name should not stop things except
