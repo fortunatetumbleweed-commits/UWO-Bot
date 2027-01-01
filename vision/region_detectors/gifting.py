@@ -112,11 +112,17 @@ def _number(frame, bar) -> Optional[int]:
 
 
 def _blue_gems_held(frame, named) -> Optional[int]:
-    """The number beside the blue gem in the top bar, whose own ground is too red for `_fee`."""
-    for t, e in named:
-        if e.cy < 0.08 * frame.height and re.fullmatch(r"\d[\d,.]*", t):
-            a = np.asarray(frame.convert("RGB").crop((e.x1 - 50, e.y1, e.x1 + 50, e.y2))).astype(int)
-            r, g, b = a[..., 0], a[..., 1], a[..., 2]
-            if int(((b > 110) & (b > 1.6 * r) & (b > 1.3 * g)).sum()) >= _BLUE_PX:
-                return int(re.sub(r"\D", "", t))
-    return None
+    """The number beside the blue gem in the top bar, whose own ground is too red for `_fee`.
+
+    FROM THE LEFT, after the ducats: the sky behind the bar is as blue as the gem. Live 2026-12-31 the 589
+    at its right end was taken for the gems, and 44,648 of them were called spent."""
+    numbers = sorted((e.x1, t, e) for t, e in named
+                     if e.cy < 0.08 * frame.height and re.fullmatch(r"\d[\d,.]*", t))
+    if len(numbers) < 2:
+        return None
+    _x, t, e = numbers[1]
+    a = np.asarray(frame.convert("RGB").crop((e.x1 - 50, e.y1, e.x1, e.y2))).astype(int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    blue = int(((b > 110) & (b > 1.6 * r) & (b > 1.3 * g)).sum())
+    red = int(((r > 110) & (r > 1.6 * b) & (r > 1.6 * g)).sum())
+    return int(re.sub(r"\D", "", t)) if blue >= _BLUE_PX and blue > red else None

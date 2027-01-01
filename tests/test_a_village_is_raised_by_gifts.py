@@ -253,3 +253,16 @@ def test_the_rounds_of_the_grade_the_gifts_bring():
     assert rounds_today(0, 5, "Neutral", "Friendly") == 7
     assert rounds_today(1, 5, "Neutral", "Trusting") == 5
     assert rounds_today(0, 5, "Neutral") == 7                   # as ever: what the rounds may open
+
+
+def test_the_blue_sky_behind_the_top_bar_is_not_the_gem():
+    """Live 2026-12-31: the 589 at the bar's right end, over blue sky, was read as the blue gems."""
+    from PIL import Image, ImageDraw
+    from vision.region_detectors.gifting import _blue_gems_held
+    frame = Image.new("RGB", (2400, 1080), (40, 90, 200))
+    draw = ImageDraw.Draw(frame)
+    draw.ellipse((1870, 30, 1915, 70), fill=(200, 30, 40))                     # the red gem
+    bar = [("589", 2020), ("1,288", 1921), ("44,665", 1747), ("244,435,097,136", 1431)]
+    named = [(t, NS(x1=x, y1=31, x2=x + 90, y2=70, cx=x + 45, cy=50)) for t, x in bar]
+    assert _blue_gems_held(frame, named) == 44665
+    assert _blue_gems_held(frame, [n for n in named if n[0] != "44,665"]) is None
