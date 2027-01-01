@@ -325,12 +325,9 @@ def test_the_supplies_are_read_once_the_village_is_left():
     ("Cape Town", 13.0, "Buenos Aires"),
     ("Jakarta", None, "Buenos Aires")])      # unread: what was planned to be aboard
 def test_the_next_stop_is_picked_by_what_is_aboard(place, aboard, first):
-    from brain.activities.world_map import ReadCargoPrice
     look = _leaving("Bororó Village", place)
     with mock.patch("brain.supply_planner.days_aboard", return_value=25.0):
-        prices, voyage = look.ways(aboard)[:2]
-    assert isinstance(prices.goal, ReadCargoPrice) and prices.support      # the map is opened to sail anyway
-    assert voyage.destination == first
+        assert look.ways(aboard)[0].destination == first
 
 
 def test_from_amis_to_dene_round_the_waters_the_fleet_cannot_sail():
@@ -344,7 +341,7 @@ def test_from_amis_to_dene_round_the_waters_the_fleet_cannot_sail():
         m._last_world = "village"
         leg = SubTask(id="v", kind="sail_to_village", location="", params={"village": "Dene Village"})
         look, = m._runner_for(leg)
-        _prices, harbour, on = look.ways(5.0)
+        harbour, on = look.ways(5.0)
         assert harbour.destination == "Tainan" and isinstance(on, _DirectIfSupplied)
         assert on.direct[0].destination == on.otherwise[0].destination == "Dene Village"
         most = int(on.days) - days_to_a_harbour("Dene Village")

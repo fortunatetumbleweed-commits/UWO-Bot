@@ -280,12 +280,12 @@ def test_every_errand_on_the_world_map_says_what_reaches_it():
     from brain.activities.route_planner import PlanRoute
     for goal in (wm.ChooseDestination("San Village", "village"), wm.ChooseDestination("Faro"),
                  wm.ChooseDestination("Sans to London", "route"), wm.RemoteCheck("San Village"),
-                 wm.ReadEventSchedule(), wm.CheckForBoom(), wm.ReadBoomOffer("Valhomas"), wm.ReadCargoPrice(),
+                 wm.ReadEventSchedule(), wm.CheckForBoom(), wm.ReadBoomOffer("Valhomas"),
                  wm.MoveViaLocationInfo("Bremen"), wm.FindLowPort(),
                  PlanRoute("Nagasaki")):
         assert goal.reached_by, goal
     assert {type(g) for g in (wm.ChooseDestination(""), wm.RemoteCheck(""), wm.ReadEventSchedule(),
-                              wm.CheckForBoom(), wm.ReadBoomOffer(""), wm.ReadCargoPrice(),
+                              wm.CheckForBoom(), wm.ReadBoomOffer(""),
                               wm.MoveViaLocationInfo(""), wm.FindLowPort(),
                               PlanRoute(""))} \
         == set(wm.WorldMapActivity.GOALS)

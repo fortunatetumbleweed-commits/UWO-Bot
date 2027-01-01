@@ -35,18 +35,15 @@ price and its index as read; worked out when asked: the middle of the last five 
 was never seen counts as the worst port where it was, so a guess never beats a known price. **A good never seen on sale
 counts for nothing**: no round more is played for it.
 
-**Without landing** (`ReadCargoPrice`): World map → Trade tab → Trade Info → "Owned Trade Goods Recommendation" names one
-good aboard, the one port the game would sell it at, its index and price. Read once before the voyage to each village after
-the first, in port or at sea (user: "both in port or sailing"); it opens a map that is opened to sail anyway. Kept only when
-the price less the gain beside it is the cost. Near Edo on 2027-01-01: Guinea Pig at Chang'an, 105%, 79,305.
-**Nothing in the panel is tapped: the arrow beside the port sets sail for it at once.** Other ports need a landing.
-
 Seen on 2027-01-01: Guinea Pig 53,692 at Jakarta and 56,060 at Banjarmasin. With these the Pipe voyage plays 6 rounds at
 Bororó and not 1, and sells 3,613 Guinea Pig at Banjarmasin, some 200M for about 30 minutes.
 
 ## Not built
 
 - An AI model that chooses among the ways: `choose` is the only thing it would replace.
+- Prices of the cargo without landing (user). World map → Trade tab → Trade Info → "Owned Trade Goods Recommendation":
+  a good aboard, the port the game recommends, its index and price. Near Edo on 2027-01-01: Guinea Pig, Chang'an, 105%,
+  79,305. **The arrow beside the port sets sail for it at once**, without a question: reading the panel needs no tap.
 - Keeping a unit of the last good (Pipe) aboard as a sample after the final sale.
 - What a large sale does to a port's price; the tax, 7% at Jakarta, is not taken off.
 - Two-day barters: there the clock decides, and the planner is not asked.
