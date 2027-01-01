@@ -41,7 +41,9 @@ Bororó and not 1, and sells 3,613 Guinea Pig at Banjarmasin, some 200M for abou
 ## Not built
 
 - An AI model that chooses among the ways: `choose` is the only thing it would replace.
-- Prices of the cargo in nearby ports, which the game shows without landing (user).
+- Prices of the cargo without landing (user). World map → Trade tab → Trade Info → "Owned Trade Goods Recommendation":
+  a good aboard, the port the game recommends, its index and price. Near Edo on 2027-01-01: Guinea Pig, Chang'an, 105%,
+  79,305. **The arrow beside the port sets sail for it at once**, without a question: reading the panel needs no tap.
 - Keeping a unit of the last good (Pipe) aboard as a sample after the final sale.
 - What a large sale does to a port's price; the tax, 7% at Jakarta, is not taken off.
 - Two-day barters: there the clock decides, and the planner is not asked.
