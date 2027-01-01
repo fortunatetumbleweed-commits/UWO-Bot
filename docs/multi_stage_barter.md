@@ -14,7 +14,13 @@ One command should run a whole chain — `barter Eagle Feather`, `barter Moccasi
 Since 2027-01-01 the early villages play more rounds than the last good takes, when selling the rest on the
 way pays: [voyage_planner.md](voyage_planner.md).
 
-## 0. The first chain: Pipe (planned with the user and built, 2026-12-31; not run live)
+## 0. The first chain: Pipe (planned with the user and built, 2026-12-31; first sold 2027-01-01)
+
+**First run to the end, 2027-01-01**: plan 11:31, sold at Suez 15:18, with one restart at Jakarta (an arrival name misread,
+fixed in `d7244e6`). One round at Bororó, one at Amis, seven at Dene: 2,730 Pipe at 406,122 (index 104%, no bazaar).
+Everything sold in one sale for 1,144,594,837 ducats, 1,105,953,742 of it profit. Dene to ready to sell took 25.8 minutes:
+23.8 on the route to Port Said, 2 through the canal (two tickets, the day's free crossing having been used). Not met yet:
+gifts for amity, a bazaar at the end, a second day at Dene.
 
 One voyage with the fullest load possible, both sides of the reset at Dene (user). Read from the game:
 

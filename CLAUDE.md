@@ -722,7 +722,7 @@ Detail:
   (+66.6M ducats); see `memory/project_village_find_worldmap_2026-08-20.md`.
   ⚠️ Unvalidated live surface: the Village Info panel navigation and the main-menu
   fleet read (`actions/fleet_status.py`) — supervise the first run.
-- **★ Multi-stage barter — one command for a whole chain (BUILT 2026-12-31, not run live)** →
+- **★ Multi-stage barter — one command for a whole chain (BUILT 2026-12-31, first sold 2027-01-01: 2,730 Pipe, 1.11B profit)** →
   `docs/multi_stage_barter.md`.  `barter Pipe at Dene Village over two days, and sail to Suez and sell at
   the bazaar` plans backwards from Pipe (`brain/barter_chain.py`), barters the materials at Bororó and Amis
   first, and saves the route home before anything is bought (`brain/barter_chain_command.py`).  Each stage

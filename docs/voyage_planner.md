@@ -43,6 +43,8 @@ once a week, and only when the voyage still takes 5 days or more: the fleet sail
 
 Korf, 2027-01-01, from the sea off Edo: Guinea Pig 77,429 and muntjac 18,448 at 102%.
 
+Suez, 2027-01-01, from the Sell page: Pipe 406,122 (104%), Guinea Pig 59,119 (105%); muntjac brought 25,669 each (index not seen).
+
 Seen on 2027-01-01: Guinea Pig 53,692 at Jakarta and 56,060 at Banjarmasin. With these the Pipe voyage plays 6 rounds at
 Bororó and not 1, and sells 3,613 Guinea Pig at Banjarmasin, some 200M for about 30 minutes.
 
