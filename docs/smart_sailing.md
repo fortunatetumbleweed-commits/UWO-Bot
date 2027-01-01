@@ -18,11 +18,11 @@ A mission plans a route only when nothing quicker does. In this order, with what
 
 1. **Straight**, when what is aboard lasts.
 2. **Straight to one port on the way, and straight on**, when that port is no more than a day out of the
-   way and each leg leaves the 5 days the fleet keeps. Buenos Aires → Cape Town → Jakarta on Trade's 25
+   way and the supplies last each leg. Buenos Aires → Cape Town → Jakarta on Trade's 25
    days. No route and no other supply setting. A stop took 2.5 minutes, a route 6.
 3. **Straight on another supply setting**, when the harbour has one that lasts.
 4. One port on the way, up to 3 days round.
-5. **A route**, its legs as long as the supplies allow with 5 days kept. 12 is only what is assumed when
+5. **A route**, its legs as long as the supplies last, less 2 days for a slow voyage. 12 is only what is assumed when
    the supplies were never read.
 
 Where the user gave the stops (`planned_routes.json`), only those are offered: the chart alone would go

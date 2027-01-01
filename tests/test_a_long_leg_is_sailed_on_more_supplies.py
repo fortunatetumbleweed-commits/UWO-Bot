@@ -207,8 +207,9 @@ def test_the_port_that_makes_two_legs_of_it():
     """User, 2026-12-31: Buenos Aires to Jakarta is two straight legs by Cape Town, on Trade's 25 days."""
     from brain.route_stops import one_stop, position as at
     assert one_stop(at("Buenos Aires"), at("Jakarta"), 25.3, detour=1) == "Cape Town"
-    assert one_stop(at("Buenos Aires"), at("Jakarta"), 20) is None       # under 5 would be left
-    assert one_stop(at("London"), at("Kuching"), 25.3) is None           # one stop is not enough
+    assert one_stop(at("Buenos Aires"), at("Jakarta"), 17) == "Cape Town"    # none need be LEFT (user, 2027-01-01)
+    assert one_stop(at("Buenos Aires"), at("Jakarta"), 13) is None
+    assert one_stop(at("London"), at("Kuching"), 17) is None             # one stop is not enough
 
 
 def _by(*stops):
@@ -237,7 +238,7 @@ def test_a_longer_way_round_waits_for_the_harbours_no(second, way):
 
 
 @pytest.mark.parametrize("lasts, room, leg_days", [
-    (25.3, [], 20), (14.0, [], 12), (8.0, [], 8), (25.3, [_RoomForGoods()], 12)])
+    (25.3, [], 23), (14.0, [], 12), (8.0, [], 8), (25.3, [_RoomForGoods()], 12)])
 def test_the_legs_of_a_route_are_as_long_as_the_supplies_allow(lasts, room, leg_days):
     route = _RouteStep("Jakarta", 12)
     _DirectIfSupplied(40, [], [*room, route])._by_a_route(lasts)
@@ -254,8 +255,8 @@ def test_where_the_user_gave_the_stops_only_those_are_taken():
     with ice_open():
         back = days_to_a_harbour("Dene Village")
         ends = at("Tainan"), at("Dene Village")
-        assert one_stop(*ends, 25.3, back, 1, given) is None
-        assert one_stop(*ends, 25.3, back, 3, given) == "Korf"
+        assert one_stop(*ends, 25.3, back, 3, given) in given
+        assert one_stop(*ends, 25.3, back, 3, ["Korf"]) == "Korf"
 
 
 # ── the direct course is refused ─────────────────────────────────────────────
@@ -318,10 +319,10 @@ def test_the_supplies_are_read_once_the_village_is_left():
 
 
 @pytest.mark.parametrize("place, aboard, first", [
-    ("Jakarta", 17.0, "Buenos Aires"),       # Cape Town is 16.6 by the chart: 5 days would not be left
-    ("Jakarta", 22.0, "Cape Town"),
-    ("Cape Town", 22.0, "Cape Town"),
-    ("Cape Town", 17.0, "Buenos Aires"),
+    ("Jakarta", 17.0, "Cape Town"),          # user, 2027-01-01: 17 days are enough for it
+    ("Jakarta", 13.0, "Buenos Aires"),
+    ("Cape Town", 17.0, "Cape Town"),
+    ("Cape Town", 13.0, "Buenos Aires"),
     ("Jakarta", None, "Buenos Aires")])      # unread: what was planned to be aboard
 def test_the_next_stop_is_picked_by_what_is_aboard(place, aboard, first):
     look = _leaving("Bororó Village", place)

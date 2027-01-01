@@ -195,9 +195,23 @@ def sailing_days(origin, to) -> Optional[float]:
 
 def days_by_latitude(origin, to) -> Optional[float]:
     """`sailing_days` with the map's stretch towards the poles taken out: how long the voyage is by the
-    clock. FOR TIMES ONLY. What must be aboard is still counted on the longer `sailing_days`."""
+    clock. What must be aboard is `days_to_carry`."""
     a, b = _water_cell(origin), _water_cell(to)
     if a is None or b is None:
         return None
     cells = float(_cells_from(a, True)[b])
     return cells * DAYS_PER_CELL if np.isfinite(cells) else None
+
+
+# Days over `days_by_latitude`. In 38 voyages the game's own days were under it or at most 1.3 over.
+SUPPLY_MARGIN = 2.0
+
+
+def days_to_carry(origin, to, days: Optional[float] = None) -> Optional[float]:
+    """The days of supply a voyage takes, the margin for a slow one included. The chart's own count (`days`)
+    is stretched towards the poles: it made Dene 24 days from Tainan where the game said 12, and the fleet
+    loaded for 35 and had no room for the Pipe (user, 2026-12-31). Nothing is added to have supplies LEFT:
+    17 days aboard are enough for Cape Town, 14 to 16 away (user, 2027-01-01)."""
+    days = sailing_days(origin, to) if days is None else days
+    by_clock = days_by_latitude(origin, to) if days is not None else None
+    return days if by_clock is None else min(days, by_clock + SUPPLY_MARGIN)

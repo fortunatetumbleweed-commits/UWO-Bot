@@ -248,8 +248,6 @@ class _RoomForGoods:
         return goal
 
 
-# Days over `days_by_latitude`. In 38 voyages the game's own days were under it or at most 1.3 over.
-_SUPPLY_MARGIN = 2.0
 _ON_THE_WAY = 1.0      # days: a port no further out of the way costs less than another supply setting
 
 
@@ -291,13 +289,13 @@ class _DirectIfSupplied:
         return [_VoyageStep(port), *self.direct]
 
     def _by_a_route(self, lasts: Optional[float]) -> list:
-        """Its legs as long as the supplies allow, with 5 days kept: the longer they are, the fewer the
-        stops to plan. Not where room is made for goods first, which takes supplies out again."""
-        from brain.supply_planner import MIN_SUPPLY_DAYS
+        """Its legs as long as the supplies last, less the margin for a slow voyage: the longer they are, the
+        fewer the stops to plan. Not where room is made for goods first, which takes supplies out again."""
+        from brain.sea_distance import SUPPLY_MARGIN
         longer = not any(isinstance(step, _RoomForGoods) for step in self.otherwise)
         for step in self.otherwise:
             if isinstance(step, _RouteStep) and lasts is not None:
-                most = max(step.leg_days, lasts - MIN_SUPPLY_DAYS) if longer else step.leg_days
+                most = max(step.leg_days, lasts - SUPPLY_MARGIN) if longer else step.leg_days
                 step.leg_days = round(min(most, lasts))
         return list(self.otherwise)
 
@@ -1419,13 +1417,9 @@ class MissionRunner:
         return self.village_days or village_reserve_days(self.supply_days)
 
     def _days_to_carry(self, start, there) -> Optional[float]:
-        """The days of supply a voyage takes. The chart's own count is stretched towards the poles: it made
-        Dene 24 days from Tainan where the game said 12, and the fleet loaded for 35 and had no room for
-        the Pipe (user, 2026-12-31). So it is never more than the count without the stretch and a margin."""
-        from brain.sea_distance import days_by_latitude
+        from brain.sea_distance import days_to_carry
         days = self.days_fn(start, there)
-        by_clock = days_by_latitude(start, there) if days is not None else None
-        return days if by_clock is None else min(days, by_clock + _SUPPLY_MARGIN)
+        return None if days is None else days_to_carry(start, there, days)
 
     def _longest_leg(self, start, there) -> Optional[float]:
         """The days that must be aboard to sail it without a stop: by a canal, the longer side of it."""
@@ -1545,7 +1539,7 @@ class MissionRunner:
         return [_ByWhatIsAboard(lambda days: self._ways_from_the_last_village(place, days))]
 
     def _ways_from_the_last_village(self, place: str, aboard: Optional[float]) -> list:
-        """Straight there when what is aboard lasts and leaves 5 days, else by a port on the way that it
+        """Straight there when what is aboard lasts the way, else by a port on the way that it
         reaches, else by the harbour beside the village."""
         from brain.activities.route_planner import given_stops
         from brain.canals import crossing
@@ -1560,7 +1554,7 @@ class MissionRunner:
         aboard = aboard or self.chain.kept_there
         logger.info(f"[mission_runner] {place} is {'?' if days is None else round(days + back)} days from "
                     f"{self.chain.came_from}, with {aboard:.0f} days aboard")
-        if days is not None and days + back + MIN_SUPPLY_DAYS <= aboard:
+        if days is not None and days + back <= aboard:
             return [step]
         loads = days_aboard(self._goods_aboard())
         beside = self._port_by(self.chain.came_from)

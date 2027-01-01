@@ -8,8 +8,10 @@ Time is part of it: "direct or a route?" and "buy exact or in bulk?" become comp
 ## What stays absolute
 
 - Red gems are never spent. The anti-cheat limits are never traded for speed.
-- **5 days of supply is the floor** for a voyage. Nothing is planned under it, and supplies are never
-  discarded below it, whatever the goods are worth (user, 2026-12-31).
+- **5 days of supply is the floor** when discarding: supplies are never thrown out below it, whatever
+  the goods are worth (user, 2026-12-31). It is not a reserve to ARRIVE with: a leg is sailed when the supplies
+  last it, and 17 days are enough for a port 14 to 16 away. In a planned route no leg but the first and the
+  last is shorter than 5 days (user, 2027-01-01).
 - A number that decides something expensive is checked before it is used. A calculation fed 158 for 1,158
   makes the same mistake a rule does (Turk Village, 2026-12-31).
 

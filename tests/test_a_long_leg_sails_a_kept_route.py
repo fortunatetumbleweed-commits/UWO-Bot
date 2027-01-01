@@ -277,6 +277,7 @@ class TheMissionSailsTheLongLegsByRoute(unittest.TestCase):
                  "fleet_capacity": (5401, 9.0)}
         for answer, step in ((FINISHED, _VoyageStep), (BLOCKED, _RouteStep)):
             (home, _sell) = self.steps("Naples", "sail_to_sell", sell_port="London")
+            home.stop = None                                # by a port on the way is tested elsewhere
             self.assertIsInstance(home.next_goal(None, None), LoadSupplies)
             with mock.patch("memory.observed_facts.recall", lambda k, **_: facts[k]), \
                     mock.patch.object(step, "next_goal", lambda self, *_: "sails"):
