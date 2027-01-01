@@ -669,7 +669,8 @@ def _panel_matches(reading, good: str, recipe: Optional[Mapping[str, int]]) -> b
     RECIPE — the materials and their per-round needs are a fingerprint we already hold."""
     name = (getattr(reading, "selected_good", None) or "").strip().lower()
     if name:
-        return name == (good or "").strip().lower()
+        from utils.fuzzy import same_good_name
+        return same_good_name(name, good or "")      # "Reeves'$ muntjac", live 2026-12-31
     mats = {(m.label or "").strip().lower(): m.need for m in getattr(reading, "materials", [])}
     if not mats or not recipe:
         return False

@@ -202,3 +202,11 @@ class TheNodeStatesAGoalAndMapsTheResult(unittest.TestCase):
             res = make_live_executors()["barter"](task)
         self.assertFalse(res["ok"])
         self.assertEqual(res["committed"], 0)
+
+
+def test_one_misread_letter_is_still_the_good():
+    """Live 2026-12-31 at Amis: the panel's name came back as "Reeves'$ muntjac"."""
+    from types import SimpleNamespace
+    from actions.barter_panel import _panel_matches
+    assert _panel_matches(SimpleNamespace(selected_good="Reeves'$ muntjac"), "Reeves's muntjac", None)
+    assert not _panel_matches(SimpleNamespace(selected_good="Almond Oil"), "Almond", None)
