@@ -283,7 +283,10 @@ class MapSteering:
                  and _inside(p.tap_pos, frame, _AT_THE_EDGE)
                  # Unplaced, only the full name will do: `Port` alone is read as four ports.
                  and (at is not None or fold_name(p.name) in fold_name(p.label_text))
-                 and (at is None or max(abs(p.pix_cx - at[0]), abs(p.pix_cy - at[1])) <= reach)]
+                 # A village's whole name is on the map once, so it is the place wherever it stands: with
+                 # few names to measure by, the reckoning was 210 px off at Dene (2026-12-31).
+                 and (at is None or (village and fold_name(p.label_text) == fold_name(goal.where))
+                      or max(abs(p.pix_cx - at[0]), abs(p.pix_cy - at[1])) <= reach)]
         return spots[0] if spots else None
 
     def _undiscovered(self, frame, at) -> bool:

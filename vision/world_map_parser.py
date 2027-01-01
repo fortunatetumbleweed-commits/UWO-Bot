@@ -69,12 +69,43 @@ MAP_X_MAX = 1860
 MAP_Y_MAX = 950
 
 
+def _whole_names(elements: list, ports: dict) -> list:
+    """Two words side by side that together are one place's name become one element. "Cambridge" | "Bay"
+    named no port, and "Dene" | "Village" only half of one, so Dene took three tries (2026-12-31)."""
+    import dataclasses
+    from memory.places import fold_name
+    names = {fold_name(p["name"]) for p in ports.values()}
+    joined, used = [], set()
+    for a in elements:
+        for b in elements:
+            if a is b or {id(a), id(b)} & used or abs(a.cy - b.cy) > _SAME_LINE \
+                    or abs(b.x1 - a.x2) > _A_SPACE:
+                continue
+            text = f"{(a.label or '').strip()} {(b.label or '').strip()}"
+            if fold_name(text) in names:
+                joined.append(dataclasses.replace(
+                    a, label=text, y1=min(a.y1, b.y1), x2=b.x2, y2=max(a.y2, b.y2)))
+                used |= {id(a), id(b)}
+    return joined + [e for e in elements if id(e) not in used]
+
+
+_SAME_LINE = 12     # px between the middles of two words of one name; 1 and 2 at Cambridge Bay and Dene
+_A_SPACE = 25       # px between them; their boxes overlapped by 5 and 8
+
+
 def _detect_list_panel_xmin(elements, frame_w: int) -> Optional[int]:
     """Left edge of the right-side LIST PANEL (port list / search results) if one is open,
     else None.  The panel is chromed UI — a vertical COLUMN of ≥4 stacked text/button rows with
     near-identical x-centres spanning a tall run — structurally unlike scattered map labels
-    (user 2026-08-20: exclude detected chrome, not a fixed slice of the map)."""
+    (user 2026-08-20: exclude detected chrome, not a fixed slice of the map).
+
+    THE MAP'S LEGEND IS NO ROW OF IT: its three lines under "Cambridge" and "507" made a column of a list
+    that was not open, and the one name that could have placed the view was dropped (2026-12-31)."""
+    legend = min((el.y1 for el in elements
+                  if "undiscovered area" in (el.label or "").lower()), default=None)
     right = [el for el in elements
+             if legend is None or el.y1 < legend]
+    right = [el for el in right
              if el.element_type in ("text", "button")
              and el.cx > 0.72 * frame_w and (el.label or "").strip()]
     if len(right) < 4:
@@ -329,6 +360,8 @@ def parse_visible_ports(
     ]
     text_like = [el for el in map_elements
                  if el.element_type in ("text", "button")]
+
+    text_like = _whole_names(text_like, ports)
 
     best_per_port: dict[str, VisiblePort] = {}
     for el in text_like:

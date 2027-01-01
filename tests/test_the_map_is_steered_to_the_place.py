@@ -261,3 +261,27 @@ class TestAVillageNeverEntered:
         if not path.exists():
             pytest.skip("captured frame not present")
         assert self._step(parse_fast_cached(Image.open(path).convert("RGB")))[1]
+
+
+def _word(label, x1, x2, cy=515):
+    from vision.omniparser import DetectedElement
+    return DetectedElement(element_type="text", label=label, confidence=1.0, x1=x1, y1=cy - 22, x2=x2, y2=cy + 22)
+
+
+def test_two_words_side_by_side_are_one_name():
+    """Cambridge Bay and Dene Village, 2026-12-31."""
+    from vision.world_map_parser import _whole_names
+    words = [_word("Cambridge", 2111, 2289), _word("Bay", 2284, 2358), _word("507", 2173, 2235, 566)]
+    assert [e.label for e in _whole_names(words, load_port_catalogue())] == ["Cambridge Bay", "507"]
+    far = [_word("Cambridge", 1000, 1178), _word("Bay", 1400, 1470)]
+    assert _whole_names(far, load_port_catalogue()) == far
+
+
+def test_the_legend_is_not_a_list():
+    from vision.world_map_parser import _detect_list_panel_xmin
+    legend = [_word("Undiscovered Area", 2118, 2345, 938), _word("Target Location", 2118, 2315, 978),
+              _word("My Company Location", 2118, 2348, 1018)]
+    near = [_word("Cambridge", 2111, 2289), _word("507", 2173, 2235, 566)]
+    assert _detect_list_panel_xmin(near + legend, 2400) is None
+    rows = [_word(n, 2100, 2300, y) for n, y in (("Lisboa", 300), ("Faro", 420), ("Porto", 540), ("Cadiz", 660))]
+    assert _detect_list_panel_xmin(rows + legend, 2400) is not None
