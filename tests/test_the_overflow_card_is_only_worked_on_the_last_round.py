@@ -306,7 +306,7 @@ class SpareIsDumpedWhileRoundsRemain(unittest.TestCase):
         row = [("Water", 829), ("Food", 829)] + self.ROW[3:]
         res, probed, _typed = self._run(row=row)
         self.assertEqual(probed, ["Water", "Food"])
-        self.assertEqual(res["discarded"], [("Food", 63), ("Water", 63)], "as supply, never as Flour")
+        self.assertEqual(res["discarded"], [("Water", 529)], "as supply, never as Flour")
 
     def test_an_unknown_recipe_dumps_nothing(self):
         self.assertEqual(self._run(recipe={})[1], [])
@@ -331,24 +331,25 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
     def test_round_four_dumps_water_and_keeps_the_maya_blue(self):
         res, probed, typed = self._run()
         self.assertEqual(probed, ["Water", "Food"])
-        self.assertEqual(typed, [1531], "all the food cannot match, and the next rounds have room too")
-        self.assertEqual(res["discarded"], [("Water", 1531)])
+        self.assertEqual(typed, [1658], "down to the reserve at once, and the next rounds have room too")
+        self.assertEqual(res["discarded"], [("Water", 1658)])
         self.assertEqual(res["sacrificed"], 0)
 
     def test_a_little_material_spare_does_not_hide_the_supply(self):
         """Svear, 2026-12-30: 148 cookies went while spare supply lay aboard."""
         res, _probed, _typed = self._run(spare=[(378, 81), (189, 0), (378, 0)])
-        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 1531)], 0))
+        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 1658)], 0))
 
-    def test_supply_in_step_is_taken_for_what_waits_and_no_more(self):
+    def test_one_of_the_two_is_enough_when_it_makes_the_room(self):
+        """Each discard takes over half a minute, so the second is opened only for room it must give."""
         res, _probed, _typed = self._run(row=[("Water", 1000), ("Food", 1000)] + self.ROW[2:])
-        self.assertEqual((sum(n for _name, n in res["discarded"]), res["sacrificed"]), (426, 0))
+        self.assertEqual((res["discarded"], res["sacrificed"]), ([("Water", 808)], 0))
 
     def test_useless_water_goes_before_spare_material(self):
         """Dene, 2026-12-31: 149 muntjac went beside 2,242 Water and 718 Food."""
         res, probed, _typed = self._run(pending=149, spare=[(378, 378), (189, 189), (378, 378)],
                                         row=[("Water", 2242), ("Food", 718)] + self.ROW[2:])
-        self.assertEqual((probed, res["discarded"]), (["Water", "Food"], [("Water", 1524)]))
+        self.assertEqual((probed, res["discarded"]), (["Water", "Food"], [("Water", 2050)]))
 
     def test_a_misread_tile_is_not_acted_on(self):
         """718 Food read as 18 would leave water for half a day."""
@@ -362,7 +363,7 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
     def test_an_ignored_ok_is_pressed_again(self):
         """Dene, 2026-12-31: the card stood after OK, and the bot tapped Receive behind it."""
         self._run()
-        self.assertEqual(self.taps.count("discard 1531 Water"), 2)      # this card never closes
+        self.assertEqual(self.taps.count("discard 1658 Water"), 2)      # this card never closes
 
     def test_a_little_supply_does_not_hide_the_spare_materials(self):
         """Turk Village, 2026-12-31: 24 Water and 17 Food went, and 292 Mastic, beside 265 spare."""
@@ -424,9 +425,9 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
         self.assertEqual(res["sacrificed"], 0)
 
     def test_room_is_made_once_for_the_rounds_to_come(self):
-        """Dene again, with three rounds of 265 after this one: the two end level, never under the leg."""
+        """Dene again, with three rounds of 265 after this one: down to the leg, and never under it."""
         from actions.overflow_dialog import CargoTile, OverflowState, _supply_first
-        for water, food, to_come, left in ((2242, 718, 795, 718), (1000, 718, 795, 387),
+        for water, food, to_come, left in ((2242, 718, 795, 718), (1000, 718, 600, 718),
                                            (1000, 718, 5000, 224)):
             tiles = [CargoTile(qty=water, element=_el("w")), CargoTile(qty=food, element=_el("f"))]
             card = OverflowState(pending=149, cargo_used=1, cargo_capacity=1, tiles=tiles, receive=None)
@@ -435,7 +436,7 @@ class ALargeOverflowTakesSupplyAboveTheReserve(SpareIsDumpedWhileRoundsRemain):
             held = {"Water": water, "Food": food}
             for d in plan:
                 held[d.name] -= d.qty
-            self.assertEqual(held, {"Water": left, "Food": left})
+            self.assertEqual(held, {"Water": 224, "Food": left})
 
     # The parent's own cases are about material spare; they are not repeated here.
     test_round_four_dumps_the_spare_flour_and_keeps_two_rounds = None

@@ -49,12 +49,18 @@ so do 2.7 minutes of 3.5 hours. A dearer good raises both alike. A stop of 8 min
 The port near a village is called at only when the supplies do not cover the way there and back to a harbour,
 and no configuration does either (user, 2026-12-31). Before, it was called at whenever it was on the way.
 
+**Supplies not carried at all are the best ones** (user, 2026-12-31). Tainan to Dene was 24 days by the
+chart, and with the way to a harbour 28, so the fleet changed from Trade (25 days) to Adventure (35). The
+game said 12. The chart is a Mercator map, stretched towards the poles. A mission now counts
+`days_by_latitude` and 2 days more, never above the chart's count; over 38 voyages of these logs the game's
+days were never more than 1.3 above `days_by_latitude`. Dene comes to 20, which Trade covers, and its
+1,621 of supplies would have left room for all 2,750 Pipe.
+
 **3. Discarding.** Built 2026-12-31, the user's rule: take as much of the output as possible, and make the
 room in this order (`actions/overflow_dialog.py`):
 
-1. Water and food, down to what the longest leg needs. First what one has beyond the other, for the fleet
-   sails until the first runs out (at Dene 2,242 Water beside 718 Food), then both alike. Room is made at
-   once for the rounds still to play, each card costing over a minute.
+1. Water and food, down to what the longest leg needs and a day more, all of it at once, so no later round
+   has to do it again. The larger of the two goes first; the other only when that does not make the room.
 2. Goods no barter here uses.
 3. Materials beyond what the rounds left can use.
 

@@ -573,9 +573,9 @@ def _supply_first(state: OverflowState, pending: int, to_come: int, reserves: di
 
     AS MUCH OF THE OUTPUT AS POSSIBLE, AND SUPPLY IS WHAT MAKES ROOM FIRST, down to what the longest leg
     needs, which is `reserves` (user, 2026-12-31, at Dene: spare muntjac was discarded beside 2,242
-    Water). The fleet sails until the first of the two runs out, so what one has beyond the other goes
-    first, and then both alike. `to_come` is what the rounds still to play will leave waiting: room for
-    it is made now, for each card costs over a minute.
+    Water). ALL that is beyond it goes at once, so that no later round has to do it again (user, the same
+    day). Each discard takes over half a minute, so the smaller of the two is only touched when the larger
+    does not make the room; `to_come` is what the rounds still to play will leave waiting.
 
     Discarding cannot be undone, so both tiles are opened and must say what the card says."""
     from brain.jettison_planner import DumpAction
@@ -583,17 +583,19 @@ def _supply_first(state: OverflowState, pending: int, to_come: int, reserves: di
     if len(pair) < 2 or not all(t.qty for t in pair):
         return None
     floor = max((int(v) for v in (reserves or {}).values()), default=0)
-    level = max(floor, min(pair[0].qty, pair[1].qty,
-                           (pair[0].qty + pair[1].qty - pending - to_come) // 2))
-    if sum(max(0, t.qty - level) for t in pair) < pending:
+    spare = [max(0, t.qty - floor) for t in pair]
+    if sum(spare) < pending:
         return None
+    both = max(spare) < pending + to_come
     found = probe(pair)
     if {_norm(f["name"]) for f in found} != {"water", "food"} \
             or any(f["qty"] != f["tile"].qty for f in found):
         logger.info(f"[overflow] the first two tiles are not water and food as read: "
                     f"{[(f['name'], f['qty']) for f in found]}")
         return None
-    return [DumpAction(f["name"], f["qty"] - level, None) for f in found if f["qty"] > level], found
+    found.sort(key=lambda f: -f["qty"])
+    return [DumpAction(f["name"], f["qty"] - floor, None)
+            for f in (found if both else found[:1]) if f["qty"] > floor], found
 
 
 def clear_overflow(*, output_good: str, reserves: dict, needs_per_round=None,

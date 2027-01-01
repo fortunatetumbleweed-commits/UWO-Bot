@@ -244,6 +244,8 @@ class _RoomForGoods:
         return goal
 
 
+# Days over `days_by_latitude`. In 38 voyages the game's own days were under it or at most 1.3 over.
+_SUPPLY_MARGIN = 2.0
 _ON_THE_WAY = 1.0      # days: a port no further out of the way costs less than another supply setting
 
 
@@ -1377,13 +1379,22 @@ class MissionRunner:
         from brain.supply_planner import village_reserve_days
         return self.village_days or village_reserve_days(self.supply_days)
 
+    def _days_to_carry(self, start, there) -> Optional[float]:
+        """The days of supply a voyage takes. The chart's own count is stretched towards the poles: it made
+        Dene 24 days from Tainan where the game said 12, and the fleet loaded for 35 and had no room for
+        the Pipe (user, 2026-12-31). So it is never more than the count without the stretch and a margin."""
+        from brain.sea_distance import days_by_latitude
+        days = self.days_fn(start, there)
+        by_clock = days_by_latitude(start, there) if days is not None else None
+        return days if by_clock is None else min(days, by_clock + _SUPPLY_MARGIN)
+
     def _longest_leg(self, start, there) -> Optional[float]:
         """The days that must be aboard to sail it without a stop: by a canal, the longer side of it."""
         from brain.canals import crossing
         from brain.sea_distance import port_position, sailing_days
         way = crossing(start, there)
         if way is None:
-            return self.days_fn(start, there)
+            return self._days_to_carry(start, there)
         return max(sailing_days(port_position(way.enter), start),
                    sailing_days(port_position(way.leave), there))
 
@@ -1402,7 +1413,7 @@ class MissionRunner:
             return False
         if crossing(start, there) is not None:
             return True
-        days = self.days_fn(start, there)
+        days = self._days_to_carry(start, there)
         return days is not None and days > self._carried()
 
     def _no_way_back(self, village: str) -> bool:
@@ -1417,7 +1428,7 @@ class MissionRunner:
         port = self._port_by(village)
         if start is None or at is None or port is None or _same_port(port, self._from):
             return False
-        there, back = self.days_fn(start, at), self.days_fn(at, self.coords[port])
+        there, back = self._days_to_carry(start, at), self._days_to_carry(at, self.coords[port])
         if there is None or back is None:
             return False
         if there + back > self._carried():
@@ -1494,7 +1505,7 @@ class MissionRunner:
         there = self._position(place) or village_position(place)
         back = days_to_a_harbour(place) if village else 0.0
         step = _VoyageStep(place, kind="village" if village else "port")
-        days = self.days_fn(self._start_of_leg(), there) if self.days_fn else None
+        days = self._days_to_carry(self._start_of_leg(), there) if self.days_fn else None
         if days is not None and days + back <= self.chain.kept_there:
             return [step]
         port = self._port_by(self.chain.came_from)

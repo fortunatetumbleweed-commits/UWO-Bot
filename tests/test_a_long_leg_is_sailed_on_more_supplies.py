@@ -132,6 +132,21 @@ def test_the_way_to_a_village_counts_the_way_back_to_a_harbour():
     assert first.days == pytest.approx(way + days_to_a_harbour("Qashqai Village"))
 
 
+def test_dene_is_not_as_far_as_a_map_stretched_towards_the_poles_says():
+    """Tainan, 2026-12-31: 28 days with the way to a harbour, so the fleet loaded for 35. It took 12."""
+    from brain.canals import voyage_days
+    from brain.sea_distance import ice_open, port_position, village_position
+    runner = MissionRunner(subtasks=[], coords=catalogue_coords(), good="Pipe", village="Dene Village",
+                           days_fn=voyage_days)
+    with ice_open():
+        tainan, dene, bay = port_position("Tainan"), village_position("Dene Village"), port_position("Cambridge Bay")
+        assert voyage_days(tainan, dene) > 20
+        assert 14 < runner._days_to_carry(tainan, dene) < 18
+        assert runner._days_to_carry(tainan, dene) + runner._days_to_carry(dene, bay) < 25      # what Trade loads
+    assert runner._days_to_carry(port_position("Jakarta"), port_position("Banjarmasin")) \
+        == voyage_days(port_position("Jakarta"), port_position("Banjarmasin"))                  # never above the chart
+
+
 def test_with_no_harbour_to_ask_nothing_changes():
     assert not isinstance(_steps(None, "gather", port="Hangzhou")[0], _DirectIfSupplied)
 
