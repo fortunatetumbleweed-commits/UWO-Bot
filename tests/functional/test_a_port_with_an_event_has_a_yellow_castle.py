@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from brain.activities.route_planner import _CASTLE_UNDER
-from vision.region_detectors.route_planner import castle_under
+from vision.region_detectors.route_planner import castle_under, emblem_over
 
 _FRAME = Path(__file__).resolve().parents[1] / "stage_suite/frames/route_two_yellow_castles.png"
 
@@ -25,6 +25,12 @@ class TestAYellowCastle(unittest.TestCase):
         for name, at in (("sea", (700, 600)), ("pale ice", (1500, 430)), ("desert", (2000, 960)),
                          ("emblem", (1466, 962))):
             self.assertLess(castle_under(self.frame, at), _CASTLE_UNDER, name)
+
+    def test_an_emblem_is_told_from_everything_else(self):
+        """It hid Algiers' castle, and the stop was refused as open sea (2027-01-01)."""
+        self.assertTrue(emblem_over(self.frame, (1466, 962)))
+        for at in ((1084, 402), (1376, 441), (1149, 547), (700, 600), (1500, 430), (2000, 960)):
+            self.assertFalse(emblem_over(self.frame, at), at)
 
 
 if __name__ == "__main__":

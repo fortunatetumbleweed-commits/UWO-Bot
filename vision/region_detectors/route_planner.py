@@ -171,6 +171,16 @@ def castle_under(frame, at: Tuple[int, int]) -> float:
     return float((white | yellow).mean())
 
 
+def emblem_over(frame, at: Tuple[int, int]) -> bool:
+    """Is the spot under a nation's emblem, which hides the castle? Algiers 0.79 emblem yellow (2027-01-01)
+    and another 0.65; castles, event castles, sea, ice and desert 0.00."""
+    x, y = int(at[0]), int(at[1])
+    spot = np.asarray(frame.convert("RGB")).astype(np.int16)[max(0, y - 15):y + 16, max(0, x - 15):x + 16]
+    if not spot.size:
+        return False
+    return float(((spot[..., 0] > 190) & (spot[..., 1] > 170) & (spot[..., 2] <= 80)).mean()) > 0.3
+
+
 # One level in, a port's number stands under its name, a flag's width to the left of the name's
 # middle (San Juan, 2026-12-18: name at (1230, 492), number at (1200, 543)).
 _PLATE_UNDER_NAME = (-30, 51)

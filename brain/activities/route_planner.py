@@ -626,7 +626,6 @@ class RoutePlanning:
     # ── each tap, checked ────────────────────────────────────────────────────
     def _judge(self, goal, frame, els) -> ActivityResult:
         from actions import ui
-        from brain.route_stops import is_village
         from vision.region_detectors import route_planner as rp
         name, castle = self.trying
         disc = rp.last_disc(frame)
@@ -653,9 +652,7 @@ class RoutePlanning:
             return self._take_back(goal, name, f"the stop went in at {disc}, not on its castle "
                                                f"at {castle}", els, disc)
         by_name = covered and self.close_up            # a name tapped is its port, never the sea
-        white = _HOUSE_UNDER if is_village(name) else _CASTLE_UNDER
-        if self.tap_frame is not None and not by_name \
-                and rp.castle_under(self.tap_frame, disc) < white:
+        if self.tap_frame is not None and not by_name and not self._on_a_place(name, disc):
             return self._take_back(goal, name, f"the stop at {disc} is on the sea: its badge "
                                                "covers no castle", els, disc)
         # Under a covered badge the chip is not where it is looked for: Antwerp's 1 read as 91.
@@ -717,7 +714,6 @@ class RoutePlanning:
         here, which map to where they stand further out within 5 px, but four green legs read as
         red, by the red FLAGS beside the names, which are drawn only at this level."""
         from brain.activities.world_map import _ONE_LEVEL_OUT
-        from brain.route_stops import is_village
         from vision.region_detectors import route_planner as rp
         self.look_close, self.close_days = 2, None
         disc = rp.last_disc(frame) or rp.disc_from_its_edge(frame)
@@ -735,11 +731,18 @@ class RoutePlanning:
         if self.stops and rp.resupplies(els) != len(self.stops):
             return False                                 # the count does not say it went in
         out = (round(mx + (disc[0] - mx) * _ONE_LEVEL_OUT), round(my + (disc[1] - my) * _ONE_LEVEL_OUT))
-        white = _HOUSE_UNDER if is_village(name) else _CASTLE_UNDER
-        if rp.castle_under(self.tap_frame, out) < white:
+        if not self._on_a_place(name, out):
             return False
         self._take(name, out, days)
         return True
+
+    def _on_a_place(self, name, at) -> bool:
+        """Did the map show the port's castle, or the village's house, where the stop went in? An emblem
+        hides it: Algiers was refused as open sea (2027-01-01). Then the NAME that was tapped says it."""
+        from brain.route_stops import is_village
+        from vision.region_detectors import route_planner as rp
+        return (rp.castle_under(self.tap_frame, at) >= (_HOUSE_UNDER if is_village(name) else _CASTLE_UNDER)
+                or (self.close_up and rp.emblem_over(self.tap_frame, at)))
 
     def _take_back(self, goal, name, why, els, at=None) -> ActivityResult:
         from actions import ui
